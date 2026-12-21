@@ -1,0 +1,790 @@
+// Trang riêng của từng game trong sảnh: trang chủ game → phòng chờ → bàn chơi online
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Bunting, ChatBox } from '../App'
+import { getItem, setItem } from '../storage'
+import { connectGame, createGameRoom, ensureGameAuth, MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
+import { friendlyError, onlineEnabled, type ChatMsg } from '../net/store'
+import type { GameDef } from '../games/types'
+import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
+import { OanQuanBoard } from '../games/oanquan/Board'
+import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
+import { VeDoan, VeDoanBoard, deadline, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
+import type { GameInfo } from './games'
+import { GameStrip } from './GameStrip'
+import { BauCua, BauCuaBoard, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
+import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
+import './hub.css'
+
+const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
+const BOT_NAMES = ['Máy Cam', 'Máy Đỏ', 'Máy Xanh', 'Máy Tím', 'Máy Lam', 'Máy Hồng', 'Máy Nâu', 'Máy Ngọc']
+
+interface KindCfg {
+  timed?: (s: unknown) => number // hạn chót pha hiện tại (game tính giờ)
+  defaults?: GRoom['opts']
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  def: GameDef<any, any>
+  seats: number
+  bots: boolean
+  idleMs: number // người chơi để quá lâu thì hệ thống đi thay
+  rules: ReactNode
+}
+
+const KINDS: Record<GameKind, KindCfg> = {
+  oanquan: {
+    def: oanquan,
+    seats: 4,
+    bots: true,
+    idleMs: 40_000,
+    rules: (
+      <ul>
+        <li>2 người: bàn truyền thống 10 ô dân, 2 ô quan. 3–4 người: bàn 4 cạnh, mỗi người giữ 5 ô một cạnh, quan nằm ở 4 góc.</li>
+        <li>Chọn một ô của mình và hướng rải. Rải mỗi ô một viên; ô kế tiếp còn quân thì bốc lên rải tiếp.</li>
+        <li>Gặp một ô trống rồi tới ô có quân thì ăn ô đó, ăn liên tiếp nếu còn cách đều. Không được bốc ô quan để rải.</li>
+        <li>Hết quân trên cạnh mình thì lấy 5 viên đã ăn rải lại (thiếu thì vay). Hết quan là hết ván; quan tính 10 điểm.</li>
+      </ul>
+    ),
+  },
+  homot: {
+    def: HoMot,
+    seats: 4,
+    bots: true,
+    idleMs: 35_000,
+    rules: (
+      <ul>
+        <li>Mỗi người 7 lá. Đánh lá cùng hệ (Mai, Đào, Trúc, Sen) hoặc cùng số/cùng chức năng với lá trên cùng.</li>
+        <li>Bỏ lượt, Đổi chiều, Thêm 2; Lì xì cho chọn hệ; Pháo +4 cho chọn hệ và người kế rút 4.</li>
+        <li>Không đánh được thì rút 1 lá. Còn 2 lá thì bấm “Hô Một!” trước khi đánh, quên hô mà bị bắt lỗi thì rút 2.</li>
+        <li>Ai hết bài trước thì thắng; những người còn lại xếp theo điểm bài trên tay.</li>
+      </ul>
+    ),
+  },
+  baucua: {
+    def: BauCua,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => bcDeadline(s as BCState),
+    defaults: { rounds: 10, banker: false },
+    rules: (
+      <ul>
+        <li>Chơi bằng xu ảo, mỗi người bắt đầu với 1.000 xu. Không dùng tiền thật.</li>
+        <li>Mỗi ván có 20 giây đặt xu vào Bầu, Cua, Tôm, Cá, Gà, Nai, rồi lắc 3 xúc xắc.</li>
+        <li>Con vật ra bao nhiêu mặt thì được trả bấy nhiêu lần tiền đặt. Con vật được lì xì ra thì trả gấp đôi.</li>
+        <li>Thắng 3 ván liền được thưởng 50 xu. Hết xu thì được mừng tuổi 200 xu một lần. Chế độ nhà cái thì mỗi ván một người làm cái.</li>
+      </ul>
+    ),
+  },
+  masoi: {
+    def: MaSoi,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => msDeadline(s as MSState),
+    defaults: { daySeconds: 75 },
+    rules: (
+      <ul>
+        <li>Mỗi người nhận một vai bí mật: Sói, Tiên tri, Bảo vệ, Phù thuỷ (từ 7 người) hoặc Dân làng.</li>
+        <li>Ban đêm sói chọn người để cắn, tiên tri soi một người, bảo vệ che chắn một người, phù thuỷ có một bình cứu và một bình độc.</li>
+        <li>Ban ngày cả phòng bàn bạc trong khung trò chuyện rồi bỏ phiếu loại một người.</li>
+        <li>Dân thắng khi hết sói. Sói thắng khi số sói bằng số người còn lại.</li>
+      </ul>
+    ),
+  },
+  vedoan: {
+    def: VeDoan,
+    seats: 8,
+    bots: false,
+    idleMs: 0,
+    timed: (s) => deadline(s as VDState),
+    rules: (
+      <ul>
+        <li>Mỗi lượt một người chọn 1 trong 3 từ rồi vẽ, cả phòng gõ đáp án. Không cần gõ dấu.</li>
+        <li>Đoán càng nhanh càng nhiều điểm; người vẽ được điểm theo số người đoán đúng.</li>
+        <li>Gợi ý chữ cái hiện dần khi thời gian trôi. Ai cũng được vẽ ít nhất một lần mỗi vòng.</li>
+      </ul>
+    ),
+  },
+}
+
+function getName() {
+  return getItem('ccn_name') || ''
+}
+
+export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
+  const kind = info.kind
+  const [name, setName] = useState(getName)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [room, setRoom] = useState<{ conn: GameConn; code: string; me: string } | null>(null)
+  const myName = name.trim() || 'Người chơi'
+  const saveName = (n: string) => {
+    setName(n)
+    setItem('ccn_name', n)
+  }
+
+  const open = useCallback(
+    async (code: string) => {
+      setErr('')
+      setBusy(true)
+      try {
+        const uid = await ensureGameAuth(kind)
+        setRoom({ conn: connectGame(kind, code, uid), code, me: uid })
+        const url = new URL(location.href)
+        url.searchParams.set('room', code)
+        history.replaceState(null, '', url)
+      } catch (e) {
+        setErr(friendlyError(e))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [kind],
+  )
+
+  useEffect(() => {
+    document.title = info.name + ' · Sảnh Trò Chơi'
+    const code = new URLSearchParams(location.search).get('room')
+    if (code && onlineEnabled && getName()) open(code.toUpperCase())
+  }, [open, info.name])
+
+  const leave = () => {
+    room?.conn.close()
+    setRoom(null)
+    const url = new URL(location.href)
+    url.searchParams.delete('room')
+    history.replaceState(null, '', url)
+  }
+
+  if (room) return <GameRoomView key={room.code} kind={kind} info={info} conn={room.conn} code={room.code} myId={room.me} myName={myName} onLeave={leave} />
+
+  const urlCode = new URLSearchParams(location.search).get('room') || ''
+  return (
+    <GameHome
+      info={info}
+      name={name}
+      setName={saveName}
+      err={err}
+      busy={busy}
+      initialCode={urlCode}
+      onCreate={async () => {
+        setErr('')
+        setBusy(true)
+        let code = ''
+        try {
+          const uid = await ensureGameAuth(kind)
+          code = await createGameRoom(kind, uid, (c) => ({
+            code: c,
+            kind,
+            hostId: uid,
+            createdAt: Date.now(),
+            status: 'lobby',
+            seats: [{ id: uid, name: myName }, ...Array(MAX_GSEATS - 1).fill(null)],
+            opts: (kind === 'vedoan' ? { rounds: 2, drawSeconds: 80 } : KINDS[kind].defaults || { v: 1 }) as GRoom['opts'],
+          }))
+        } catch (e) {
+          setErr(String((e as Error).message || e))
+        } finally {
+          setBusy(false)
+        }
+        if (code) open(code)
+      }}
+      onJoin={(code) => {
+        if (!code.trim()) return setErr('Nhập mã phòng nhé.')
+        open(code.trim().toUpperCase())
+      }}
+    />
+  )
+}
+
+function GameHome(props: {
+  info: GameInfo & { kind: GameKind }
+  name: string
+  setName: (n: string) => void
+  err: string
+  busy: boolean
+  initialCode: string
+  onCreate: () => void
+  onJoin: (code: string) => void
+}) {
+  const [code, setCode] = useState(props.initialCode)
+  const { info } = props
+  return (
+    <div className="home gh-home" style={{ ['--gc' as string]: info.color }}>
+      <Bunting />
+      <div className="home-card">
+        <div className="gh-hero" aria-hidden>
+          <span>{info.emoji}</span>
+        </div>
+        <h1>{info.name}</h1>
+        <p className="sub">{info.tagline}</p>
+        <div className="gh-pill">{info.players}</div>
+        <label className="field">
+          <span>Tên của bạn</span>
+          <input value={props.name} maxLength={18} placeholder="Nhập tên hiển thị" onChange={(e) => props.setName(e.target.value)} />
+        </label>
+        {onlineEnabled ? (
+          <>
+            <button className="btn primary big" disabled={props.busy || !props.name.trim()} onClick={props.onCreate}>
+              {props.busy ? 'Đang tạo phòng…' : 'Tạo phòng mới'}
+            </button>
+            <div className="join-row">
+              <input value={code} maxLength={8} placeholder="Mã phòng" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+              <button className="btn" disabled={!props.name.trim()} onClick={() => props.onJoin(code)}>
+                Vào phòng
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="note">Chế độ trực tuyến chưa được cấu hình.</div>
+        )}
+        {props.err && <div className="error">{props.err}</div>}
+        <details className="rules">
+          <summary>Luật chơi</summary>
+          {KINDS[info.kind].rules}
+        </details>
+        <GameStrip current={info.kind} />
+      </div>
+    </div>
+  )
+}
+
+function GameRoomView({
+  kind,
+  info,
+  conn,
+  code,
+  myId,
+  myName,
+  onLeave,
+}: {
+  kind: GameKind
+  info: GameInfo
+  conn: GameConn
+  code: string
+  myId: string
+  myName: string
+  onLeave: () => void
+}) {
+  const cfg = KINDS[kind]
+  const [room, setRoom] = useState<GRoom | null | undefined>(undefined)
+  const [present, setPresent] = useState<Set<string>>(new Set())
+  const [chat, setChat] = useState<ChatMsg[]>([])
+  const [pop, setPop] = useState<ChatMsg | null>(null)
+  const [now, setNow] = useState(conn.now())
+  const [connOk, setConnOk] = useState(true)
+  const [everConn, setEverConn] = useState(false)
+  const [netErr, setNetErr] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [rawStrokes, setRawStrokes] = useState<{ key: string; data: unknown }[]>([])
+  const lastChatId = useRef<string | null>(null)
+  const joined = useRef(false)
+
+  useEffect(() => conn.subscribe(setRoom), [conn])
+  useEffect(() => conn.onPresence(setPresent), [conn])
+  useEffect(() => {
+    const iv = setInterval(() => setNow(conn.now()), 250)
+    return () => clearInterval(iv)
+  }, [conn])
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const off = conn.onConnected((c) => {
+      clearTimeout(t)
+      if (c) {
+        setConnOk(true)
+        setEverConn(true)
+      } else t = setTimeout(() => setConnOk(false), 2500)
+    })
+    const offE = conn.onError(setNetErr)
+    return () => {
+      clearTimeout(t)
+      off()
+      offE()
+    }
+  }, [conn])
+  useEffect(() => {
+    if (!netErr) return
+    const t = setTimeout(() => setNetErr(''), 6000)
+    return () => clearTimeout(t)
+  }, [netErr])
+  useEffect(
+    () =>
+      conn.onChat((msgs) => {
+        setChat(msgs)
+        const last = msgs[msgs.length - 1]
+        if (lastChatId.current === null) {
+          lastChatId.current = last?.id ?? ''
+          return
+        }
+        if (!last || last.id === lastChatId.current) return
+        lastChatId.current = last.id
+        if (last.uid !== myId) setPop(last)
+      }),
+    [conn, myId],
+  )
+  useEffect(() => {
+    if (!pop) return
+    const t = setTimeout(() => setPop((p) => (p?.id === pop.id ? null : p)), 4500)
+    return () => clearTimeout(t)
+  }, [pop])
+  useEffect(() => (kind === 'vedoan' ? conn.onStrokes(setRawStrokes) : undefined), [conn, kind])
+
+  // tự vào ghế trống khi mở link (một lần, khi phòng đang chờ)
+  useEffect(() => {
+    if (!room || joined.current) return
+    joined.current = true
+    if (room.status !== 'lobby' || room.seats.some((s) => s?.id === myId)) return
+    conn.mutate((r) => {
+      if (r.status !== 'lobby' || r.seats.some((s) => s?.id === myId)) return
+      const i = r.seats.slice(0, cfg.seats).findIndex((s) => !s)
+      if (i < 0) return
+      r.seats[i] = { id: myId, name: myName }
+      return r
+    })
+  }, [room, conn, myId, myName, cfg.seats])
+
+  const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
+  const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
+  const isHost = room?.hostId === myId
+  const hostPresent = room ? present.has(room.hostId) : false
+  const seatedPresent = room ? [...present].filter((id) => room.seats.some((s) => s && s.id === id)).sort() : []
+  const driver = hostPresent ? isHost : seatedPresent[0] === myId
+
+  // áp dụng hành động lên trạng thái chung (mọi máy dùng cùng luật)
+  const act = useCallback(
+    (seat: number, a: unknown) =>
+      conn.mutate((r) => {
+        if (r.status !== 'playing' || !r.g) return
+        const s = cfg.def.normalize(r.g)
+        const n = cfg.def.apply(s, seat, a, Math.random)
+        if (!n || n === s) return
+        r.g = n
+        if (cfg.def.result(n)) r.status = 'over'
+        return r
+      }),
+    [conn, cfg.def],
+  )
+
+  // bot + hết giờ: máy điều khiển đi thay; máy khác dự phòng sau 5 giây
+  const seqRef = useRef({ seq: -1, at: 0 })
+  const sentRef = useRef('')
+  const seq = (state as { seq?: number } | null)?.seq ?? -1
+  useEffect(() => {
+    if (seq !== seqRef.current.seq) seqRef.current = { seq, at: conn.now() }
+  }, [seq, conn])
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !state) return
+    const turn = cfg.def.turn(state)
+    if (turn < 0) return
+    const extra = driver ? 0 : 5000
+    let due = false
+    if (cfg.timed) {
+      const dl = cfg.timed(state)
+      due = dl > 0 && now >= dl + extra
+    } else {
+      const isBot = !!room.seats[turn]?.bot || (!present.has(room.seats[turn]?.id || '') && now - seqRef.current.at > 8000)
+      due = now - seqRef.current.at >= (isBot ? 1100 : cfg.idleMs) + extra
+    }
+    const tag = `${seq}:${turn}`
+    if (!due || sentRef.current === tag) return
+    sentRef.current = tag
+    const s = state
+    act(turn, cfg.def.bot(s, turn, Math.random))
+  }, [now, room, state, driver, kind, cfg, act, seq, present])
+
+  // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
+  useEffect(() => {
+    if (!cfg.timed || !driver || !room || room.status !== 'playing' || !state) return
+    const t = setTimeout(() => {
+      room.seats.forEach((st, i) => {
+        if (!st?.bot) return
+        const a = (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(state, i, Math.random, conn.now())
+        if (a && a.t !== 'tick') act(i, a)
+      })
+    }, 1200)
+    return () => clearTimeout(t)
+  }, [cfg, driver, room, state, act, conn])
+
+  // dọn nét vẽ của lượt trước
+  const curKey = kind === 'vedoan' && state ? strokeKey(state as VDState) : ''
+  const strokes = useMemo(() => {
+    if (kind !== 'vedoan') return [] as Stroke[]
+    const out: Stroke[] = []
+    for (const it of rawStrokes) {
+      const d = it.data as { k?: string }
+      if (d?.k !== curKey) continue
+      const s = normalizeStroke(d)
+      if (s) out.push(s)
+    }
+    return out
+  }, [rawStrokes, curKey, kind])
+  useEffect(() => {
+    if (kind !== 'vedoan' || !driver || !curKey) return
+    const old = rawStrokes.filter((it) => (it.data as { k?: string })?.k !== curKey).map((it) => it.key)
+    if (old.length) conn.removeStrokes(old)
+  }, [curKey, rawStrokes, driver, kind, conn])
+
+  // móc cho kiểm thử tự động
+  useEffect(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__ccnGRoom = room
+    w.__ccnStrokes = strokes.length
+    w.__ccnBotMove = () => {
+      if (!state || mySeat < 0) return
+      act(mySeat, (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => unknown)(state, mySeat, Math.random, conn.now()))
+    }
+  }, [room, strokes.length, state, mySeat, act, cfg.def, conn])
+
+  if (room === undefined) return <div className="loading">Đang vào phòng…</div>
+  if (room === null)
+    return (
+      <div className="loading">
+        <p>Không tìm thấy phòng này.</p>
+        <button className="btn" onClick={onLeave}>
+          Về trang chủ
+        </button>
+      </div>
+    )
+
+  const banner = !connOk
+    ? everConn
+      ? 'Mất kết nối tới máy chủ, đang tự kết nối lại… Ván chơi vẫn được giữ nguyên.'
+      : 'Máy chủ đang đông người chơi, đang thử kết nối… Bạn chờ chút hoặc quay lại sau ít phút nhé.'
+    : netErr
+  const seatsShown = room.seats.slice(0, cfg.seats)
+  const filled = seatsShown.filter(Boolean).length
+  const lobby = room.status === 'lobby'
+  const boardSeats = room.seats.map((s) => (s ? { name: s.name, bot: s.bot } : null))
+  const link = location.origin + info.path + '?room=' + code
+
+  const mutateLobby = (fn: (r: GRoom) => GRoom | void) =>
+    conn.mutate((r) => {
+      if (r.status !== 'lobby') return
+      return fn(r)
+    })
+  const start = () =>
+    conn.mutate((r) => {
+      const seats = r.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i < cfg.seats)
+      if (seats.length < cfg.def.minPlayers) return
+      const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
+      const bots = seats.filter((i) => r.seats[i]?.bot)
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
+      r.status = 'playing'
+      return r
+    })
+  const backToLobby = () =>
+    conn.mutate((r) => {
+      r.status = 'lobby'
+      delete r.g
+      return r
+    })
+
+  let board: ReactNode = null
+  if (state && !lobby) {
+    if (kind === 'oanquan')
+      board = <OanQuanBoard state={state as OQState} seats={boardSeats} mySeat={mySeat} onAction={(a: OQAction) => act(mySeat, a)} />
+    else if (kind === 'homot')
+      board = <HoMotBoard state={state as HMState} seats={boardSeats} mySeat={mySeat} onAction={(a: HMAction) => act(mySeat, a)} />
+    else if (kind === 'baucua')
+      board = <BauCuaBoard state={state as BCState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: BCAction) => act(mySeat, a)} />
+    else if (kind === 'masoi')
+      board = <MaSoiBoard state={state as MSState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: MSAction) => act(mySeat, a)} />
+    else
+      board = (
+        <VeDoanBoard
+          state={state as VDState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          onAction={(a: VDAction) => act(mySeat, a)}
+          strokes={strokes}
+          onStroke={(s) => conn.addStroke({ ...s, k: curKey })}
+          onClear={() => conn.removeStrokes(rawStrokes.map((it) => it.key))}
+          onUndo={() => {
+            const mine = strokes.filter((s) => s.seat === mySeat)
+            if (!mine.length) return
+            const g = mine[mine.length - 1].id.replace(/\.\d+$/, '')
+            const ids = new Set(strokes.filter((s) => s.id.replace(/\.\d+$/, '') === g).map((s) => s.id))
+            conn.removeStrokes(rawStrokes.filter((it) => ids.has(String((it.data as { id?: string })?.id))).map((it) => it.key))
+          }}
+        />
+      )
+  }
+
+  return (
+    <div className={'gh-room gh-' + kind} style={{ ['--gc' as string]: info.color }}>
+      {banner && (
+        <div className="net-banner" role="status">
+          {banner}
+        </div>
+      )}
+      <header className="topbar">
+        <button className="btn ghost sm" onClick={onLeave}>
+          ← Thoát
+        </button>
+        <div className="title">
+          <h1>
+            {info.emoji} {info.name}
+          </h1>
+          <span className="code">
+            Mã phòng <b>{code}</b>
+          </span>
+        </div>
+        <button
+          className="btn sm"
+          onClick={() => {
+            navigator.clipboard?.writeText(link).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            )
+            setTimeout(() => setCopied(false), 1800)
+          }}
+        >
+          {copied ? 'Đã chép link' : 'Mời bạn'}
+        </button>
+      </header>
+
+      {lobby ? (
+        <main className="gh-lobby">
+          <section className="gh-card">
+            <h2>Phòng chờ</h2>
+            <p className="muted">
+              {filled}/{cfg.seats} người · cần ít nhất {cfg.def.minPlayers} người để bắt đầu
+            </p>
+            <div className="gh-seats">
+              {seatsShown.map((s, i) => (
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: SEAT_COLORS[i] }}>
+                  <span className="gh-dot" />
+                  {s ? (
+                    <span className="gh-seat-name">
+                      <b>
+                        {s.bot ? '🤖 ' : ''}
+                        {s.name}
+                      </b>
+                      <small>
+                        {s.id === room.hostId && 'chủ phòng'}
+                        {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
+                        {!s.bot && !present.has(s.id) && ' · mất kết nối'}
+                      </small>
+                    </span>
+                  ) : (
+                    <span className="muted">Ghế trống</span>
+                  )}
+                  <span className="gh-seat-act">
+                    {!s && mySeat < 0 && (
+                      <button
+                        className="btn xs"
+                        onClick={() =>
+                          mutateLobby((r) => {
+                            if (r.seats[i] || r.seats.some((x) => x?.id === myId)) return
+                            r.seats[i] = { id: myId, name: myName }
+                            return r
+                          })
+                        }
+                      >
+                        Ngồi đây
+                      </button>
+                    )}
+                    {!s && isHost && cfg.bots && (
+                      <button
+                        className="btn xs ghost"
+                        onClick={() =>
+                          mutateLobby((r) => {
+                            if (r.seats[i]) return
+                            r.seats[i] = { id: 'bot' + i + Math.random().toString(36).slice(2, 5), name: BOT_NAMES[i], bot: true }
+                            return r
+                          })
+                        }
+                      >
+                        Thêm máy
+                      </button>
+                    )}
+                    {s && (isHost ? s.id !== myId : s.id === myId) && (
+                      <button
+                        className="btn xs ghost"
+                        title="Rời ghế"
+                        onClick={() =>
+                          mutateLobby((r) => {
+                            r.seats[i] = null
+                            return r
+                          })
+                        }
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {kind === 'vedoan' && (
+              <div className="gh-opts">
+                <label>
+                  Số vòng
+                  <select
+                    value={Number(room.opts.rounds || 2)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n} vòng
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Thời gian vẽ
+                  <select
+                    value={Number(room.opts.drawSeconds || 80)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, drawSeconds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[60, 80, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n} giây
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'baucua' && (
+              <div className="gh-opts">
+                <label>
+                  Số ván
+                  <select
+                    value={Number(room.opts.rounds || 10)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[5, 10, 15].map((n) => (
+                      <option key={n} value={n}>
+                        {n} ván
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!room.opts.banker}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, banker: e.target.checked }
+                        return r
+                      })
+                    }
+                  />
+                  Có nhà cái xoay vòng
+                </label>
+              </div>
+            )}
+            {kind === 'masoi' && (
+              <div className="gh-opts">
+                <label>
+                  Thời gian bàn bạc
+                  <select
+                    value={Number(room.opts.daySeconds || 75)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, daySeconds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[60, 75, 90].map((n) => (
+                      <option key={n} value={n}>
+                        {n} giây
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {isHost ? (
+              <button className="btn primary big" disabled={filled < cfg.def.minPlayers} onClick={start}>
+                Bắt đầu
+              </button>
+            ) : (
+              <p className="muted center">Đang chờ chủ phòng bắt đầu…</p>
+            )}
+            <div className="gh-invite">
+              Mời đồng nghiệp: gửi link <code>{link.replace(/^https?:\/\//, '')}</code>
+            </div>
+          </section>
+          <section className="gh-card gh-side">
+            <ChatBox chat={chat} myId={myId} onSend={(t) => conn.sendChat(t, myName)} />
+            <details className="rules" open>
+              <summary>Luật chơi</summary>
+              {cfg.rules}
+            </details>
+          </section>
+        </main>
+      ) : (
+        <main className="gh-play">
+          <section className="gh-board">
+            {board}
+            {pop && (
+              <div key={pop.id} className="chat-pop" role="status">
+                <b>{pop.by}</b> {pop.text}
+              </div>
+            )}
+          </section>
+          <aside className="gh-card gh-side">
+            {room.status === 'over' && isHost && (
+              <button className="btn primary" onClick={backToLobby}>
+                Về phòng chờ, chơi ván mới
+              </button>
+            )}
+            {room.status === 'playing' && isHost && <EndButton onEnd={backToLobby} />}
+            <ChatBox chat={chat} myId={myId} onSend={(t) => conn.sendChat(t, myName)} />
+            <div className="gh-legend" aria-hidden>
+              {seatsShown.map((s, i) =>
+                s ? (
+                  <span key={i} style={{ color: SEAT_COLORS[i] }}>
+                    ● <span>{s.name}</span>
+                  </span>
+                ) : null,
+              )}
+            </div>
+          </aside>
+        </main>
+      )}
+      <footer className="gh-foot">
+        <GameStrip current={kind} />
+      </footer>
+    </div>
+  )
+}
+
+function EndButton({ onEnd }: { onEnd: () => void }) {
+  const [sure, setSure] = useState(false)
+  useEffect(() => {
+    if (!sure) return
+    const t = setTimeout(() => setSure(false), 3000)
+    return () => clearTimeout(t)
+  }, [sure])
+  return (
+    <button className={'btn xs ' + (sure ? 'primary' : 'ghost')} onClick={() => (sure ? onEnd() : setSure(true))}>
+      {sure ? 'Bấm lần nữa để huỷ ván' : 'Huỷ ván, về phòng chờ'}
+    </button>
+  )
+}
+

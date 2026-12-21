@@ -1,0 +1,53 @@
+/* Sảnh trò chơi + phòng chung cho các game mới (lớp gh-) */
+.gh-hero { display: grid; place-items: center; margin: 4px auto 6px; width: 104px; height: 104px; border-radius: 32px;
+  background: color-mix(in srgb, var(--gc) 22%, #fff); border: 3px solid #3a2412; box-shadow: 0 6px 0 #3a2412; }
+.gh-hero span { font-size: 58px; animation: ghBob 2.4s ease-in-out infinite; }
+@keyframes ghBob { 50% { transform: translateY(-6px) rotate(-6deg); } }
+.gh-pill { display: inline-block; margin: -4px auto 12px; padding: 4px 14px; border-radius: 999px; background: var(--gc); color: #fff; font-weight: 800; font-size: .85rem; }
+.gh-home .home-card { text-align: center; }
+.gh-home .home-card .field, .gh-home .home-card .join-row, .gh-home .rules { text-align: left; }
+
+.gh-strip { margin-top: 18px; text-align: left; }
+.gh-strip-title { font-weight: 800; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: #8a6a44; margin-bottom: 8px; }
+.gh-strip-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.gh-chip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 48px; border-radius: 14px; background: #fff;
+  border: 2px solid color-mix(in srgb, var(--gc) 55%, #ead9b8); color: #3a2412; text-decoration: none; transition: transform .15s, box-shadow .15s; }
+.gh-chip:hover { transform: translateY(-2px); box-shadow: 0 4px 0 color-mix(in srgb, var(--gc) 60%, #3a2412); }
+.gh-chip-emoji { font-size: 26px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: color-mix(in srgb, var(--gc) 18%, #fff); flex: none; }
+.gh-chip b { display: block; font-size: .95rem; }
+.gh-chip small { color: #8a6a44; font-size: .78rem; }
+
+.gh-room { min-height: 100vh; padding: 10px 14px 24px; max-width: 1280px; margin: 0 auto; }
+.gh-room .topbar .title h1 { font-size: 1.15rem; }
+.gh-lobby, .gh-play { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; margin-top: 10px; }
+.gh-card { background: #fffaf0; border: 3px solid #3a2412; border-radius: 22px; padding: 16px; box-shadow: 0 6px 0 #3a2412; min-width: 0; }
+.gh-card h2 { margin: 0 0 2px; font-size: 1.3rem; }
+.gh-seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 12px 0; }
+.gh-seat { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px; border-radius: 14px; border: 2px dashed #e3cfa8; background: #fff; }
+.gh-seat.on { border: 2px solid var(--sc); background: color-mix(in srgb, var(--sc) 10%, #fff); }
+.gh-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--sc); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc) 25%, #fff); }
+.gh-seat-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.gh-seat-name b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gh-seat-name small { color: #8a6a44; font-size: .78rem; }
+.gh-seat .muted { flex: 1; }
+.gh-seat-act { display: flex; gap: 6px; flex: none; }
+.gh-seat-act .btn { min-height: 36px; }
+.gh-opts { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 12px; }
+.gh-opts label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.gh-opts select { min-height: 38px; border-radius: 10px; border: 2px solid #ead9b8; padding: 0 8px; font: inherit; background: #fff; color: #2b1a0c; }
+.gh-invite { margin-top: 12px; font-size: .9rem; color: #5a4632; overflow-wrap: anywhere; }
+.gh-invite code { background: #fff; border: 1px solid #ead9b8; padding: 2px 6px; border-radius: 6px; }
+.gh-side { display: flex; flex-direction: column; gap: 10px; }
+.gh-side .chat { margin-top: 0; }
+.gh-board { position: relative; min-width: 0; }
+.gh-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .85rem; }
+.gh-legend span span { color: #3a2412; }
+.gh-foot { margin: 22px auto 0; max-width: 760px; }
+.center { text-align: center; }
+
+@media (max-width: 900px) {
+  .gh-lobby, .gh-play { grid-template-columns: minmax(0, 1fr); }
+  .gh-room { padding: 8px 8px 20px; }
+  .gh-card { padding: 12px; border-radius: 18px; }
+  .gh-seats { grid-template-columns: 1fr; }
+}

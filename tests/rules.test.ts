@@ -4,6 +4,10 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { DEFAULT_SETTINGS, doAuto, newGame, serialize, type Room } from '../src/game/engine'
+import { serializeGRoom, type GRoom, type GameKind } from '../src/net/groom'
+import { oanquan } from '../src/games/oanquan/engine'
+import { HoMot } from '../src/games/homot/logic'
+import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
 const d = host ? describe : describe.skip
@@ -137,6 +141,61 @@ d('database rules', () => {
     await assertSucceeds(send('bob', 'm8', 'Mình vào rồi'))
     await assertSucceeds(db('mallory').ref('chat/FFFFF').once('value'))
   })
+
+  it('sảnh game: phòng mới, vào ghế, chơi trọn ván qua quy tắc, chat và nét vẽ chỉ cho người trong phòng', async () => {
+    const defs = { oanquan, homot: HoMot, vedoan: VeDoan } as const
+    let n = 0
+    for (const kind of ['oanquan', 'homot', 'vedoan'] as GameKind[]) {
+      const code = 'G' + kind.slice(0, 2).toUpperCase() + 'A' + n++
+      const base: GRoom = { code, kind, hostId: 'alice', createdAt: 1, status: 'lobby', seats: [{ id: 'alice', name: 'A' }, null, null, null, null, null, null, null], opts: { v: 1 } }
+      await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+      await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+      await assertSucceeds(db('alice').ref('grooms/' + code).set(serializeGRoom(base)))
+      const ref = (u: string) => db(u).ref('grooms/' + code)
+      // người lạ: không đổi loại game, không chiếm ghế người khác; được ngồi ghế trống
+      await assertFails(ref('mallory').set(serializeGRoom({ ...base, seats: [{ id: 'mallory', name: 'M' }, ...base.seats.slice(1)] })))
+      await assertFails(ref('alice').set(serializeGRoom({ ...base, kind: kind === 'homot' ? 'vedoan' : 'homot' })))
+      const seats = [...base.seats]
+      seats[1] = { id: 'bob', name: 'B' }
+      await assertSucceeds(ref('bob').set(serializeGRoom({ ...base, seats: [...seats] })))
+      // người lạ không tự thêm máy; chủ phòng thì được
+      seats[2] = { id: 'botx', name: 'Máy', bot: true }
+      const joined = { ...base, seats }
+      await assertFails(ref('carol').set(serializeGRoom(joined)))
+      await assertSucceeds(ref('alice').set(serializeGRoom(joined)))
+      // chơi trọn ván bằng bot, mỗi nước ghi qua quy tắc
+      const def = defs[kind as keyof typeof defs] as typeof oanquan
+      let rnd = 7
+      const r = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647)
+      let g = def.newState([0, 1, 2], r, { now: 1000, rounds: 1, drawSeconds: 60 })
+      let room: GRoom = { ...joined, status: 'playing', g }
+      await assertSucceeds(ref('alice').set(serializeGRoom(room)))
+      await assertFails(ref('mallory').set(serializeGRoom(room)))
+      let steps = 0
+      while (!def.result(g) && steps < 3000) {
+        const t = def.turn(g)
+        const next = def.apply(g, t, def.bot(g, t, r), r)
+        if (!next) throw new Error('bot sai luật')
+        g = def.normalize(JSON.parse(JSON.stringify(next)))
+        room = { ...room, g, status: def.result(g) ? 'over' : 'playing' }
+        if (steps % 3 === 0 || def.result(g)) await assertSucceeds(ref(steps % 2 ? 'bob' : 'alice').set(serializeGRoom(room)))
+        steps++
+      }
+      expect(def.result(g)).toBeTruthy()
+      // chat
+      const chat = (u: string, k: string) => db(u).ref().update({ [`gchat/${code}/${k}`]: { uid: u, by: u, text: 'hi', t: TS }, [`chatlimit/${u}`]: TS })
+      await env.withSecurityRulesDisabled(async (c) => c.database().ref('chatlimit').remove())
+      await assertSucceeds(chat('bob', 'c1'))
+      await assertFails(chat('mallory', 'c2'))
+      // nét vẽ
+      const st = { id: '1-ab.0', seat: 1, color: '#112233', size: 10, tool: 'pen', pts: [1, 2, 3, 4], k: 'r1d0' }
+      await assertSucceeds(db('bob').ref(`gstrokes/${code}`).push(st))
+      await assertFails(db('mallory').ref(`gstrokes/${code}`).push(st))
+      await assertFails(db('bob').ref(`gstrokes/${code}`).push({ ...st, junk: 'x' }))
+      await assertFails(db('mallory').ref(`gstrokes/${code}`).remove())
+      await assertSucceeds(db('alice').ref(`gstrokes/${code}`).remove())
+    }
+  }, 300_000)
 
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
     await createAs('alice', lobby('EEEEE', 'alice'))

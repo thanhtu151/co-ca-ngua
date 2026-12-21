@@ -30,6 +30,7 @@ import { Confetti } from './Confetti'
 import { COLORS } from './theme'
 import { connectLocal, connectOnline, createOnlineRoom, ensureAuth, friendlyError, onlineEnabled, CHAT_MAX, type ChatMsg, type Reaction, type RoomConn } from './net/store'
 import { isMuted, setMuted, sfx } from './sound'
+import { GameStrip } from './hub/GameStrip'
 
 function getId() {
   let id = getItem('ccn_pid')
@@ -187,6 +188,7 @@ function Home(props: {
           Chơi thử trên máy này cùng máy tính
         </button>
         {props.err && <div className="error">{props.err}</div>}
+        <GameStrip current="cangua" />
         <details className="rules">
           <summary>Luật chơi</summary>
           <ul>
@@ -941,7 +943,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
   )
 }
 
-function ChatBox({ chat, myId, onSend }: { chat: ChatMsg[]; myId: string; onSend: (t: string) => Promise<string | null> }) {
+export function ChatBox({ chat, myId, onSend }: { chat: ChatMsg[]; myId: string; onSend: (t: string) => Promise<string | null> }) {
   const [text, setText] = useState('')
   const [err, setErr] = useState('')
   const [sending, setSending] = useState(false)
@@ -1020,7 +1022,7 @@ export function CardIcon({ card }: { card: Card }) {
   )
 }
 
-function Bunting() {
+export function Bunting() {
   return (
     <div className="bunting" aria-hidden>
       {Array.from({ length: 28 }, (_, i) => (

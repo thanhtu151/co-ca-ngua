@@ -1,0 +1,327 @@
+// Phòng chơi chung cho các game trong sảnh (Ô ăn quan, Hô Một, Vẽ Vời Đoán Ý).
+// Mỗi game có thể dùng một Firebase project riêng (mỗi project gói miễn phí chịu ~100 kết nối cùng lúc):
+// đặt biến môi trường VITE_FB_<GAME>='{"apiKey":"...","databaseURL":"...",...}' (GAME = OANQUAN | HOMOT | VEDOAN).
+// Không đặt thì dùng chung project của cờ cá ngựa.
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app'
+import { getAuth, signInAnonymously, connectAuthEmulator } from 'firebase/auth'
+import {
+  getDatabase,
+  connectDatabaseEmulator,
+  ref,
+  runTransaction,
+  onValue,
+  onDisconnect,
+  set,
+  push,
+  remove,
+  update,
+  query,
+  limitToLast,
+  serverTimestamp,
+  type Database,
+} from 'firebase/database'
+import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
+
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi'
+export const MAX_GSEATS = 8
+
+export interface GSeat {
+  id: string
+  name: string
+  bot?: boolean
+}
+
+export interface GRoom {
+  code: string
+  kind: GameKind
+  hostId: string
+  createdAt: number
+  status: 'lobby' | 'playing' | 'over'
+  seats: (GSeat | null)[] // luôn 8 phần tử
+  opts: Record<string, number | boolean | string>
+  g?: unknown // trạng thái game (JSON thô, mỗi game tự normalize)
+}
+
+const env = import.meta.env
+const emulatorHost = env.VITE_FIREBASE_EMULATOR as string | undefined
+
+function configFor(kind: GameKind) {
+  const raw = env['VITE_FB_' + kind.toUpperCase()] as string | undefined
+  if (raw && !emulatorHost) {
+    try {
+      const c = JSON.parse(raw)
+      if (c.apiKey && c.databaseURL) return { name: 'g-' + kind, cfg: c }
+    } catch {
+      /* cấu hình hỏng → dùng chung */
+    }
+  }
+  return { name: '[DEFAULT]', cfg: firebaseConfig }
+}
+
+interface Backend {
+  db: Database
+  auth: Promise<string>
+  offset: number
+  connected: boolean
+  connSubs: Set<(c: boolean) => void>
+}
+const backends = new Map<string, Backend>()
+
+function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(msg)), ms)
+    p.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e) => (clearTimeout(t), reject(e)),
+    )
+  })
+}
+
+function backend(kind: GameKind): Backend {
+  const { name, cfg } = configFor(kind)
+  let b = backends.get(name)
+  if (b) return b
+  const app: FirebaseApp = getApps().find((a) => a.name === name) || (name === '[DEFAULT]' ? initializeApp(cfg) : initializeApp(cfg, name))
+  const db = getDatabase(app)
+  const auth = getAuth(app)
+  if (emulatorHost) {
+    const [h, port] = emulatorHost.split(':')
+    try {
+      connectDatabaseEmulator(db, h, Number(port))
+    } catch {
+      /* đã nối (dùng chung app với cờ cá ngựa) */
+    }
+    try {
+      connectAuthEmulator(auth, 'http://' + emulatorHost.replace(/:\d+$/, ':9099'), { disableWarnings: true })
+    } catch {
+      /* đã nối */
+    }
+  }
+  const nb: Backend = {
+    db,
+    auth: Promise.resolve(''),
+    offset: 0,
+    connected: false,
+    connSubs: new Set(),
+  }
+  const signIn = (): Promise<string> =>
+    withTimeout(
+      auth.authStateReady().then(async () => auth.currentUser?.uid || (await signInAnonymously(auth)).user.uid),
+      15000,
+      OFFLINE_MSG,
+    ).catch((e) => {
+      nb.auth = signIn()
+      throw new Error(friendlyError(e))
+    })
+  nb.auth = signIn()
+  nb.auth.catch(() => {})
+  onValue(ref(db, '.info/serverTimeOffset'), (s) => (nb.offset = s.val() || 0))
+  onValue(ref(db, '.info/connected'), (s) => {
+    nb.connected = s.val() === true
+    nb.connSubs.forEach((cb) => cb(nb.connected))
+  })
+  backends.set(name, nb)
+  b = nb
+  return b
+}
+
+export function ensureGameAuth(kind: GameKind): Promise<string> {
+  return backend(kind).auth
+}
+
+function clone<T>(x: T): T {
+  return JSON.parse(JSON.stringify(x))
+}
+
+/** Firebase → GRoom chuẩn (ghế luôn đủ 8, mảng có thể thành object) */
+export function normalizeGRoom(raw: unknown): GRoom | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const seatsRaw = (r.seats || {}) as Record<string, unknown>
+  const seats: (GSeat | null)[] = []
+  for (let i = 0; i < MAX_GSEATS; i++) {
+    const s = seatsRaw[i] as GSeat | false | undefined
+    seats.push(s && typeof s === 'object' && typeof s.id === 'string' ? { id: s.id, name: String(s.name || ''), ...(s.bot ? { bot: true } : {}) } : null)
+  }
+  return {
+    code: String(r.code || ''),
+    kind: r.kind as GameKind,
+    hostId: String(r.hostId || ''),
+    createdAt: Number(r.createdAt || 0),
+    status: (r.status as GRoom['status']) || 'lobby',
+    seats,
+    opts: (r.opts as GRoom['opts']) || {},
+    ...(r.g !== undefined && r.g !== null ? { g: r.g } : {}),
+  }
+}
+
+export function serializeGRoom(r: GRoom) {
+  const plain = JSON.parse(JSON.stringify(r))
+  const seats: Record<string, GSeat | false> = {}
+  r.seats.forEach((s, i) => (seats[i] = s ? s : false))
+  plain.seats = seats
+  if (!r.opts || !Object.keys(r.opts).length) plain.opts = { v: 1 }
+  return plain
+}
+
+export async function createGameRoom(kind: GameKind, uid: string, make: (code: string) => GRoom): Promise<string> {
+  const b = backend(kind)
+  try {
+    await withTimeout(set(ref(b.db, 'limits/' + uid), serverTimestamp()), 12000, BUSY_MSG).catch((e) => {
+      if (/permission|denied/i.test(String(e?.message))) throw new Error('Bạn vừa tạo phòng, đợi vài giây rồi thử lại nhé.')
+      throw e
+    })
+    for (let i = 0; i < 5; i++) {
+      const code = randomCode()
+      const res = await withTimeout(
+        runTransaction(ref(b.db, 'grooms/' + code), (cur) => (cur ? undefined : serializeGRoom(make(code)))),
+        12000,
+        BUSY_MSG,
+      )
+      if (res.committed) return code
+    }
+  } catch (e) {
+    const m = String((e as Error)?.message || '')
+    throw new Error(m.startsWith('Bạn vừa') ? m : friendlyError(e))
+  }
+  throw new Error('Không tạo được phòng, thử lại nhé.')
+}
+
+export interface GStroke {
+  key: string
+  data: unknown
+}
+
+export interface GameConn {
+  kind: GameKind
+  subscribe(cb: (room: GRoom | null) => void): () => void
+  mutate(fn: (room: GRoom) => GRoom | void): Promise<void>
+  onConnected(cb: (c: boolean) => void): () => void
+  onError(cb: (msg: string) => void): () => void
+  onPresence(cb: (ids: Set<string>) => void): () => void
+  sendChat(text: string, by: string): Promise<string | null>
+  onChat(cb: (msgs: ChatMsg[]) => void): () => void
+  // nét vẽ (chỉ game vẽ)
+  onStrokes(cb: (items: GStroke[]) => void): () => void
+  addStroke(data: unknown): void
+  removeStrokes(keys: string[]): void
+  clearStrokes(): void
+  now(): number
+  close(): void
+}
+
+export function connectGame(kind: GameKind, code: string, myId: string): GameConn {
+  const b = backend(kind)
+  const d = b.db
+  const roomRef = ref(d, 'grooms/' + code)
+  const presRef = ref(d, `gpresence/${code}/${myId}`)
+  const errSubs = new Set<(m: string) => void>()
+  const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
+  const unsubs: (() => void)[] = []
+  unsubs.push(
+    onValue(ref(d, '.info/connected'), (s) => {
+      if (s.val() === true)
+        onDisconnect(presRef)
+          .remove()
+          .then(() => set(presRef, serverTimestamp()))
+          .catch(() => {})
+    }),
+  )
+  return {
+    kind,
+    subscribe(cb) {
+      return onValue(roomRef, (s) => cb(normalizeGRoom(s.val())), err)
+    },
+    async mutate(fn) {
+      try {
+        await runTransaction(roomRef, (cur) => {
+          if (cur === null) return null
+          const r = normalizeGRoom(cur)
+          if (!r) return
+          const out = fn(clone(r))
+          if (!out) return
+          return serializeGRoom(out)
+        })
+      } catch (e) {
+        err(e)
+      }
+    },
+    onConnected(cb) {
+      b.connSubs.add(cb)
+      cb(b.connected)
+      return () => b.connSubs.delete(cb)
+    },
+    onError(cb) {
+      errSubs.add(cb)
+      return () => errSubs.delete(cb)
+    },
+    onPresence(cb) {
+      return onValue(ref(d, 'gpresence/' + code), (s) => cb(new Set(Object.keys(s.val() || {}))), () => {})
+    },
+    async sendChat(text, by) {
+      const msg = text.trim().slice(0, CHAT_MAX)
+      if (!msg) return null
+      const key = push(ref(d, 'gchat/' + code)).key!
+      try {
+        await withTimeout(
+          update(ref(d), {
+            [`gchat/${code}/${key}`]: { uid: myId, by: by.slice(0, 40), text: msg, t: serverTimestamp() },
+            [`chatlimit/${myId}`]: serverTimestamp(),
+          }),
+          10000,
+          BUSY_MSG,
+        )
+        return null
+      } catch (e) {
+        if (/permission|denied/i.test(String((e as Error)?.message))) return 'Bạn gửi hơi nhanh, đợi một giây rồi gửi lại nhé.'
+        return friendlyError(e)
+      }
+    },
+    onChat(cb) {
+      return onValue(
+        query(ref(d, 'gchat/' + code), limitToLast(60)),
+        (s) => {
+          const out: ChatMsg[] = []
+          s.forEach((c) => {
+            const v = c.val()
+            if (v && typeof v.text === 'string') out.push({ id: c.key!, uid: v.uid, by: v.by, text: v.text, t: v.t || 0 })
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    onStrokes(cb) {
+      return onValue(
+        query(ref(d, 'gstrokes/' + code), limitToLast(1500)),
+        (s) => {
+          const out: GStroke[] = []
+          s.forEach((c) => {
+            out.push({ key: c.key!, data: c.val() })
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    addStroke(data) {
+      push(ref(d, 'gstrokes/' + code), data).catch(err)
+    },
+    removeStrokes(keys) {
+      if (!keys.length) return
+      const u: Record<string, null> = {}
+      for (const k of keys) u[`gstrokes/${code}/${k}`] = null
+      update(ref(d), u).catch(err)
+    },
+    clearStrokes() {
+      remove(ref(d, 'gstrokes/' + code)).catch(err)
+    },
+    now() {
+      return Date.now() + b.offset
+    },
+    close() {
+      unsubs.forEach((u) => u())
+      remove(presRef).catch(() => {})
+    },
+  }
+}

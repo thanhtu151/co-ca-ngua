@@ -1,0 +1,131 @@
+import json
+def member(d):
+    return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(4)]) + ")"
+def seated(d):
+    return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(4)]) + ")"
+keep = " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (data.child('seats/{i}/id').val() === null && newData.child('seats/{i}/id').val() === auth.uid))" for i in range(4)])
+join = ("(data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && "
+        "newData.child('hostId').val() === data.child('hostId').val() && " + seated('newData') + " && " + keep + ")")
+create = "(!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && root.child('limits/' + auth.uid).val() > now - 15000)"
+update = "(data.exists() && (" + member('data') + " || " + join + "))"
+num = {".validate": "newData.isNumber()"}
+small = lambda lo, hi: {".validate": f"newData.isNumber() && newData.val() >= {lo} && newData.val() <= {hi}"}
+no = {".validate": False}
+idx = lambda n: f"$k.matches(/^[0-9]{{1,{n}}}$/)"
+game = {
+  ".validate": "newData.hasChildren(['horses', 'turn', 'phase', 'seq'])",
+  "horses": {"$s": {".validate": "$s.matches(/^[0-3]$/)", "$h": {".validate": "$h.matches(/^[0-3]$/) && newData.isNumber() && newData.val() >= -1 && newData.val() <= 120"}}},
+  "turn": small(0, 3),
+  "phase": {".validate": "newData.isString() && newData.val().matches(/^(roll|move|over)$/)"},
+  "rem": {"$k": {".validate": idx(1) + " && newData.isNumber() && newData.val() >= 1 && newData.val() <= 12"}},
+  "bonus": {".validate": "newData.isBoolean()"},
+  "hands": {"$s": {".validate": "$s.matches(/^[0-3]$/)", "$k": {".validate": idx(1) + " && newData.isString() && newData.val().matches(/^(shield|boost|reroll|swap)$/)"}}},
+  "shields": {"$k": {".validate": "$k.matches(/^[0-3]$/) && newData.isBoolean()"}},
+  "kicks": {"$k": {".validate": "$k.matches(/^[0-3]$/) && newData.isNumber()"}},
+  "winner": small(-1, 3),
+  "seq": num,
+  "turnStartedAt": num,
+  "log": {"$k": {".validate": idx(2) + " && newData.isString() && newData.val().length <= 300"}},
+  "lastCard": {"seat": small(0, 3), "card": {".validate": "newData.isString() && newData.val().length <= 10"}, "horse": small(0, 3), "seq": num, "$o": no},
+  "lastRoll": {"seat": small(0, 3), "value": small(0, 12), "value2": small(0, 12), "seq": num, "$o": no},
+  "lastMove": {"seat": small(0, 3), "horse": small(0, 3), "from": num, "to": num, "seq": num,
+               "kicked": {"seat": small(0, 3), "horse": small(0, 3), "from": num, "$o": no}, "$o": no},
+  "$o": no,
+}
+room = {
+  ".read": "auth != null",
+  ".write": "auth != null && newData.exists() && (" + create + " || " + update + ")",
+  ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'hostId', 'status', 'seats', 'settings']) && newData.child('code').val() === $code",
+  "code": {".validate": "newData.isString()"},
+  "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
+  "createdAt": num,
+  "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},
+  "settings": {"$k": {".validate": "$k.length <= 24 && (newData.isBoolean() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 600))"}},
+  "seats": {"$k": {
+    ".validate": "$k.matches(/^[0-3]$/) && (newData.val() === false || newData.hasChildren(['id', 'name']))",
+    "id": {".validate": "newData.isString() && newData.val().length <= 64"},
+    "name": {".validate": "newData.isString() && newData.val().length <= 40"},
+    "bot": {".validate": "newData.isBoolean()"},
+    "$o": no}},
+  "game": game,
+  "$o": no,
+}
+def gmember(d):
+    return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(8)]) + ")"
+def gseated(d):
+    return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(8)]) + ")"
+gkeep = " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (data.child('seats/{i}/id').val() === null && newData.child('seats/{i}/id').val() === auth.uid))" for i in range(8)])
+gjoin = ("(data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && "
+         "newData.child('hostId').val() === data.child('hostId').val() && newData.child('kind').val() === data.child('kind').val() && " + gseated('newData') + " && " + gkeep + ")")
+gcreate = "(!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && root.child('limits/' + auth.uid).val() > now - 15000)"
+gupdate = "(data.exists() && (" + gmember('data') + " || " + gjoin + "))"
+groom = {
+  ".read": "auth != null",
+  ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + ")",
+  ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
+  "code": {".validate": "newData.isString()"},
+  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi)$/)"},
+  "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
+  "createdAt": num,
+  "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},
+  "opts": {"$k": {".validate": "$k.length <= 24 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 40))"}},
+  "seats": {"$k": {
+    ".validate": "$k.matches(/^[0-7]$/) && (newData.val() === false || newData.hasChildren(['id', 'name']))",
+    "id": {".validate": "newData.isString() && newData.val().length <= 64"},
+    "name": {".validate": "newData.isString() && newData.val().length <= 40"},
+    "bot": {".validate": "newData.isBoolean()"},
+    "$o": no}},
+  "g": {".validate": "newData.hasChildren()"},
+  "$o": no,
+}
+
+rules = {"rules": {
+  ".read": False, ".write": False,
+  "rooms": {"$code": room},
+  "presence": {"$code": {".read": "auth != null",
+     "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
+  "fx": {"$code": {".read": "auth != null",
+     ".write": "auth != null && newData.exists() && root.child('rooms/' + $code).exists()",
+     ".validate": "newData.hasChildren(['e', 'by', 't', 'id'])",
+     "e": {".validate": "newData.isString() && newData.val().length <= 8"},
+     "by": {".validate": "newData.isString() && newData.val().length <= 40"},
+     "t": num,
+     "id": {".validate": "newData.isString() && newData.val().length <= 16"},
+     "$o": no}},
+  "chat": {"$code": {".read": "auth != null",
+     "$id": {".write": "auth != null && !data.exists() && newData.exists() && " + member("root.child('rooms/' + $code)"),
+       ".validate": "$id.length <= 24 && newData.hasChildren(['uid', 'by', 'text', 't']) && newData.child('t').val() === now && newData.parent().parent().parent().child('chatlimit/' + auth.uid).val() === now",
+       "uid": {".validate": "newData.val() === auth.uid"},
+       "by": {".validate": "newData.isString() && newData.val().length <= 40"},
+       "text": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"},
+       "t": num,
+       "$o": no}}},
+  "grooms": {"$code": groom},
+  "gpresence": {"$code": {".read": "auth != null",
+     "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
+  "gchat": {"$code": {".read": "auth != null",
+     "$id": {".write": "auth != null && !data.exists() && newData.exists() && " + gmember("root.child('grooms/' + $code)"),
+       ".validate": "$id.length <= 24 && newData.hasChildren(['uid', 'by', 'text', 't']) && newData.child('t').val() === now && newData.parent().parent().parent().child('chatlimit/' + auth.uid).val() === now",
+       "uid": {".validate": "newData.val() === auth.uid"},
+       "by": {".validate": "newData.isString() && newData.val().length <= 40"},
+       "text": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"},
+       "t": num,
+       "$o": no}}},
+  "gstrokes": {"$code": {".read": "auth != null",
+     ".write": "auth != null && !newData.exists() && " + gmember("root.child('grooms/' + $code)"),
+     "$k": {".write": "auth != null && " + gmember("root.child('grooms/' + $code)"),
+       ".validate": "$k.length <= 24 && newData.hasChildren(['id', 'seat', 'color', 'size', 'tool', 'pts', 'k'])",
+       "id": {".validate": "newData.isString() && newData.val().length <= 48"},
+       "k": {".validate": "newData.isString() && newData.val().length <= 16"},
+       "seat": small(0, 7),
+       "color": {".validate": "newData.isString() && newData.val().length <= 16"},
+       "size": small(1, 120),
+       "tool": {".validate": "newData.isString() && newData.val().matches(/^(pen|eraser|fill)$/)"},
+       "pts": {"$i": {".validate": "$i.matches(/^[0-9]{1,3}$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000"}},
+       "$o": no}}},
+  "chatlimit": {"$uid": {".write": "auth != null && $uid === auth.uid",
+     ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 700)"}},
+  "limits": {"$uid": {".write": "auth != null && $uid === auth.uid",
+     ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 8000)"}},
+}}
+print(json.dumps(rules, indent=2, ensure_ascii=False))
