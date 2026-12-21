@@ -1,0 +1,151 @@
+// Kiểm thử luật bảo mật Firebase (database.rules.json) trên emulator.
+// Chạy: npm run rules  (tự bật emulator). Khi chạy `npm test` thường thì bỏ qua.
+import { readFileSync } from 'node:fs'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
+import { DEFAULT_SETTINGS, doAuto, newGame, serialize, type Room } from '../src/game/engine'
+
+const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
+const d = host ? describe : describe.skip
+
+let env: RulesTestEnvironment
+const TS = { '.sv': 'timestamp' }
+
+function lobby(code: string, hostId: string): Room {
+  return {
+    code,
+    hostId,
+    createdAt: Date.now(),
+    status: 'lobby',
+    settings: { ...DEFAULT_SETTINGS },
+    seats: [{ id: hostId, name: 'Chủ phòng' }, null, null, null],
+  }
+}
+const db = (uid?: string) => (uid ? env.authenticatedContext(uid).database() : env.unauthenticatedContext().database())
+
+async function createAs(uid: string, room: Room) {
+  await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/' + uid).remove())
+  await assertSucceeds(db(uid).ref('limits/' + uid).set(TS))
+  await assertSucceeds(db(uid).ref('rooms/' + room.code).set(serialize(room)))
+}
+
+d('database rules', () => {
+  beforeAll(async () => {
+    const [h, p] = host!.split(':')
+    env = await initializeTestEnvironment({
+      projectId: 'demo-cacangua',
+      database: { host: h, port: Number(p), rules: readFileSync('database.rules.json', 'utf8') },
+    })
+  })
+  afterAll(async () => env?.cleanup())
+
+  it('khách chưa đăng nhập không đọc/ghi được', async () => {
+    await assertFails(db().ref('rooms/ABCDE').once('value'))
+    await assertFails(db().ref('rooms/ABCDE').set(serialize(lobby('ABCDE', 'x'))))
+  })
+
+  it('tạo phòng cần mốc giới hạn và đúng chủ phòng', async () => {
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertFails(db('alice').ref('rooms/AAAAA').set(serialize(lobby('AAAAA', 'alice'))))
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertFails(db('alice').ref('rooms/AAAAA').set(serialize(lobby('AAAAA', 'bob')))) // giả danh chủ phòng
+    await assertSucceeds(db('alice').ref('rooms/AAAAA').set(serialize(lobby('AAAAA', 'alice'))))
+    // tạo liên tục bị chặn
+    await assertFails(db('alice').ref('limits/alice').set(TS))
+    await assertFails(db('alice').ref('limits/bob').set(TS))
+    // không ghi đè phòng đã có của người khác
+    await assertFails(db('mallory').ref('rooms/AAAAA').set(serialize(lobby('AAAAA', 'mallory'))))
+  })
+
+  it('người lạ chỉ được tự vào ghế trống ở phòng chờ, không xoá/sửa phòng', async () => {
+    const r = lobby('BBBBB', 'alice')
+    await createAs('alice', r)
+    const ref = (uid: string) => db(uid).ref('rooms/BBBBB')
+    // xoá phòng: cấm, kể cả chủ phòng
+    await assertFails(ref('mallory').remove())
+    await assertFails(ref('alice').remove())
+    // đá chủ phòng ra để chiếm ghế: cấm
+    await assertFails(ref('mallory').set(serialize({ ...r, seats: [{ id: 'mallory', name: 'M' }, null, null, null] })))
+    // cướp quyền chủ phòng: cấm
+    await assertFails(ref('mallory').set(serialize({ ...r, hostId: 'mallory', seats: [r.seats[0], { id: 'mallory', name: 'M' }, null, null] })))
+    // tự bắt đầu ván: cấm
+    await assertFails(ref('mallory').set(serialize({ ...r, status: 'playing', seats: [r.seats[0], { id: 'mallory', name: 'M' }, null, null] })))
+    // tự vào ghế trống: được
+    const joined: Room = { ...r, seats: [r.seats[0], { id: 'bob', name: 'Bob' }, null, null] }
+    await assertSucceeds(ref('bob').set(serialize(joined)))
+    // dữ liệu rác / quá dài: cấm
+    await assertFails(ref('alice').set({ ...serialize(joined), junk: 'x'.repeat(1000) }))
+    await assertFails(ref('alice').set(serialize({ ...joined, seats: [{ id: 'alice', name: 'x'.repeat(200) }, joined.seats[1], null, null] })))
+    await assertFails(ref('alice').set(serialize({ ...joined, code: 'ZZZZZ' })))
+    // thành viên rời ghế: được
+    await assertSucceeds(ref('bob').set(serialize(r)))
+  })
+
+  it('cả ván đầy đủ (2 xúc xắc + thẻ, và luật cổ điển) ghi được; người ngoài không chen vào được', async () => {
+    for (const [code, extra] of [
+      ['CCCCC', {}],
+      ['DDDDD', { twoDice: false, items: false }],
+    ] as const) {
+      const r = lobby(code, 'alice')
+      r.settings = { ...r.settings, ...extra }
+      r.seats = [r.seats[0], { id: 'bob', name: 'Bob' }, { id: 'bot2x', name: 'Máy 3', bot: true }, { id: 'bot3y', name: 'Máy 4', bot: true }]
+      await createAs('alice', r)
+      const alice = db('alice').ref('rooms/' + code)
+      let room: Room = { ...r, status: 'playing', game: newGame(r, 0) }
+      await assertSucceeds(alice.set(serialize(room)))
+      await assertFails(db('mallory').ref('rooms/' + code).set(serialize(room)))
+      let now = 0
+      let writes = 0
+      while (room.game!.phase !== 'over' && writes < 3000) {
+        now += 60_000
+        room = doAuto(JSON.parse(JSON.stringify(room)), now, room.game!.seq)
+        if (room.game!.phase === 'over') room.status = 'over'
+        const who = writes % 2 ? 'bob' : 'alice'
+        await assertSucceeds(db(who).ref('rooms/' + code).set(serialize(room)))
+        writes++
+      }
+      expect(room.game!.phase).toBe('over')
+      // về phòng chờ, chơi ván mới
+      const back = { ...room, status: 'lobby' as const }
+      delete back.game
+      await assertSucceeds(alice.set(serialize(back)))
+    }
+  }, 300_000)
+
+  it('chat: chỉ người trong phòng, đúng tên mình, chống spam, không sửa/xoá', async () => {
+    await createAs('alice', lobby('FFFFF', 'alice'))
+    const send = (uid: string, key: string, text: string, asUid = uid) =>
+      db(uid).ref().update({ [`chat/FFFFF/${key}`]: { uid: asUid, by: 'X', text, t: TS }, [`chatlimit/${uid}`]: TS })
+    await assertSucceeds(send('alice', 'm1', 'Chào cả phòng'))
+    // gửi dồn dập (< 0,7 giây) bị chặn
+    await assertFails(send('alice', 'm2', 'spam'))
+    // người ngoài phòng: cấm
+    await assertFails(send('mallory', 'm3', 'xin chào'))
+    // giả danh người khác: cấm
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('chatlimit/alice').remove())
+    await assertFails(send('alice', 'm4', 'hi', 'bob'))
+    // quá dài / rỗng: cấm
+    await assertFails(send('alice', 'm5', 'x'.repeat(201)))
+    await assertFails(send('alice', 'm6', ''))
+    // ghi thẳng không qua mốc chống spam: cấm
+    await assertFails(db('alice').ref('chat/FFFFF/m7').set({ uid: 'alice', by: 'A', text: 'hi', t: TS }))
+    // sửa / xoá tin đã gửi: cấm
+    await assertFails(db('alice').ref('chat/FFFFF/m1').remove())
+    await assertFails(db('alice').ref('chat/FFFFF/m1/text').set('đã sửa'))
+    // người chơi vào phòng rồi mới được chat
+    await assertSucceeds(db('bob').ref('rooms/FFFFF').set(serialize({ ...lobby('FFFFF', 'alice'), seats: [{ id: 'alice', name: 'Chủ phòng' }, { id: 'bob', name: 'Bob' }, null, null] })))
+    await assertSucceeds(send('bob', 'm8', 'Mình vào rồi'))
+    await assertSucceeds(db('mallory').ref('chat/FFFFF').once('value'))
+  })
+
+  it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
+    await createAs('alice', lobby('EEEEE', 'alice'))
+    await assertSucceeds(db('alice').ref('presence/EEEEE/alice').set(TS))
+    await assertFails(db('alice').ref('presence/EEEEE/bob').set(TS))
+    await assertFails(db('alice').ref('presence/EEEEE/alice').set('x'.repeat(100)))
+    await assertSucceeds(db('bob').ref('fx/EEEEE').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc' }))
+    await assertFails(db('bob').ref('fx/EEEEE').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc', junk: 1 }))
+    await assertFails(db('bob').ref('fx/NOROOM').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc' }))
+    await assertFails(db('bob').ref('junk').set('x'))
+  })
+})

@@ -1,0 +1,36 @@
+{
+  "name": "co-ca-ngua",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "e2e": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
+    "ui": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/ui-audit.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
+    "rules": "npx -y firebase-tools@14.27.0 emulators:exec --only database --project demo-cacangua 'npx vitest run tests/rules.test.ts'"
+  },
+  "dependencies": {
+    "firebase": "13.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.98.0",
+    "playwright-core": "1.66.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  }
+}

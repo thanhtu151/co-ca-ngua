@@ -1,0 +1,80 @@
+/* ---------- Ô ăn quan ---------- */
+.oq-wrap { width: min(560px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; color: var(--ink, #3a2a14); }
+.oq-wrap.oq-2p { width: min(680px, 100%); }
+
+.oq-scores { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.oq-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  padding: 5px 10px; border-radius: 999px; background: #fffaf0;
+  border: 2px solid var(--ink, #3a2a14); box-shadow: 0 2px 0 var(--ink, #3a2a14);
+  font-size: .9rem; max-width: 100%;
+  transition: transform .15s, background .15s;
+}
+.oq-chip .oq-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 2px solid var(--ink, #3a2a14); flex: none; }
+.oq-chip .oq-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
+.oq-chip .oq-pts { font-size: 1.05rem; min-width: 1.4em; text-align: right; }
+.oq-chip .oq-q { font-size: .72rem; font-weight: 700; color: #23584a; background: #d7efe4; border-radius: 999px; padding: 1px 6px; }
+.oq-chip.oq-me .oq-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.oq-chip.oq-active { background: color-mix(in srgb, var(--c) 22%, #fff); transform: translateY(-2px); box-shadow: 0 4px 0 var(--ink, #3a2a14); }
+
+.oq-status {
+  text-align: center; font-weight: 700; padding: 8px 12px; border-radius: 14px;
+  background: rgba(255, 255, 255, .6); border: 2px dashed rgba(58, 42, 20, .25);
+}
+.oq-status.oq-mine { background: #fff1cf; border-color: #e2b65a; animation: oq-pulse 1.6s ease-in-out infinite; }
+.oq-status.oq-over { background: #e3f5e7; border-color: #3ea65b; border-style: solid; }
+
+.oq-board-box { width: 100%; }
+.oq-svg { display: block; width: 100%; height: auto; overflow: visible; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.oq-wood { fill: url(#oq-wood); stroke: var(--ink, #3a2a14); stroke-width: 4; filter: drop-shadow(0 6px 0 rgba(58, 42, 20, .9)); }
+
+.oq-center rect { fill: rgba(255, 244, 222, .35); stroke: rgba(58, 42, 20, .35); stroke-width: 2; stroke-dasharray: 6 6; }
+.oq-title { text-anchor: middle; font-weight: 800; font-size: 26px; letter-spacing: 2px; fill: #fff7e6; stroke: var(--ink, #3a2a14); stroke-width: 5; paint-order: stroke; }
+.oq-sub { text-anchor: middle; font-weight: 700; font-size: 15px; fill: var(--ink, #3a2a14); }
+.oq-side-label { text-anchor: middle; font-weight: 800; font-size: 15px; stroke: #fff7e6; stroke-width: 4; paint-order: stroke; }
+
+.oq-hole { fill: url(#oq-hole); stroke: var(--ink, #3a2a14); stroke-width: 2.6; }
+.oq-tint { opacity: .2; pointer-events: none; }
+.oq-unowned .oq-hole { fill: #e9d3ab; }
+.oq-cell-quan .oq-hole { fill: #fbe7c4; stroke-width: 3; }
+.oq-cell circle, .oq-cell ellipse, .oq-badge, .oq-tint { pointer-events: none; }
+.oq-pickable { cursor: pointer; }
+.oq-pickable .oq-hole { stroke: #b9342b; stroke-width: 3.2; animation: oq-glow 1.4s ease-in-out infinite; }
+.oq-pickable:hover .oq-hole { fill: #fff8e8; }
+.oq-sel .oq-hole { stroke: #e2483d; stroke-width: 4.5; fill: #fff; animation: none; }
+.oq-handcell .oq-hole { fill: #fffbe9; }
+.oq-cap .oq-hole { animation: oq-flash .5s ease-in-out 3; }
+
+.oq-badge circle { fill: var(--ink, #3a2a14); stroke: #fff7e6; stroke-width: 2; }
+.oq-badge text { fill: #fff; font-size: 12px; font-weight: 800; text-anchor: middle; }
+
+.oq-dirs .oq-half { fill: rgba(226, 72, 61, .12); stroke: none; cursor: pointer; pointer-events: all; }
+.oq-dirs .oq-half:hover { fill: rgba(226, 72, 61, .28); }
+.oq-arrow { text-anchor: middle; font-size: 20px; font-weight: 900; fill: #e2483d; stroke: #fff; stroke-width: 4; paint-order: stroke; pointer-events: none; }
+
+.oq-hand { transition-property: transform; transition-timing-function: ease-out; pointer-events: none; }
+.oq-hand-ring { fill: rgba(255, 214, 102, .22); stroke: #e2483d; stroke-width: 3.5; stroke-dasharray: 7 5; animation: oq-spin 2.4s linear infinite; transform-box: fill-box; transform-origin: center; }
+.oq-hand-bub { fill: #fff; stroke: var(--ink, #3a2a14); stroke-width: 2; }
+.oq-hand-txt { text-anchor: middle; font-size: 13px; font-weight: 800; fill: var(--ink, #3a2a14); }
+
+.oq-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.oq-dirbtn { min-height: 48px; font-size: 1rem; }
+.oq-dirbtn:not(:disabled) { background: #fff1cf; }
+
+.oq-log { list-style: none; margin: 0; padding: 8px 12px; background: rgba(255, 250, 240, .8); border: 2px solid var(--line, #ecdcbc); border-radius: 14px; font-size: .88rem; line-height: 1.5; }
+.oq-log li:last-child { font-weight: 700; }
+.oq-help { margin: 0; text-align: center; font-size: .8rem; color: var(--muted, #8a7355); }
+
+@keyframes oq-glow { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: .35; } }
+@keyframes oq-flash { 0%, 100% { fill: #fff3d9; } 50% { fill: #ffd34d; } }
+@keyframes oq-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.015); } }
+@keyframes oq-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 420px) {
+  .oq-chip { font-size: .82rem; padding: 4px 8px; }
+  .oq-chip .oq-name { max-width: 6.5em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oq-status.oq-mine, .oq-pickable .oq-hole, .oq-hand-ring { animation: none; }
+  .oq-hand { transition: none; }
+}

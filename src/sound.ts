@@ -1,0 +1,54 @@
+import { getItem, setItem } from './storage'
+let ctx: AudioContext | null = null
+let muted = getItem('ccn_muted') === '1'
+
+export function isMuted() {
+  return muted
+}
+export function setMuted(m: boolean) {
+  muted = m
+  setItem('ccn_muted', m ? '1' : '0')
+}
+
+function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.12, delay = 0) {
+  if (muted) return
+  try {
+    ctx = ctx || new AudioContext()
+    const t = ctx.currentTime + delay
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = type
+    o.frequency.setValueAtTime(freq, t)
+    g.gain.setValueAtTime(vol, t)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    o.connect(g).connect(ctx.destination)
+    o.start(t)
+    o.stop(t + dur)
+  } catch {
+    /* ignore */
+  }
+}
+
+export const sfx = {
+  roll() {
+    for (let i = 0; i < 6; i++) tone(300 + Math.random() * 500, 0.05, 'square', 0.04, i * 0.07)
+  },
+  step() {
+    tone(660, 0.06, 'triangle', 0.08)
+  },
+  kick() {
+    tone(180, 0.25, 'sawtooth', 0.12)
+    tone(90, 0.35, 'square', 0.08, 0.05)
+  },
+  home() {
+    tone(784, 0.12, 'triangle', 0.1)
+    tone(1046, 0.18, 'triangle', 0.1, 0.1)
+  },
+  turn() {
+    tone(880, 0.09, 'sine', 0.08)
+    tone(1320, 0.12, 'sine', 0.06, 0.08)
+  },
+  win() {
+    ;[523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.1, i * 0.13))
+  },
+}

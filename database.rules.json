@@ -1,0 +1,245 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.exists() && ((!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && root.child('limits/' + auth.uid).val() > now - 15000) || (data.exists() && ((data.child('hostId').val() === auth.uid || data.child('seats/0/id').val() === auth.uid || data.child('seats/1/id').val() === auth.uid || data.child('seats/2/id').val() === auth.uid || data.child('seats/3/id').val() === auth.uid) || (data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && newData.child('hostId').val() === data.child('hostId').val() && (newData.child('seats/0/id').val() === auth.uid || newData.child('seats/1/id').val() === auth.uid || newData.child('seats/2/id').val() === auth.uid || newData.child('seats/3/id').val() === auth.uid) && (newData.child('seats/0/id').val() === data.child('seats/0/id').val() || (data.child('seats/0/id').val() === null && newData.child('seats/0/id').val() === auth.uid)) && (newData.child('seats/1/id').val() === data.child('seats/1/id').val() || (data.child('seats/1/id').val() === null && newData.child('seats/1/id').val() === auth.uid)) && (newData.child('seats/2/id').val() === data.child('seats/2/id').val() || (data.child('seats/2/id').val() === null && newData.child('seats/2/id').val() === auth.uid)) && (newData.child('seats/3/id').val() === data.child('seats/3/id').val() || (data.child('seats/3/id').val() === null && newData.child('seats/3/id').val() === auth.uid))))))",
+        ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'hostId', 'status', 'seats', 'settings']) && newData.child('code').val() === $code",
+        "code": {
+          ".validate": "newData.isString()"
+        },
+        "hostId": {
+          ".validate": "newData.isString() && newData.val().length <= 64"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "status": {
+          ".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"
+        },
+        "settings": {
+          "$k": {
+            ".validate": "$k.length <= 24 && (newData.isBoolean() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 600))"
+          }
+        },
+        "seats": {
+          "$k": {
+            ".validate": "$k.matches(/^[0-3]$/) && (newData.val() === false || newData.hasChildren(['id', 'name']))",
+            "id": {
+              ".validate": "newData.isString() && newData.val().length <= 64"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "bot": {
+              ".validate": "newData.isBoolean()"
+            },
+            "$o": {
+              ".validate": false
+            }
+          }
+        },
+        "game": {
+          ".validate": "newData.hasChildren(['horses', 'turn', 'phase', 'seq'])",
+          "horses": {
+            "$s": {
+              ".validate": "$s.matches(/^[0-3]$/)",
+              "$h": {
+                ".validate": "$h.matches(/^[0-3]$/) && newData.isNumber() && newData.val() >= -1 && newData.val() <= 120"
+              }
+            }
+          },
+          "turn": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+          },
+          "phase": {
+            ".validate": "newData.isString() && newData.val().matches(/^(roll|move|over)$/)"
+          },
+          "rem": {
+            "$k": {
+              ".validate": "$k.matches(/^[0-9]{1,1}$/) && newData.isNumber() && newData.val() >= 1 && newData.val() <= 12"
+            }
+          },
+          "bonus": {
+            ".validate": "newData.isBoolean()"
+          },
+          "hands": {
+            "$s": {
+              ".validate": "$s.matches(/^[0-3]$/)",
+              "$k": {
+                ".validate": "$k.matches(/^[0-9]{1,1}$/) && newData.isString() && newData.val().matches(/^(shield|boost|reroll|swap)$/)"
+              }
+            }
+          },
+          "shields": {
+            "$k": {
+              ".validate": "$k.matches(/^[0-3]$/) && newData.isBoolean()"
+            }
+          },
+          "kicks": {
+            "$k": {
+              ".validate": "$k.matches(/^[0-3]$/) && newData.isNumber()"
+            }
+          },
+          "winner": {
+            ".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 3"
+          },
+          "seq": {
+            ".validate": "newData.isNumber()"
+          },
+          "turnStartedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "log": {
+            "$k": {
+              ".validate": "$k.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length <= 300"
+            }
+          },
+          "lastCard": {
+            "seat": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+            },
+            "card": {
+              ".validate": "newData.isString() && newData.val().length <= 10"
+            },
+            "horse": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+            },
+            "seq": {
+              ".validate": "newData.isNumber()"
+            },
+            "$o": {
+              ".validate": false
+            }
+          },
+          "lastRoll": {
+            "seat": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+            },
+            "value": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12"
+            },
+            "value2": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12"
+            },
+            "seq": {
+              ".validate": "newData.isNumber()"
+            },
+            "$o": {
+              ".validate": false
+            }
+          },
+          "lastMove": {
+            "seat": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+            },
+            "horse": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+            },
+            "from": {
+              ".validate": "newData.isNumber()"
+            },
+            "to": {
+              ".validate": "newData.isNumber()"
+            },
+            "seq": {
+              ".validate": "newData.isNumber()"
+            },
+            "kicked": {
+              "seat": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+              },
+              "horse": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+              },
+              "from": {
+                ".validate": "newData.isNumber()"
+              },
+              "$o": {
+                ".validate": false
+              }
+            },
+            "$o": {
+              ".validate": false
+            }
+          },
+          "$o": {
+            ".validate": false
+          }
+        },
+        "$o": {
+          ".validate": false
+        }
+      }
+    },
+    "presence": {
+      "$code": {
+        ".read": "auth != null",
+        "$pid": {
+          ".write": "auth != null && $pid === auth.uid",
+          ".validate": "!newData.exists() || newData.isNumber()"
+        }
+      }
+    },
+    "fx": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.exists() && root.child('rooms/' + $code).exists()",
+        ".validate": "newData.hasChildren(['e', 'by', 't', 'id'])",
+        "e": {
+          ".validate": "newData.isString() && newData.val().length <= 8"
+        },
+        "by": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "t": {
+          ".validate": "newData.isNumber()"
+        },
+        "id": {
+          ".validate": "newData.isString() && newData.val().length <= 16"
+        },
+        "$o": {
+          ".validate": false
+        }
+      }
+    },
+    "chat": {
+      "$code": {
+        ".read": "auth != null",
+        "$id": {
+          ".write": "auth != null && !data.exists() && newData.exists() && (root.child('rooms/' + $code).child('hostId').val() === auth.uid || root.child('rooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/3/id').val() === auth.uid)",
+          ".validate": "$id.length <= 24 && newData.hasChildren(['uid', 'by', 'text', 't']) && newData.child('t').val() === now && newData.parent().parent().parent().child('chatlimit/' + auth.uid).val() === now",
+          "uid": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "by": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "text": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"
+          },
+          "t": {
+            ".validate": "newData.isNumber()"
+          },
+          "$o": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "chatlimit": {
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid",
+        ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 700)"
+      }
+    },
+    "limits": {
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid",
+        ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 8000)"
+      }
+    }
+  }
+}

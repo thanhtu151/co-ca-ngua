@@ -1,0 +1,56 @@
+# 🐴 Cờ Cá Ngựa — chơi online trong công ty
+
+Web cờ cá ngựa kiểu Việt Nam, 2–4 người, có bot, chạy trên **Vercel** (trang tĩnh) và đồng bộ phòng chơi qua **Firebase Realtime Database** (gói miễn phí đủ cho cả công ty).
+
+- Tạo phòng → gửi link → đồng nghiệp bấm vào là ngồi ghế. Ghế trống có thể cho bot ngồi.
+- Luật chỉnh được: gieo 1 cũng ra quân, cấm nhảy đầu ngựa, phải dừng đúng ô sao, ô xuất phát an toàn, lên chuồng chuẩn, thắng khi về 2/3/4 ngựa, thời gian mỗi lượt.
+- Ai rớt mạng thì hết giờ máy tự đi hộ; chủ phòng có thể giao ghế đó cho bot. Chủ phòng rời đi thì người khác nhận quyền.
+- Hiệu ứng: ngựa con chớp mắt, xúc xắc 3D, "ĐÁ!" + rung bàn khi đá ngựa, ngựa bị đá choáng 💫, pháo giấy khi thắng, thả cảm xúc, âm thanh (tắt được).
+- Chưa cấu hình Firebase vẫn chơi được chế độ "trên máy này" với bot.
+
+## Triển khai (khoảng 10 phút)
+
+### 1. Tạo Firebase Realtime Database
+1. Vào https://console.firebase.google.com → **Add project** (tắt Google Analytics cũng được).
+2. Menu **Build → Realtime Database → Create database**, chọn vùng **Singapore (asia-southeast1)** cho nhanh ở Việt Nam, chọn **Start in locked mode**.
+3. Tab **Rules**: dán toàn bộ nội dung file [`database.rules.json`](database.rules.json) → **Publish**.
+4. **Project settings (bánh răng) → General → Your apps → biểu tượng `</>`** để thêm Web app, đặt tên bất kỳ. Firebase hiện đoạn `firebaseConfig` — giữ lại các giá trị `apiKey`, `authDomain`, `databaseURL`, `projectId`, `appId`.
+
+### 2. Đưa code lên GitHub và import vào Vercel
+1. Đẩy thư mục này lên một repo GitHub (private cũng được).
+2. Vào https://vercel.com/new → chọn repo → Framework tự nhận **Vite**.
+3. Mở **Environment Variables**, thêm 5 biến theo [`.env.example`](.env.example):
+
+| Biến | Lấy từ firebaseConfig |
+|---|---|
+| `VITE_FIREBASE_API_KEY` | `apiKey` |
+| `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
+| `VITE_FIREBASE_DATABASE_URL` | `databaseURL` |
+| `VITE_FIREBASE_PROJECT_ID` | `projectId` |
+| `VITE_FIREBASE_APP_ID` | `appId` |
+
+4. **Deploy**. Xong! Gửi link `https://<ten>.vercel.app` cho mọi người.
+
+> Đổi biến môi trường sau khi deploy thì phải **Redeploy** để có hiệu lực (Vite nhúng biến lúc build).
+
+### Chỉ cho người trong công ty vào
+- Vercel: **Settings → Deployment Protection → Vercel Authentication / Password Protection** (Password Protection cần gói Pro), hoặc đặt sau VPN/SSO của công ty.
+- `apiKey` của Firebase web không phải bí mật; quyền đọc/ghi do `database.rules.json` quyết định (chỉ cho ghi đúng cấu trúc phòng, giới hạn độ dài).
+
+## Phát triển
+
+```bash
+npm install
+npm run dev          # http://localhost:5173 (chế độ chơi với bot)
+cp .env.example .env.local   # điền Firebase để thử online
+npm test             # kiểm thử luật: 576 ván ngẫu nhiên trên 96 tổ hợp luật + các ca đặc biệt
+npm run e2e          # kiểm thử đầu-cuối bằng Chrome thật + Firebase emulator (cần Java 21+ và Google Chrome; tự tải firebase-tools)
+```
+
+`npm run e2e` chạy: (1) 1 người + 3 bot trên một máy tới khi có người thắng; (2) 3 trình duyệt (1 cái giả lập điện thoại) + 1 bot vào cùng phòng online, một người đóng tab giữa ván, kiểm tra hết giờ tự đi, giao ghế cho bot, mọi máy thấy cùng trạng thái cuối, chơi ván mới. Ảnh chụp lưu ở `e2e/shots/`.
+
+## Cấu trúc
+- `src/game/engine.ts` — luật chơi thuần (không phụ thuộc giao diện), dùng chung cho mọi máy.
+- `src/game/board.ts` — toạ độ bàn 17×17: vòng ngoài 60 ô, ô sao cửa chuồng, bậc 1–6.
+- `src/net/store.ts` — đồng bộ phòng qua Firebase (transaction để không ai đi trùng) hoặc chạy cục bộ.
+- `src/Board.tsx`, `src/Pony.tsx`, `src/Dice.tsx`, `src/Confetti.tsx` — bàn cờ SVG, quân ngựa, xúc xắc 3D, pháo giấy.
