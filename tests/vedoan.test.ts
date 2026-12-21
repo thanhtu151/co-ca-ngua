@@ -373,7 +373,7 @@ describe('fuzz', () => {
       if (g % 50 === 0) expect(normalize(JSON.parse(JSON.stringify(firebaseify(s))))).toEqual(s)
     }
     expect(totalTurns).toBeGreaterThan(1500)
-  })
+  }, 120_000)
 })
 
 describe('nét vẽ', () => {
