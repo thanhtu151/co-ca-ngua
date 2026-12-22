@@ -365,24 +365,35 @@ describe('đồng hồ & sẵn sàng', () => {
 })
 
 describe('máy', () => {
-  it('ghế máy tự hành động ngay đầu pha', () => {
+  it('ghế máy nghĩ một lúc rồi mới hành động, mỗi máy một lúc khác nhau', () => {
     let s = newState([0, 1, 2, 3, 4], mkRnd(5), { now: T0, bots: [1, 2, 3, 4] })
-    expect([1, 2, 3, 4].every((p) => s.pick[p] === 1)).toBe(true)
+    const at = [1, 2, 3, 4].map((p) => {
+      expect(bot(s, p, mkRnd(1), T0 + 1000).t).toBe('tick')
+      let t = T0
+      while (bot(s, p, mkRnd(1), t).t === 'tick') t += 100
+      s = must(apply(s, p, bot(s, p, mkRnd(1), t), mkRnd(1)))
+      return t - T0
+    })
+    expect(Math.max(...at)).toBeLessThan(6000)
+    expect(new Set(at).size).toBeGreaterThan(1)
     s = must(apply(s, 0, { t: 'ready', now: T0 + 500 }, mkRnd(1)))
     expect(s.night).toBe(1)
     if (s.phase === 'night') for (const p of [1, 2, 3, 4]) {
       const r = s.roles[p]
-      if (r === 'wolf' || r === 'seer' || r === 'guard') expect(s.pick[p]).not.toBe(NONE)
+      if (r !== 'wolf' && r !== 'seer' && r !== 'guard') continue
+      expect(s.pick[p]).toBe(NONE)
+      expect(bot(s, p, mkRnd(1), s.t0 + 3000).t).toBe('tick')
+      expect(bot(s, p, mkRnd(1), s.t0 + 12_500).t).toBe('night')
     }
   })
   it('hết giờ cho người thật luôn là tick tại hạn; truyền now thì máy đi thay', () => {
     const s = toNight(fixed(R5))
     expect(bot(s, 0, mkRnd(1))).toEqual({ t: 'tick', now: deadline(s) })
-    const a = bot(s, 0, mkRnd(1), T0 + 9000)
+    const a = bot(s, 0, mkRnd(1), s.t0 + 13_000)
     expect(a.t).toBe('night')
     const n = must(apply(s, 0, a, mkRnd(1)))
     expect(n.roles[n.pick[0]]).not.toBe('wolf')
-    const v = bot(s, 3, mkRnd(1), T0 + 9000) // dân: không có việc ban đêm
+    const v = bot(s, 3, mkRnd(1), s.t0 + 13_000) // dân: không có việc ban đêm
     expect(v.t).toBe('tick')
   })
   it('tiên tri máy bầu người đã soi ra sói', () => {
@@ -390,7 +401,7 @@ describe('máy', () => {
     s = must(apply(s, 1, { t: 'night', target: 0, now: T0 + 9000 }, mkRnd(1)))
     s = must(apply(s, 0, { t: 'night', target: 3, now: T0 + 9000 }, mkRnd(1)))
     while (s.phase !== 'vote') s = expire(s)
-    for (let i = 0; i < 10; i++) expect(bot(s, 1, mkRnd(i), s.t0 + 1)).toMatchObject({ t: 'vote', target: 0 })
+    for (let i = 0; i < 10; i++) expect(bot(s, 1, mkRnd(i), s.t0 + 14_000)).toMatchObject({ t: 'vote', target: 0 })
   })
 })
 

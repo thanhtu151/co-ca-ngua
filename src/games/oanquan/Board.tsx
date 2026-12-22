@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BoardProps } from '../types'
 import {
-  QUAN_VALUE, SEAT_NAMES, cellCount, isQuanCell, mySide, ownerOf, rank, traceMove,
+  CAPTURE_SLOW, QUAN_VALUE, SEAT_NAMES, cellCount, isQuanCell, mySide, ownerOf, rank, stepMs, traceMove,
   type Dir, type OQAction, type OQFrame, type OQState,
 } from './engine'
 import './oanquan.css'
@@ -77,10 +77,6 @@ function pebbleSpots(cell: number, count: number, quan: boolean, maxR: number) {
   return out
 }
 
-function stepMs(frames: number) {
-  return Math.max(55, Math.min(180, Math.round(7000 / Math.max(1, frames))))
-}
-
 interface Anim { seq: number; frames: OQFrame[]; i: number; caps: number[]; prev: OQState }
 
 export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQState, OQAction>) {
@@ -106,7 +102,7 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
   useEffect(() => {
     if (!anim) return
     const f = anim.frames[anim.i]
-    const ms = stepMs(anim.frames.length) * (f.cap >= 0 ? 2.2 : 1)
+    const ms = stepMs(anim.frames.length) * (f.cap >= 0 ? CAPTURE_SLOW : 1)
     const t = window.setTimeout(() => {
       setAnim((a) => {
         if (!a || a.seq !== anim.seq) return a

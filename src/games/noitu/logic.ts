@@ -439,7 +439,8 @@ export function bot(s: NTState, seat: number, rnd: () => number, now?: number): 
       const save = items.find((i) => i === 'd' || i === 't')
       return save && el > s.limit * 0.6 && canUse(s, seat, save, now) ? { t: 'item', i: save, k: s.k, now } : idle
     }
-    if (el < 1_500 + hash(s.k, seat + 50) * s.limit * 0.5) return idle
+    // nghĩ ra từ rồi còn phải gõ
+    if (el < Math.min(2_400 + hash(s.k, seat + 50) * s.limit * 0.45, s.limit - 700)) return idle
     const used = usedSet(s.used)
     const opts = options(d, s.need, used)
     const open = opts.filter((i) => !locks(d, i, used))
@@ -453,7 +454,7 @@ export function bot(s: NTState, seat: number, rnd: () => number, now?: number): 
     const i = items.find((x) => canUse(s, seat, x, now))
     if (i) return { t: 'item', i, k: s.k, now }
   }
-  if (rnd() < 0.07) {
+  if (rnd() < 0.05) {
     const opts = options(d, s.side[seat], usedSet(s.sideUsed[seat]))
     if (opts.length) return { t: 'side', now, text: d.words[pick(opts.slice(0, 20), rnd)] }
   }

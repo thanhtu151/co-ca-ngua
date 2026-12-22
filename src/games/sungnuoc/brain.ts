@@ -1,5 +1,6 @@
 // Máy chơi: nghĩ cách quãng cho giống phản xạ người, ngắm có sai số.
 import { BODY, JARS, SPOTS, clear, dist, nextStep, pathLen, type Pt } from './map'
+import { BOT_RUN } from '../pace'
 import { RANGE, hiddenFrom, turnTo, type Ctx, type Pilot } from './sim'
 import { MAX_BALLOONS, foes, isSafe, isUp, itemAt, type World } from './world'
 
@@ -29,6 +30,7 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number, firing: (seat: number) => boolean) {
+    me.pace = BOT_RUN
     const w = ctx.world()
     this.banter(ctx, w, me, t)
     if (!isUp(w, me.seat, t) || w.downs[me.seat] !== me.k) {
@@ -39,7 +41,7 @@ export class Brain {
       return
     }
     if (t >= this.nextThink) {
-      this.nextThink = t + 130 + this.rnd() * 140
+      this.nextThink = t + 220 + this.rnd() * 200
       this.think(ctx, w, me, t, firing)
     }
     const q = this.prey >= 0 ? ctx.pos(this.prey) : null
@@ -47,7 +49,7 @@ export class Brain {
       // xoay súng theo người, tay run nhẹ
       const to = Math.atan2(q.y - me.p.y, q.x - me.p.x) + 0.17 * Math.sin(t / 370 + this.phase) + 0.09 * Math.sin(t / 139 + this.phase * 2)
       const turn = turnTo(this.aim, to)
-      const max = (4.2 * dt) / 1000
+      const max = (3 * dt) / 1000
       this.aim += Math.max(-max, Math.min(max, turn))
     }
     let go: Pt | null = null

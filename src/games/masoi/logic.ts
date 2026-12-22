@@ -17,6 +17,7 @@
 // - Thắng: Dân thắng khi hết sói; Sói thắng khi số sói ≥ số người còn lại. Kiểm tra sau mỗi buổi sáng
 //   và sau mỗi lần công bố kết quả bỏ phiếu. Quá MAX_NIGHTS đêm mà chưa xong → Sói thắng (dân không tìm ra).
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 
 export const MAX_SEATS = 10
 export const MIN_PLAYERS = 5
@@ -64,7 +65,7 @@ export interface MSState {
   v: 1
   players: number[]
   host: number
-  bots: number[] // ghế máy: tự hành động ngay khi bắt đầu pha
+  bots: number[] // ghế máy: nghĩ một lúc rồi mới hành động
   daySec: number
   roles: (Role | '')[] // [MAX_SEATS]
   alive: number[] // [MAX_SEATS] 1 = còn sống
@@ -336,7 +337,6 @@ function endPhase(s: MSState, now: number, rnd: () => number) {
     case 'over':
       break
   }
-  botsAct(s, rnd)
 }
 
 function allDone(s: MSState): boolean {
@@ -349,13 +349,12 @@ function settle(s: MSState, now: number, rnd: () => number) {
   for (let i = 0; i < 12 && s.phase !== 'over' && allDone(s); i++) endPhase(s, now, rnd)
 }
 
-/** Ghế máy hành động ngay khi bắt đầu pha */
-function botsAct(s: MSState, rnd: () => number) {
-  for (const p of s.bots) {
-    if (!needsAct(s, p)) continue
-    const a = botChoice(s, p, rnd, s.t0)
-    if (a) doAct(s, p, a)
-  }
+/** Máy nghĩ bao lâu ở mỗi pha trước khi chọn */
+const THINK: Partial<Record<Phase, [number, number]>> = { role: [1800, 5500], night: [4000, 12_000], witch: [3000, 8000], day: [8000, 18_000], vote: [4000, 13_000] }
+/** Máy đã nghĩ xong chưa. Cố định theo pha và ghế nên ai điều khiển cũng ra cùng một lúc */
+function botReady(s: MSState, seat: number, now: number): boolean {
+  const [lo, hi] = THINK[s.phase] ?? [0, 0]
+  return !s.t0 || now - s.t0 >= pace(lo, hi, s.t0, seat, s.night)
 }
 
 // ---------------------------------------------------------------- hành động
@@ -494,7 +493,6 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     log: [`roles:${players.map((p) => `${p}${roles[p][0]}`).join(',')}`],
     seq: 0,
   }
-  botsAct(s, rnd)
   return s
 }
 
@@ -655,6 +653,7 @@ function botChoice(s: MSState, seat: number, rnd: () => number, now: number): MS
 export function bot(s: MSState, seat: number, rnd: () => number, now?: number): MSAction {
   const dl = deadline(s)
   const t = validNow(now) ? now : dl || Date.now()
+  if (validNow(now) && !botReady(s, seat, now)) return { t: 'tick', now: t }
   if (s.phase !== 'over' && (s.bots.includes(seat) || validNow(now))) {
     const a = botChoice(s, seat, rnd, t)
     if (a) return a

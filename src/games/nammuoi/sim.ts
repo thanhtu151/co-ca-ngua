@@ -1,5 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng, đổi dáng hay dừng; máy khác tự đoán đoạn đường ở giữa.
+import { BOT_RUN } from '../pace'
 import { NEAR, POST, Paths, TRUNK, dist, r2, sees, settle, type Pt, type VMap } from './map'
 import { MOTES, MOTE_WAIT, RATTLE_WAIT, TAUNTS, TAUNT_WAIT, TOMATO_WAIT, giggleAt, hidersOf, limitOf, openAt, stageOf, type Ev, type Match, type World } from './world'
 
@@ -89,6 +90,8 @@ export interface Target extends Pt {
 
 export class Pilot {
   seat: number
+  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
+  pace = 1
   p: Pt
   a = -1
   k: number
@@ -127,7 +130,7 @@ export class Pilot {
     const free = seeker ? stage === 'seek' && t >= w.stun : stage === 'count' || stage === 'seek'
     this.a = free && want ? dirOf(want.x, want.y) : -1
     if (this.a >= 0) this.face = angleOf(this.a)
-    const v = (fly ? FLY : seeker ? SEEKER_RUN : this.form ? SHUFFLE : RUN) * (t < this.dashUntil && !this.form ? DASH : 1)
+    const v = this.pace * (fly ? FLY : seeker ? SEEKER_RUN : this.form ? SHUFFLE : RUN) * (t < this.dashUntil && !this.form ? DASH : 1)
     if (this.a >= 0) this.p = walk(map, this.p, this.a, v, dt, fly)
     if (stage === 'seek' && free) {
       const home = dist(this.p, POST) < HOME_R
@@ -274,6 +277,7 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number) {
+    me.pace = BOT_RUN
     const w = ctx.world()
     const map = ctx.map(w.k)
     if (this.k !== w.k || this.paths?.map !== map) {
@@ -285,7 +289,7 @@ export class Brain {
       this.visits = map.props.map(() => 0)
       this.last = POST
       this.lastT = 0
-      this.nextThink = w.start + this.rnd() * 500
+      this.nextThink = w.start + 400 + this.rnd() * 800
     }
     // có chuyện vui thì máy cũng thả cảm xúc
     const news = w.fx.at(-1)
@@ -294,7 +298,7 @@ export class Brain {
       if (this.rnd() < 0.3) me.mote(ctx, t, news.type === 'spot' && news.s === me.seat ? 2 : news.type === 'caught' && news.s === me.seat ? 5 : [0, 0, 3, 1][Math.floor(this.rnd() * 4)])
     }
     if (t >= this.nextThink) {
-      this.nextThink = t + 140 + this.rnd() * 120
+      this.nextThink = t + 190 + this.rnd() * 170
       const stage = stageOf(w, t)
       if (stage === 'break' || stage === 'over') this.goal = null
       else if (w.seeker === me.seat) this.goal = stage === 'seek' ? this.seek(ctx, w, me, t) : null
@@ -326,7 +330,7 @@ export class Brain {
           const a = this.rnd() * Math.PI * 2
           const p = settle(map, { x: o.x + Math.cos(a) * 0.95, y: o.y + Math.sin(a) * 0.8 })
           const far = paths.far(me.p, p)
-          if (dist(p, POST) > NEAR + 0.3 && far < (left - 1.5) * RUN && map.props.every((r) => dist(r, p) > 0.6) && (far > 5 || i > 15)) {
+          if (dist(p, POST) > NEAR + 0.3 && far < (left - 1.5) * RUN * BOT_RUN && map.props.every((r) => dist(r, p) > 0.6) && (far > 5 || i > 15)) {
             this.kind = this.rnd() < 0.8 ? o.kind : 1 + Math.floor(this.rnd() * 5)
             return p
           }

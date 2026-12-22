@@ -1,5 +1,6 @@
 // Luật "Bắn Bi": 2–6 người, bi cái mỗi người một viên, bắn văng bi khỏi vòng tròn để lấy.
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 import { CAT, HZ, LINE, H, LINE_MAX, LINE_MIN, RING, ROCK_R, SHOOTER_R, W, isBoss, isRock, STEEL, Sim, VALUE, VMAX, VMIN, inRing, makeBalls, radiusOf, shooterId } from './sim'
 
 export const SEATS = 6
@@ -14,8 +15,8 @@ const INTRO_MS = 1_800
 /** Nghỉ sau khi bi dừng để mọi người đọc kết quả */
 export const REST_MS = 1_300
 /** Máy ngắm chậm lại một chút để mọi người kịp đoán và phá */
-const BOT_MS = 3_000
-const BOT_NEXT_MS = 1_800
+const BOT_MS = [3_400, 7_000] as const
+const BOT_NEXT_MS = [2_400, 4_600] as const
 
 /** Năng lượng để phá nhau: đoán đúng cú bắn của người khác, hoặc bị chọi mất điểm thì được thêm */
 export const POWER_START = 2
@@ -264,7 +265,7 @@ function side(s: BBiState, seat: number, a: SideAction): BBiState | null {
 /** Máy chờ lượt: thỉnh thoảng đoán, thỉnh thoảng phá */
 function botSide(s: BBiState, seat: number, rnd: () => number): BBiAction | null {
   const r = rnd()
-  if (!s.bets[seat] && r < 0.3) return { t: 'bet', v: rnd() < 0.6 ? HIT : MISS, n: s.seq }
+  if (!s.bets[seat] && r < 0.2) return { t: 'bet', v: rnd() < 0.6 ? HIT : MISS, n: s.seq }
   if (r > 0.96 && s.power[seat] >= COST.dust && s.dust < 0) return { t: 'dust', n: s.seq }
   if (r > 0.92 && s.power[seat] >= COST.rock && s.rocks.length < MAX_ROCKS * 3) {
     const x = r2(20 + rnd() * 60)
@@ -330,7 +331,8 @@ export const BanBi: GameDef<BBiState, BBiAction> = {
     if (s.phase === 'over' || now < s.t0) return { t: 'tick', now }
     if (seat !== s.cur) return botSide(s, seat, rnd) ?? { t: 'tick', now }
     if (s.dust >= 0 && s.power[seat] >= COST.wipe && rnd() < 0.2) return { t: 'wipe', n: s.seq }
-    if (now < s.t0 + (s.chain ? BOT_NEXT_MS : BOT_MS)) return { t: 'tick', now }
+    const [lo, hi] = s.chain ? BOT_NEXT_MS : BOT_MS
+    if (now < s.t0 + pace(lo, hi, s.t0, seat)) return { t: 'tick', now }
     return { t: 'shoot', ...botShot(s, rnd), now }
   },
   result: (s) => (s.phase === 'over' ? ranking(s) : null),

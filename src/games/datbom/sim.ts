@@ -1,5 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm các ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
+import { BOT_RUN } from '../pace'
 import {
   CLOSE_AT, DX, DY, FLAME_MS, GHOST_COOLDOWN, GHOST_RANGE, H, W,
   bombOn, bombPos, bombsOut, cellAt, derive, dropOn, flameOn, inside, isPillar, speedOf, walled, xOf, yOf,
@@ -122,6 +123,8 @@ export interface Ctx {
 /** Một nhân vật do máy này điều khiển */
 export class Pilot {
   seat: number
+  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
+  pace = 1
   mv: Mv
   ghost = false
   /** Máy tự nghĩ ở mỗi giữa ô, nên không được trôi quá giữa ô theo hướng cũ */
@@ -151,7 +154,7 @@ export class Pilot {
       this.report(ctx, t, want, 7, ringPass)
       return
     }
-    const v = speedOf(st)
+    const v = speedOf(st) * this.pace
     // đá bom: đi thẳng vào quả bom đang nằm yên
     if (st.kick && want.length && m.q <= EPS) {
       const d = want[0]
@@ -310,26 +313,29 @@ function aim(w: World, c: number, r: number, t: number, foes: Set<number>): { cr
   return { crates, foe }
 }
 
+/** Đặt bom xong máy khựng tối đa chừng này rồi mới chạy */
+const BOMB_PAUSE = 240
+
 /** Nước đi của máy khi đang đứng giữa ô */
-export function think(seed: number, evs: Ev[], w: World, seat: number, m: Mv, t: number, foes: Set<number>, rnd: () => number): { want: number[]; bomb: boolean } {
+export function think(seed: number, evs: Ev[], w: World, seat: number, m: Mv, t: number, foes: Set<number>, rnd: () => number): { want: number[]; bomb: boolean; run?: boolean } {
   const c = cellAt(m.x, m.y)
   const st = w.stats[seat]
-  const v = speedOf(st)
+  const v = speedOf(st) * BOT_RUN
   const hot = dangers(w, t)
   const nodes = reach(w, hot, c, t, v)
   const go = (n?: Node) => ({ want: n && n.first >= 0 ? [n.first] : [], bomb: false })
   if (!safe(hot, nodes[0])) {
     const exit = nodes.find((n) => safe(hot, n))
-    if (exit) return go(exit)
+    if (exit) return { ...go(exit), run: true }
     // hết đường an toàn: tới ô nào trụ được lâu nhất
     const first = (n: Node) => Math.min(...hot[n.c].filter((s) => s[1] > n.at).map((s) => s[0]))
-    return go(nodes.reduce((a, b) => (first(b) > first(a) ? b : a)))
+    return { ...go(nodes.reduce((a, b) => (first(b) > first(a) ? b : a))), run: true }
   }
   const here = aim(w, c, st.range, t, foes)
-  if ((here.crates || here.foe) && bombsOut(w, seat, t) < st.bombs && !bombOn(w, c, t) && rnd() < (here.foe ? 0.75 : 0.6)) {
+  if ((here.crates || here.foe) && bombsOut(w, seat, t) < st.bombs && !bombOn(w, c, t) && rnd() < (here.foe ? 0.7 : 0.5)) {
     const w2 = derive(seed, [...evs, { id: '~', s: seat, t, y: 'b', c, r: st.range }])
     const hot2 = dangers(w2, t)
-    if (reach(w2, hot2, c, t, v).some((n) => n.dist && safe(hot2, n))) return { want: [], bomb: true }
+    if (reach(w2, hot2, c, t + BOMB_PAUSE, v).some((n) => n.dist && safe(hot2, n))) return { want: [], bomb: true }
   }
   // đặt bom ở ô n thì có chỗ nào quanh đây khuất nước dưa để núp không
   const cover = (n: Node) =>
@@ -369,22 +375,43 @@ export function haunt(w: World, m: Mv, t: number, foes: Set<number>, rnd: () => 
 export class Brain {
   private want: number[] = []
   private idleTo = 0
+  private nextBomb = 0
+  private dir = -1 // hướng đang chạy
+  private paused = false // đã khựng ở ngã rẽ này rồi
   private rnd: () => number
   constructor(rnd: () => number) {
     this.rnd = rnd
   }
   step(ctx: Ctx, p: Pilot, seed: number, evs: Ev[], t: number, dt: number, foes: Set<number>) {
     const w = ctx.world()
+    p.pace = BOT_RUN
     if (w.stats[p.seat].dead > t) {
       if ((p.mv.d < 0 || p.mv.q <= EPS) && t >= this.idleTo) {
         const a = think(seed, evs, w, p.seat, p.mv, t, foes, this.rnd)
         this.want = a.want
-        if (a.bomb) p.bomb(ctx, t)
+        const turning = a.want.length > 0 && a.want[0] !== this.dir
+        if (a.bomb) {
+          // vừa đặt một quả thì từ từ mới đặt quả nữa; đặt xong tay chân cần một nhịp mới chạy
+          if (t >= this.nextBomb && p.bomb(ctx, t)) {
+            this.nextBomb = t + 1_000 + this.rnd() * 1_600
+            this.idleTo = t + 110 + this.rnd() * (BOMB_PAUSE - 110)
+          } else this.idleTo = t + 150
+        }
+        // tới ngã rẽ, đang yên ổn thì có lúc phải nhìn đường
+        else if (turning && !a.run && !this.paused && this.rnd() < 0.35) {
+          this.paused = true
+          this.idleTo = t + 90 + this.rnd() * 190
+          this.want = []
+        }
         // đứng yên thì nghĩ thưa ra; đang đi thì đôi khi khựng lại
-        else if (!a.want.length) this.idleTo = t + 120
-        else if (this.rnd() < 0.05) {
+        else if (!a.want.length) this.idleTo = t + 160
+        else if (!a.run && this.rnd() < 0.05) {
           this.idleTo = t + 150 + this.rnd() * 350
           this.want = []
+        }
+        if (this.want.length) {
+          this.dir = this.want[0]
+          this.paused = false
         }
       }
     } else if (p.ghost && (p.mv.d < 0 || p.mv.q <= EPS)) {

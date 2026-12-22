@@ -1,5 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
+import { BOT_RUN } from '../pace'
 import { BORROW_MS, GRACE_MS, H, HOME, LINE, MAX_KICKS, MAX_THROW, MIN_THROW, SETUP_MS, SKID, W, canPos, canStop, dist, handOf, spawnOf, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (0..31, -1 đứng yên), v = tốc độ, k = lượt canh, c = 1 đang ngắm */
@@ -63,6 +64,8 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 
 export class Pilot {
   seat: number
+  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
+  pace = 1
   p: Pt
   a = -1
   k: number
@@ -132,7 +135,7 @@ export class Pilot {
   }
 
   private speed(w: World, t: number) {
-    const base = w.keeper === this.seat ? KEEPER_RUN * (w.can.holder === this.seat ? CARRY : 1) : RUN
+    const base = this.pace * (w.keeper === this.seat ? KEEPER_RUN * (w.can.holder === this.seat ? CARRY : 1) : RUN)
     return t < this.dashUntil ? base * DASH : base
   }
 
@@ -212,17 +215,18 @@ export class Brain {
 
   constructor(rnd: () => number) {
     this.rnd = rnd
-    this.brave = 0.4 + rnd() * 1.1
+    this.brave = 0.6 + rnd() * 1.2
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number) {
+    me.pace = BOT_RUN
     const w = ctx.world()
     if (this.k !== w.k) {
       this.k = w.k
       this.goal = null
       this.throwAt = -1
       this.spot = -1
-      this.nextThink = w.start + this.rnd() * 500
+      this.nextThink = w.start + 500 + this.rnd() * 900
       me.charge = -1
     }
     if (me.charge >= 0) {
@@ -238,12 +242,12 @@ export class Brain {
         this.throwAt = -1
         this.spot = -1
         this.goal = null
-        this.nextThink = t + 200 + this.rnd() * 350
+        this.nextThink = t + 500 + this.rnd() * 700
       }
       return
     }
     if (t >= this.nextThink && t >= w.start) {
-      this.nextThink = t + 110 + this.rnd() * 110
+      this.nextThink = t + 190 + this.rnd() * 180
       this.goal = w.keeper === me.seat ? this.keep(ctx, w, me, t) : this.play(ctx, w, me, t)
     }
     const g = this.goal
@@ -293,7 +297,7 @@ export class Brain {
     // lon nằm không, mình tới trước được thì sút cho xa
     const kick = !c.up && c.holder < 0 && c.kicks < MAX_KICKS && this.brave > 0.5 && dist(me.p.x, me.p.y, c.x, c.y) < dist(q.x, q.y, c.x, c.y)
     const mine = w.shoes[me.seat].filter((h) => h.out)
-    const cost = (h: Pt) => (dist(me.p.x, me.p.y, h.x, h.y) + Math.max(0, LINE - h.y)) / RUN
+    const cost = (h: Pt) => (dist(me.p.x, me.p.y, h.x, h.y) + Math.max(0, LINE - h.y)) / (RUN * BOT_RUN)
     const get = [...mine].sort((a, b) => cost(a) - cost(b))[0]
     if (kick) return { x: c.x, y: c.y - 0.3 }
     if (outside) {
@@ -306,10 +310,10 @@ export class Brain {
       if (get.y >= LINE) return get
       if (!c.up && cost(get) < calm + this.brave) return get
       // lén nhặt khi người canh ở xa
-      if (c.up && !handOf(w, me.seat) && dist(q.x, q.y, get.x, get.y) > 3.2 - this.brave && this.rnd() < 0.1 + this.brave * 0.3) return get
+      if (c.up && !handOf(w, me.seat) && dist(q.x, q.y, get.x, get.y) > 3.2 - this.brave && this.rnd() < 0.18 + this.brave * 0.45) return get
     }
     if (handOf(w, me.seat) && c.up) {
-      if (this.throwAt < 0) this.throwAt = t + 500 + this.rnd() * 2_600
+      if (this.throwAt < 0) this.throwAt = t + 1_200 + this.rnd() * 3_200
       if (this.spot < 0) this.spot = 2 + this.rnd() * (W - 4)
       if (t >= this.throwAt && me.hold(w, t, this.rnd)) {
         this.letGo = t + 550 + this.rnd() * 900

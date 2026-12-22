@@ -6,6 +6,7 @@
 // chọn bên cổ vũ, ném đồ, hiến kế khi được hỏi. Hết ván thì người thắng ở lại, người đầu hàng đợi vào thay.
 // Buổi chơi chỉ dừng khi chủ phòng về phòng chờ, nên result() luôn là null.
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 import { think, quickScore, type Level } from './ai'
 import { START, canMate, deadDraw, fromUci, inCheck, legal, make, parseFen, posKey, toFen, toUci, type Pos, type Side } from './engine'
 
@@ -308,6 +309,15 @@ export function canUndo(s: CVState, seat: number): boolean {
   return !s.end && !!sideOf(s, seat) && moveList(s).length >= (turn(s) === seat ? 2 : 1)
 }
 
+/** Máy nghĩ một nước bao lâu: khai cuộc nhanh, giữa ván lâu hơn, sắp hết giờ thì đi vội */
+function botThink(s: CVState): number {
+  const n = moveList(s).length
+  const ms = n < 8 ? pace(1200, 2800, s.t0, n) : pace(1600, 5000, s.t0, n)
+  // có người ngồi khán đài thì chậm lại cho họ kịp đoán
+  const slow = s.queue.some((x) => !s.bots.includes(x)) ? Math.max(4000, ms) : ms
+  return Math.min(slow, Math.max(700, s.clk[n % 2] / 20))
+}
+
 export function bot(s: CVState, seat: number, rnd: () => number, now: number = Date.now()): CVAction {
   const idle: CVAction = { t: 'tick', now }
   if (s.end) return idle
@@ -318,8 +328,7 @@ export function bot(s: CVState, seat: number, rnd: () => number, now: number = D
     const mine = quickScore(p) * (turn(s) === seat ? 1 : -1)
     return { t: 'reply', ok: mine < -150 || (moveList(s).length > 60 && mine < 60), now }
   }
-  // có người ngồi khán đài thì chậm lại cho họ kịp đoán
-  if (turn(s) !== seat || now < s.t0 + (s.queue.some((x) => !s.bots.includes(x)) ? 4000 : 700)) return idle
+  if (turn(s) !== seat || now < s.t0 + botThink(s)) return idle
   const { p, seen } = replay(moveList(s))
   const m = think(p, s.level, rnd, seen)
   return m ? { t: 'mv', m: toUci(m), now } : idle

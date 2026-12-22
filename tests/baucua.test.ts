@@ -366,7 +366,7 @@ describe('fuzz', () => {
       let s = start([0, 1, 2, 3])
       for (let i = 0; i < 40 && s.phase === 'bet'; i++) {
         const p = [0, 1, 2, 3].find((x) => !s.ready[x])!
-        const a = botMove(s, p, rnd, T0 + 10 + i)
+        const a = botMove(s, p, rnd, T0 + 11_000 + i)
         s = must(apply(s, p, a, rnd))
       }
       expect(s.phase).toBe('open')

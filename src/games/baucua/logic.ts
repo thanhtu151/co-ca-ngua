@@ -2,6 +2,7 @@
 // Chỉ là điểm ảo để chơi vui, không có tiền thật.
 // Trạng thái là JSON thuần; thời gian luôn do người gọi truyền vào qua `now` (ms) trong hành động.
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 
 export const MAX_SEATS = 8
 export const SYMBOLS = 6
@@ -538,12 +539,14 @@ export function botMove(s: BCState, seat: number, rnd: () => number, now?: numbe
   const placed = SYM_NAMES.filter((_, k) => betOf(s, seat, k) > 0).length
   const avail = available(s, seat)
   const chips = (CHIPS as readonly number[]).filter((c) => c <= Math.min(avail, 100))
-  const wantMore = placed === 0 ? rnd() < 0.92 : placed < 3 && rnd() < 0.45
+  // chơi thật thì mỗi ván máy định sẵn đặt mấy con, đặt xong ngồi nhìn một lúc mới chốt
+  const wantMore = now === undefined ? (placed === 0 ? rnd() < 0.92 : placed < 3 && rnd() < 0.45) : placed < pace(1, 3.9, s.t0, seat) - 0.5
   if (chips.length && wantMore) {
     // máy hơi "mê tín": thích linh vật lì xì
     const sym = rnd() < 0.3 ? s.lucky : pickInt(rnd, SYMBOLS)
     return { t: 'bet', sym, amt: chips[pickInt(rnd, chips.length)], now: at }
   }
+  if (now !== undefined && now - s.t0 < pace(6000, 11_000, s.t0, seat, 1)) return { t: 'tick', now }
   return { t: 'ready', now: at }
 }
 
@@ -561,16 +564,18 @@ export function bot(s: BCState, seat: number, rnd: () => number, now?: number): 
   switch (s.phase) {
     case 'claim':
       // chừa cho người thật vài giây giành trước
-      if (live && s.banker < 0 && s.bal[seat] >= MIN_BANKER && el >= 2500 && rnd() < 0.25) return { t: 'claim', now: at }
+      if (live && s.banker < 0 && s.bal[seat] >= MIN_BANKER && el >= 3000 && rnd() < 0.18) return { t: 'claim', now: at }
       break
     case 'shake':
-      if (seat === s.banker && (!live || el >= 900)) return s.shakes < 2 ? { t: 'shake', now: at } : { t: 'done', now: at }
+      if (seat === s.banker && (!live || el >= 1500 + s.shakes * 1500)) return s.shakes < 2 ? { t: 'shake', now: at } : { t: 'done', now: at }
       break
     case 'bet':
+      // nhìn bàn đã, rồi lâu lâu mới thả một chồng xu
+      if (live && (el < 1500 + pace(0, 2500, s.t0, seat) || rnd() > 0.35)) break
       if (seat !== s.banker && !s.ready[seat]) return botMove(s, seat, rnd, live ? at : undefined)
       break
     case 'open':
-      if (seat === s.opener && (!live || el >= (s.banker < 0 ? AUTO_SHAKE_MS + 700 : 1500))) return { t: 'open', now: at }
+      if (seat === s.opener && (!live || el >= (s.banker < 0 ? AUTO_SHAKE_MS + 1200 : 2200))) return { t: 'open', now: at }
       break
     case 'result':
       if (live && s.emoT[seat] < s.t0 && s.last.delta[seat] >= 150 && rnd() < 0.35) return { t: 'emote', e: rnd() < 0.5 ? 7 : 3, now: at }

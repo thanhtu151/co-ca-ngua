@@ -2189,10 +2189,15 @@ async function playChessBot() {
   await A.waitForSelector('.cv-board')
   const len = async () => ((await groom(A)).g.moves || '').split(' ').filter(Boolean).length
   const end = Date.now() + 7 * 60000
-  let undone = false, r
+  let undone = false, hurry = false, r
   while (Date.now() < end) {
     r = await groom(A)
     if (r.g.end) break
+    // máy nghĩ như người nên ván dài: sau 40 nước vặn đồng hồ cho hai bên đi vội
+    if (!hurry && (await len()) >= 40) {
+      await A.evaluate(() => window.__ccnSetClock(15_000))
+      hurry = true
+    }
     if (!undone && (await len()) >= 6) {
       await A.waitForFunction(() => { const s = window.__ccnGRoom.g; return s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b') })
       const n = await len()

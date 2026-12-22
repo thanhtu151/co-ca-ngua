@@ -10,9 +10,9 @@ import { matcher } from '../net/match'
 import { addBots, dropBots, useMatch } from '../net/useMatch'
 import { MatchBox, OpenDoor, QuickButton } from './MatchBox'
 import type { GameDef } from '../games/types'
-import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
+import { botWait as oqWait, oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
-import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
+import { HoMot, HoMotBoard, botWait as hmWait, type HMAction, type HMState } from '../games/homot'
 import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
@@ -75,6 +75,7 @@ interface KindCfg {
   botEveryMs?: number // hỏi máy đều đặn kể cả khi phòng không có gì mới (máy tự canh giờ để đoán)
   botTickMs?: number // hỏi máy theo nhịp cố định, dùng khi trạng thái phòng đổi liên tục
   botDelayMs?: number // chờ bao lâu sau mỗi thay đổi mới hỏi máy (mặc định 1200)
+  waitMs?: (s: unknown, seat: number) => number // game theo lượt: máy chờ hoạt cảnh rồi nghĩ bao lâu
   ownBot?: boolean // máy có vòng nghĩ riêng, không hỏi theo nhịp chung
   defaults?: GRoom['opts']
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,6 +92,7 @@ const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'c
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
     def: oanquan,
+    waitMs: (s, seat) => oqWait(s as OQState, seat),
     seats: 4,
     bots: true,
     idleMs: 40_000,
@@ -105,6 +107,7 @@ const KINDS: Record<GameKind, KindCfg> = {
   },
   homot: {
     def: HoMot,
+    waitMs: (s, seat) => hmWait(s as HMState, seat),
     seats: 4,
     bots: true,
     idleMs: 35_000,
@@ -123,6 +126,8 @@ const KINDS: Record<GameKind, KindCfg> = {
     bots: true,
     idleMs: 0,
     timed: (s) => bcDeadline(s as BCState),
+    botEveryMs: 700,
+    botDelayMs: 250,
     defaults: { rounds: 10, banker: 'claim' },
     rules: (
       <ul>
@@ -140,6 +145,8 @@ const KINDS: Record<GameKind, KindCfg> = {
     bots: true,
     idleMs: 0,
     timed: (s) => msDeadline(s as MSState),
+    botEveryMs: 700,
+    botDelayMs: 250,
     defaults: { daySeconds: 75 },
     rules: (
       <ul>
@@ -874,7 +881,7 @@ function GameRoomView({
       due = dl > 0 && now >= dl + extra
     } else {
       const isBot = !!room.seats[turn]?.bot || (!present.has(room.seats[turn]?.id || '') && now - seqRef.current.at > 8000)
-      due = now - seqRef.current.at >= (isBot ? 1100 : cfg.idleMs) + extra
+      due = now - seqRef.current.at >= (isBot ? (cfg.waitMs?.(state, turn) ?? 1500) : cfg.idleMs) + extra
     }
     const tag = `${seq}:${turn}`
     if (!due || sentRef.current === tag) return

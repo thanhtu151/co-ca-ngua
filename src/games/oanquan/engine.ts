@@ -20,6 +20,7 @@
 // - 3 người: dùng bàn 4 cạnh, cạnh của ghế trống vẫn có sỏi, vẫn được rải qua và bị ăn, nhưng không ai bốc.
 // - Mỗi lượt bốc tiếp tối đa MAX_PICKS lần để chuỗi rải luôn dừng.
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 
 export type Dir = 1 | -1
 export interface OQAction { cell: number; dir: Dir }
@@ -68,6 +69,19 @@ export interface OQState {
 }
 
 export const QUAN_VALUE = 10
+
+/** Hoạt cảnh rải quân: mỗi ô mất chừng này, nước càng dài thì tay càng nhanh */
+export const stepMs = (frames: number) => Math.max(55, Math.min(180, Math.round(7000 / Math.max(1, frames))))
+/** Lúc ăn quân thì dừng lại lâu hơn */
+export const CAPTURE_SLOW = 2.2
+
+/** Máy chờ rải xong quân của nước trước, rồi đếm quân một lúc như người */
+export function botWait(s: OQState, seat: number): number {
+  const l = s.last
+  const n = l ? l.path.length + l.captures.length : 0
+  const show = l && l.seq === s.seq ? stepMs(n) * (l.path.length + l.captures.length * CAPTURE_SLOW) : 0
+  return Math.round(show) + pace(1300, 3600, s.seq, seat, s.stones.reduce((a, x, i) => a + x * (i + 1), 0))
+}
 export const START_STONES = 5
 export const MAX_MOVES = 400
 export const MAX_PICKS = 60

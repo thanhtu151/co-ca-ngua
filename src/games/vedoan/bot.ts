@@ -86,7 +86,7 @@ function planOne(word: string, entry: DoodleBook[string], pick: number, seat: nu
   const out: ArtStep[] = []
   let t = 0
   let n = 0
-  const speed = 430 + rnd() * 230 // đơn vị khung vẽ mỗi giây
+  const speed = 350 + rnd() * 190 // đơn vị khung vẽ mỗi giây
   const draw = (pts: number[], color: string, name: string): ArtStep[] => {
     const p = handLine(pts, rnd, 3).map(quantize)
     const mine: ArtStep[] = []
@@ -230,7 +230,7 @@ export function botMove(s: VDState, seat: number, rnd: () => number, now: number
   const idle: VDAction = { t: 'tick', now }
   if (!s.t0 || !s.players.includes(seat)) return idle
   if (s.phase === 'choose' && seat === s.drawer) {
-    const think = 1800 + seeded(seedOf(s, seat, 0))() * 2600
+    const think = 2400 + seeded(seedOf(s, seat, 0))() * 3200
     return now - s.t0 >= think && s.options.length ? { t: 'choose', i: Math.floor(rnd() * s.options.length), now } : idle
   }
   if (s.phase !== 'draw' || seat === s.drawer || s.guessedBy[seat] > 0 || now >= s.t0 + s.dur || ink < MIN_INK) return idle
@@ -240,7 +240,7 @@ export function botMove(s: VDState, seat: number, rnd: () => number, now: number
   const people = humanGuessers(s)
   const done = people.filter((p) => s.guessedBy[p] > 0).length
   // mọi người đoán xong cả rồi: máy nào biết thì chốt nốt trong vài giây cuối
-  if (people.length && done === people.length) return m.knows && rnd() < 0.35 ? { t: 'guess', text: s.word, now } : idle
+  if (people.length && done === people.length) return m.knows && rnd() < 0.22 ? { t: 'guess', text: s.word, now } : idle
 
   let turnAt = -1
   s.feed.forEach((x, i) => x.sys === 'turn' && (turnAt = i))
