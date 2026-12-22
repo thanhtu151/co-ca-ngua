@@ -1,4 +1,5 @@
-// Giao diện bàn chơi "Hô Một!" (thuần hiển thị; mọi thao tác gửi qua onAction)
+// Giao diện bàn chơi bài đổi hệ (thuần hiển thị; mọi thao tác gửi qua onAction)
+import { HOMOT_CALL } from './name'
 import { useMemo, useState, type CSSProperties } from 'react'
 import type { BoardProps } from '../types'
 import { CardBack, CardFace, SuitIcon } from './CardArt'
@@ -92,7 +93,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
 
   const bubbles: { seat: number; text: string; kind: string }[] = []
   if (last.seat >= 0) {
-    if (last.t === 'call') bubbles.push({ seat: last.seat, text: 'Một!', kind: 'call' })
+    if (last.t === 'call') bubbles.push({ seat: last.seat, text: HOMOT_CALL, kind: 'call' })
     if (last.t === 'catch') bubbles.push({ seat: last.seat, text: 'Bắt lỗi!', kind: 'catch' })
   }
   if (last.target >= 0) {
@@ -122,7 +123,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
                 <span className="hm-dot" />
                 <b className="hm-name">{shown[p]}{seats[p]?.bot ? ' 🤖' : ''}</b>
                 <span className="hm-count">{n} lá</span>
-                {s.called[p] && n <= 2 && <span className="hm-called">Một!</span>}
+                {s.called[p] && n <= 2 && <span className="hm-called">{HOMOT_CALL}</span>}
               </div>
             </div>
           )
@@ -192,7 +193,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
             <button type="button" className="btn hm-btn" onClick={() => onAction({ t: 'pass' })}>Bỏ lượt</button>
           )}
           <button type="button" className={`btn hm-btn hm-call ${iCanCall ? 'hm-pulse' : ''}`} disabled={!iCanCall}
-            onClick={() => onAction({ t: 'call' })}>Hô Một!</button>
+            onClick={() => onAction({ t: 'call' })}>{HOMOT_CALL}</button>
           {catchTargets.map((p) => (
             <button key={p} type="button" className="btn hm-btn hm-catch" onClick={() => onAction({ t: 'catch', target: p })}>
               Bắt lỗi {shown[p]}!
@@ -217,7 +218,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
           </div>
           <div className="hm-mine">
             <span className="hm-dot" /> <b>Bạn</b> · {hand.length} lá
-            {s.called[me] && hand.length <= 2 && <span className="hm-called">Một!</span>}
+            {s.called[me] && hand.length <= 2 && <span className="hm-called">{HOMOT_CALL}</span>}
           </div>
         </div>
       )}

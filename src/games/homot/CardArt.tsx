@@ -1,4 +1,5 @@
-// Hình vẽ lá bài "Hô Một!" bằng SVG thuần (không ảnh, không font ngoài).
+// Hình vẽ lá của game bài đổi hệ bằng SVG thuần (không ảnh, không font ngoài).
+import { HOMOT_NAME } from './name'
 import { memo } from 'react'
 import { parseCard, SUIT_INFO, type Suit } from './logic'
 
@@ -191,7 +192,7 @@ export const CardBack = memo(function CardBack() {
         ))}
         <circle r={3} fill="#F07F1A" />
       </g>
-      <text x={30} y={75} textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={7} fill="#FFE3A0">HÔ MỘT!</text>
+      <text x={30} y={75} textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={7} fill="#FFE3A0">{HOMOT_NAME.toUpperCase()}</text>
     </svg>
   )
 })
