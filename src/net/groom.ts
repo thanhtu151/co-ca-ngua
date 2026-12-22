@@ -27,7 +27,7 @@ import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 import { keepPresence } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -227,7 +227,7 @@ export interface GPull {
 /** Nhảy bao bố: cú nhảy mới nhất của một ghế (xem games/baobo) */
 export type GRun = RunMsg
 
-/** Đặt bom, tạt lon: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon) */
+/** Đặt bom, tạt lon, cầu lông: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon, games/caulong) */
 export interface GArena<M, E> {
   onMoves(cb: (seat: number, m: M) => void): () => void
   onEvents(cb: (all: (E & { id: string })[]) => void): () => void
@@ -288,7 +288,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
   const arenas = new Set<string>()
-  const arenaRoot = kind === 'tatlon' ? 'glon' : 'gbomb'
+  const arenaRoot = kind === 'tatlon' ? 'glon' : kind === 'caulong' ? 'gcau' : 'gbomb'
   const life = keepPresence(
     d,
     { room: 'grooms/' + code, presence: 'gpresence/' + code, seen: 'gseen/' + code },

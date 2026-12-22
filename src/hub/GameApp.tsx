@@ -27,6 +27,8 @@ import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
+import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
+import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
@@ -72,7 +74,7 @@ interface KindCfg {
 }
 
 /** game cần giờ thật: máy chỉ gửi nhịp đồng hồ thay vì tự đi */
-const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong'])
+const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong'])
 
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
@@ -230,6 +232,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc không ném được, nút đó là chạy vọt. Chạm vào lon đang nằm thì sút nó đi xa hơn, tối đa 2 lần mỗi lượt lon đổ.</li>
         <li>Trúng lon 1 điểm, mỗi chiếc dép đem về 2 điểm, người canh bắt được 1 người 3 điểm. 30 giây cuối nhân đôi điểm.</li>
         <li>Hết dép mà không dám lên nhặt thì chờ 12 giây để được mượn một chiếc.</li>
+      </ul>
+    ),
+  },
+  caulong: {
+    def: CauLong,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => clDeadline(s as CLState), // chỉ hẹn giờ lúc nghỉ giữa hai trận
+    defaults: { mode: 'double', target: DEFAULT_TARGET, level: CL_LEVEL },
+    rules: (
+      <ul>
+        <li>Sân đôi chứa 4 người, sân đơn chứa 2 người. Phòng tới 8 người, ai dư thì chờ sân. Ba người ở sân đôi thì một chọi hai, người đánh một mình chạy nhanh hơn.</li>
+        <li>Có người chờ thì đội thắng ở lại, đội thua nhường sân. Ai thắng đủ 3 trận trước thì thành Vua sân.</li>
+        <li>Lúc chờ sân: chọn đội để cổ vũ, đội được cổ vũ đông hơn nhận thêm một vạch lực ở pha cầu sau. Còn được ném cà chua, tặng hoa cho người trên sân.</li>
+        <li>Cầu rơi trong sân đối phương thì được điểm. Đánh ra ngoài hoặc mắc lưới thì mất điểm. Ai được điểm thì giao cầu.</li>
+        <li>Chạy tới vòng tròn trên sân, đó là chỗ cầu sẽ rơi. Cầu vào tầm vợt thì đánh; vung vợt quá sớm thì cầu dễ bay lệch.</li>
+        <li>Máy tính: ← → để chạy, ↑ để nhảy, phím cách đánh mạnh, C đánh nhẹ. Điện thoại: dùng các nút dưới sân.</li>
+        <li>Đánh mạnh: cầu cao thì phông sâu, cầu thấp thì hất bổng, đang nhảy thì đập. Đánh nhẹ: bỏ nhỏ sát lưới.</li>
+        <li>Canh cầu vào đúng tầm rồi mới đánh, đủ 4 lần thì đầy lực, cú nhảy đập kế tiếp thành đập lửa, nhanh hơn hẳn.</li>
+        <li>Chạm mốc 5, 11 hoặc 21 điểm và hơn 2 điểm thì thắng. Giằng co mãi thì ai tới 7, 15 hoặc 30 trước là thắng.</li>
       </ul>
     ),
   },
@@ -759,6 +782,7 @@ function GameRoomView({
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
 
+  const cauArena = useCallback((rid: string) => conn.arena<CauMove, CauEv>(rid), [conn])
   const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
 
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
@@ -884,7 +908,11 @@ function GameRoomView({
   const seatTotal = seatCount(kind, room.opts)
   const seatsShown = room.seats.slice(0, seatTotal)
   const solo = kind === 'keoco' && room.opts.mode === 'solo'
+  const teams = kind === 'keoco' || kind === 'caulong' // ghế chẵn lẻ là hai đội
   const filled = seatsShown.filter(Boolean).length
+  // cầu lông: mấy người đầu lên sân, còn lại chờ
+  const court = kind === 'caulong' ? courtSize(room.opts.mode) : MAX_GSEATS
+  const waits = (i: number) => (seatsShown[i] ? seatsShown.slice(0, i).filter(Boolean).length : i) >= court
   const lobby = room.status === 'lobby'
   // cờ vua đánh nhiều ván liền, chủ phòng dừng lúc nào cũng được
   const cvEnd = kind === 'covua' && !!(state as CVState | null)?.end
@@ -1011,6 +1039,21 @@ function GameRoomView({
           onAction={(a: TLAction) => act(mySeat >= 0 ? mySeat : (state as TLState).players[0], a)}
         />
       )
+    else if (kind === 'caulong')
+      board = (
+        <CauLongBoard
+          state={state as CLState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={cauArena}
+          clearArenas={clearArenas}
+          onAction={(a: CLAction) => act(mySeat >= 0 ? mySeat : (state as CLState).players[0], a)}
+        />
+      )
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'covua')
@@ -1096,7 +1139,7 @@ function GameRoomView({
             </p>
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
-                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: kind === 'keoco' ? SIDE_COLORS[solo ? i : i % 2] : SEAT_COLORS[i] }}>
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teams && !waits(i) ? SIDE_COLORS[solo ? i : i % 2] : SEAT_COLORS[i] }}>
                   <span className="gh-dot" />
                   {s ? (
                     <span className="gh-seat-name">
@@ -1105,14 +1148,14 @@ function GameRoomView({
                         {s.name}
                       </b>
                       <small>
-                        {kind === 'keoco' && !solo && TEAM_NAMES[i % 2] + ' '}
+                        {teams && !solo && (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2]) + ' '}
                         {s.id === room.hostId && 'chủ phòng'}
                         {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
                         {!s.bot && !present.has(s.id) && ' · mất kết nối'}
                       </small>
                     </span>
                   ) : (
-                    <span className="muted">Ghế trống{kind === 'keoco' && !solo && ' · ' + TEAM_NAMES[i % 2]}</span>
+                    <span className="muted">Ghế trống{teams && !solo && ' · ' + (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2])}</span>
                   )}
                   <span className="gh-seat-act">
                     {!s && mySeat < 0 && (
@@ -1550,6 +1593,37 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'caulong' && (
+              <div className="gh-opts">
+                {(
+                  [
+                    ['Sân', 'mode', 'double', [['double', 'Đánh đôi (4 người)'], ['single', 'Đánh đơn (2 người)']]],
+                    ['Thắng khi', 'target', DEFAULT_TARGET, TARGETS.map((n) => [n, `chạm ${n} điểm`])],
+                    ['Sức máy', 'level', CL_LEVEL, CL_LEVELS.map((n, i) => [i, n])],
+                  ] as [string, string, string | number, [string | number, string][]][]
+                ).map(([label, key, def, choices]) => (
+                  <label key={key}>
+                    {label}
+                    <select
+                      value={String(room.opts[key] ?? def)}
+                      disabled={!isHost}
+                      onChange={(e) =>
+                        mutateLobby((r) => {
+                          r.opts = { ...r.opts, [key]: typeof def === 'number' ? Number(e.target.value) : e.target.value }
+                          return r
+                        })
+                      }
+                    >
+                      {choices.map(([v, text]) => (
+                        <option key={v} value={v}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
             {kind === 'masoi' && (
               <div className="gh-opts">
                 <label>
@@ -1647,7 +1721,7 @@ function GameRoomView({
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
-                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : SEAT_COLORS[i] }}>
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'caulong' ? ((state as CLState | null)?.players.includes(i) ? SIDE_COLORS[(state as CLState).team[i]] : '#8a7a66') : SEAT_COLORS[i] }}>
                     ● <span>{s.name}</span>
                   </span>
                 ) : null,
