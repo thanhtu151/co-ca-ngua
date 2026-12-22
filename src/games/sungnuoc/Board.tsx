@@ -26,6 +26,7 @@ const KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1], ArrowLeft: [-1, 0], KeyW: [0, -1], KeyD: [1, 0], KeyS: [0, 1], KeyA: [-1, 0],
 }
 const STEP = 50
+const SLACK = 1.6
 const ABSENT_MS = 3_000
 /** Súng cầm cao hơn mặt đất chừng này, nên tia nước vẽ cao hơn chỗ nó đang bay qua */
 const GUN_H = 0.42
@@ -394,7 +395,8 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       const focus = eye && star !== undefined ? where(L, w, star, t) : eye ? (dead && t < w.bornAt[me] - 1_200 ? w.diedAt[me] : eye) : { x: W / 2, y: H / 2 }
       const fit = (c: number, v: number, full: number) => (v >= full ? full / 2 - PAD - v / 2 : Math.min(full - PAD - v, Math.max(-PAD, c - v / 2)))
       const tx = fit(focus.x, vw, fullW)
-      const ty = fit(focus.y - 0.3, vh, fullH)
+      // chừa thêm cỏ ở trên và dưới để bản đồ nhỏ, bình nước không che mất người đứng sát rìa
+      const ty = eye ? Math.min(H + PAD + SLACK - vh, Math.max(-PAD - SLACK, focus.y - 0.3 - vh / 2)) : fit(focus.y, vh, fullH)
       if (!L.cam || Math.abs(L.cam.w - vw) > 0.01 || calm) L.cam = { x: tx, y: ty, w: vw, h: vh }
       const ease = 1 - Math.exp(-dt * 11)
       L.cam = { x: L.cam.x + (tx - L.cam.x) * ease, y: L.cam.y + (ty - L.cam.y) * ease, w: vw, h: vh }
