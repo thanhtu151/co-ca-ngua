@@ -235,12 +235,12 @@ async function playBauCuaHands() {
   await A.context().close(); await B.context().close()
 }
 
-/** Chạm nút KÉO bằng cảm ứng liên tục */
+/** Chạm luân phiên hai nút Trái, Phải bằng cảm ứng */
 function tapper(P, gap) {
-  let on = true
+  let on = true, n = 0
   const done = (async () => {
     while (on) {
-      const box = await P.locator('.kc-pull').boundingBox({ timeout: 300 }).catch(() => null)
+      const box = await P.locator('.kc-pull').nth(n++ % 2).boundingBox({ timeout: 300 }).catch(() => null)
       if (box) await P.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2).catch(() => {})
       await sleep(gap)
     }
@@ -248,12 +248,12 @@ function tapper(P, gap) {
   return () => ((on = false), done)
 }
 
-/** Nhấn phím cách liên tục trên trang P tới khi stop() */
+/** Nhấn luân phiên hai phím mũi tên trên trang P tới khi stop() */
 function masher(P, gap) {
-  let on = true
+  let on = true, n = 0
   const done = (async () => {
     while (on) {
-      await P.keyboard.press('Space', { delay: Math.round(gap * 0.4) }).catch(() => {})
+      await P.keyboard.press(n++ % 2 ? 'ArrowRight' : 'ArrowLeft', { delay: Math.round(gap * 0.4) }).catch(() => {})
       await sleep(gap * 0.6)
     }
   })()
@@ -284,14 +284,14 @@ async function playTug(mode, n, bots) {
   const stops = [masher(A, 90), ...others.slice(1).map((P, i) => (i ? masher(P, 380) : tapper(P, 350)))]
   const B = others[0]
   if (B) {
-    const box = await B.locator('.kc-pull').boundingBox()
+    const box = await B.locator('.kc-pull').first().boundingBox()
     await B.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await B.mouse.down()
   }
   const T = others[1]
   if (T) {
-    const box = await T.locator('.kc-pull').boundingBox()
-    assert(box.y >= 0 && box.y + box.height <= 640, `${label}: nút kéo nằm trọn trong màn hình điện thoại nhỏ`)
+    const box = await T.locator('.kc-pull').first().boundingBox()
+    assert(box.y >= 0 && box.y + box.height <= 640, `${label}: nút kéo nằm trọn trong màn hình điện thoại nhỏ (${Math.round(box.y)}–${Math.round(box.y + box.height)}/640)`)
   }
   await sleep(3500)
   if (T) await T.screenshot({ path: `${OUT}/${label}-pull-small.png` })
@@ -306,7 +306,7 @@ async function playTug(mode, n, bots) {
     await sleep(300)
   }
   if (B) await B.mouse.up()
-  assert((await A.evaluate(() => scrollY)) === 0, `${label}: nhấn phím cách không làm cuộn trang`)
+  assert((await A.evaluate(() => scrollY)) === 0, `${label}: phím kéo không làm cuộn trang`)
   await Promise.all(stops.map((f) => f()))
   if (T) assert(r.g.sum[2] > 0.5, `${label}: chạm trên màn cảm ứng kéo được`)
   assert(r.status === 'over', `${label}: trận kết thúc sau ${r.g?.round} hiệp`)

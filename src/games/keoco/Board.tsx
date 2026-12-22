@@ -8,7 +8,7 @@ import { SIDE_COLORS } from './look'
 import {
   GRACE_MS, MAX_SEATS, PULL_MS, SURGE_MULT, TEAM_NAMES,
   advance, botPower, botWork, deadline, matchWinner, members, newPuller, power, press, release, ropeLead, sideCount, surgeAt,
-  type KCAction, type KCState, type Puller,
+  type Hand, type KCAction, type KCState, type Puller,
 } from './logic'
 import './keoco.css'
 
@@ -28,7 +28,9 @@ export type KeoCoBoardProps = BoardProps<KCState, KCAction> & {
   sendPull(seat: number, m: PullMsg): void
 }
 
-const KEYS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+const HANDS: Record<string, Hand> = { ArrowLeft: 'L', ArrowRight: 'R', KeyA: 'L', KeyD: 'R' }
+// các phím dễ làm cuộn trang khi đang kéo
+const BLOCKED = new Set(['Space', 'ArrowUp', 'ArrowDown'])
 const SEND_MS = 400
 const GAP = 74 // khoảng cách giữa hai con cùng đội
 const FRONT = 98 // con đứng đầu cách nút dây
@@ -93,14 +95,16 @@ export function KeoCoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
   const bars = useRef<(HTMLElement | null)[]>([])
   const meter = useRef<HTMLElement>(null)
   const grip = useRef<HTMLElement>(null)
-  const btn = useRef<HTMLButtonElement>(null)
+  const pad = useRef<HTMLDivElement>(null)
   const [tired, setTired] = useState(false)
+  const [same, setSame] = useState(false) // đang nhấn mãi một phím
 
   // hiệp mới: tính và gửi lại từ đầu
   useEffect(() => {
     if (!live) return
     mine.current = { k: s.t0, p: { ...newPuller(), held: down.current.size > 0 } }
     sent.current = { at: 0, w: 0, f: 0 }
+    pad.current?.removeAttribute('data-next')
   }, [live, s.t0])
 
   useEffect(
@@ -135,12 +139,14 @@ export function KeoCoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
 
   // ---- nhấn / thả
   const pressKey = useCallback(
-    (id: string) => {
+    (id: string, hand: Hand) => {
       if (down.current.has(id)) return
       down.current.add(id)
       const t = getNow()
-      if (live && t >= s.t0 && t < s.t0 + PULL_MS) press(mine.current.p, t)
-      btn.current?.classList.add('kc-down')
+      if (live && t >= s.t0 && t < s.t0 + PULL_MS) {
+        setSame(press(mine.current.p, t, hand) === 'same')
+        pad.current?.setAttribute('data-next', hand === 'L' ? 'R' : 'L')
+      }
     },
     [getNow, live, s.t0],
   )
@@ -149,17 +155,19 @@ export function KeoCoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     else down.current.clear()
     if (down.current.size) return
     release(mine.current.p)
-    btn.current?.classList.remove('kc-down')
   }, [])
 
   useEffect(() => {
     if (me < 0) return
     const kd = (e: KeyboardEvent) => {
-      if (!KEYS.has(e.code) || typing(e.target)) return
+      const hand = HANDS[e.code]
+      if ((!hand && !BLOCKED.has(e.code)) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
       // hết trận: vẫn chặn phím cách cuộn trang vì nhiều người còn đang nhấn, trừ khi đang chọn một nút
       if (s.phase === 'over' && (e.code !== 'Space' || (e.target instanceof HTMLElement && e.target.closest('button, a, summary')))) return
       e.preventDefault()
-      if (live && !e.repeat) pressKey(e.code)
+      if (!live || e.repeat) return
+      if (hand) pressKey(e.code, hand)
+      else setSame(true)
     }
     const ku = (e: KeyboardEvent) => {
       if (!down.current.has(e.code)) return
@@ -185,7 +193,7 @@ export function KeoCoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
   }, [pulling, me])
   // màn hình thấp: cuộn cho thấy nút kéo trước khi bắt đầu
   useEffect(() => {
-    if (live) btn.current?.scrollIntoView({ block: 'nearest' })
+    if (live) pad.current?.scrollIntoView({ block: 'nearest' })
   }, [live, s.t0])
   const count = live && el < 0 ? Math.ceil(-el / 1000) : 0
   useEffect(() => {
@@ -295,9 +303,10 @@ export function KeoCoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     if (s.phase === 'result') hint = `Hiệp sau bắt đầu sau ${Math.max(0, Math.ceil((deadline(s) - now) / 1000))} giây`
     else if (s.phase === 'over') hint = win < 0 ? 'Ngang tài ngang sức!' : win === mySide ? (solo ? 'Bạn khoẻ quá!' : 'Đội bạn khoẻ quá!') : 'Tiếc quá, ván sau gỡ nhé!'
     else if (amOut) hint = 'Bạn vừa kết nối lại, hiệp sau sẽ được kéo tiếp.'
-    else if (tired) hint = 'Tay mỏi rồi! Thả ra và nhấn liên tục đi!'
-    else if (surge) hint = 'Nhịp Dô ta: lực ×1,5, nhấn thật nhanh!'
-    else hint = 'Nhấn liên tục để kéo. Nhấn giữ thì lực mất dần.'
+    else if (same && pulling) hint = 'Đổi phím đi! Trái, phải, trái, phải…'
+    else if (tired) hint = 'Tay mỏi rồi! Thả ra, nhấn trái phải luân phiên đi!'
+    else if (surge) hint = 'Nhịp Dô ta: lực ×1,5, kéo thật đều tay!'
+    else hint = 'Luân phiên trái, phải để kéo. Nhấn giữ thì lực mất dần.'
   }
   const ranking = [...s.players].sort((a, b) => (solo ? s.wins[s.side[b]] - s.wins[s.side[a]] : 0) || s.sum[b] - s.sum[a])
 
@@ -431,30 +440,35 @@ export function KeoCoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
               </label>
             </div>
           )}
-          <p className={`kc-hint ${tired ? 'kc-warn' : ''}`}>{hint}</p>
+          <p className={`kc-hint ${tired || (same && pulling) ? 'kc-warn' : ''}`}>{hint}</p>
           {me >= 0 && (
-            <button
-              ref={btn}
-              type="button"
-              className="kc-pull"
-              style={{ '--tc': color(mySide) } as CSSProperties}
-              disabled={!live || amOut}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return
-                e.preventDefault()
-                // thả tay ngoài nút vẫn nhận được pointerup
-                e.currentTarget.setPointerCapture(e.pointerId)
-                pressKey('p' + e.pointerId)
-              }}
-              onPointerUp={(e) => releaseKey('p' + e.pointerId)}
-              onPointerCancel={(e) => releaseKey('p' + e.pointerId)}
-              onLostPointerCapture={(e) => releaseKey('p' + e.pointerId)}
-              onContextMenu={(e) => e.preventDefault()}
-            >
-              KÉO!
-              <small className="kc-kbd">phím cách hoặc phím mũi tên</small>
-              <small className="kc-touch">chạm liên tục</small>
-            </button>
+            <div ref={pad} className="kc-pad" style={{ '--tc': color(mySide) } as CSSProperties}>
+              {(['L', 'R'] as const).map((hand) => {
+                const id = (e: { pointerId: number }) => hand + e.pointerId
+                return (
+                  <button
+                    key={hand}
+                    type="button"
+                    className={`kc-pull kc-${hand}`}
+                    disabled={!live || amOut}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return
+                      e.preventDefault()
+                      // thả tay ngoài nút vẫn nhận được pointerup
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                      pressKey(id(e), hand)
+                    }}
+                    onPointerUp={(e) => releaseKey(id(e))}
+                    onPointerCancel={(e) => releaseKey(id(e))}
+                    onLostPointerCapture={(e) => releaseKey(id(e))}
+                    onContextMenu={(e) => e.preventDefault()}
+                  >
+                    {hand === 'L' ? '← Trái' : 'Phải →'}
+                    <small className="kc-kbd">phím {hand === 'L' ? '← hoặc A' : '→ hoặc D'}</small>
+                  </button>
+                )
+              })}
+            </div>
           )}
         </div>
       )}

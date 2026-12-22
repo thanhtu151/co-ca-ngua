@@ -105,8 +105,8 @@ const KINDS: Record<GameKind, KindCfg> = {
       <ul>
         <li>Đấu đội: 2–8 người, chia Đội Đỏ và Đội Xanh theo ghế ngồi. Đấu đơn: 2–4 người, mỗi người tự kéo về phía mình.</li>
         <li>Kéo được dây qua vạch, hoặc đang dẫn trước khi hết 30 giây, thì thắng hiệp.</li>
-        <li>Máy tính: nhấn phím cách hoặc phím mũi tên. Điện thoại: chạm nút KÉO.</li>
-        <li>Nhấn liên tục càng nhanh thì lực càng mạnh. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
+        <li>Máy tính: nhấn luân phiên phím ← và → (hoặc A và D). Điện thoại: chạm luân phiên hai nút Trái, Phải.</li>
+        <li>Phải đổi phím thì lần nhấn mới được tính. Nhấn càng nhanh càng khoẻ, tới 8 lần/giây là hết mức nên không cần đập phím. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
         <li>Tới nhịp “Dô ta!” lực của mọi người được nhân 1,5 trong 2 giây.</li>
         <li>Khi đấu đội, lực tính trung bình cả đội, nên đội ít người hơn vẫn có cơ hội.</li>
       </ul>
