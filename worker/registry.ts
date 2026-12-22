@@ -7,7 +7,10 @@ export interface RoomInfo {
   kind: string
   status: string
   seats: Node
+  /** mã người → lúc vào */
   people: Record<string, number>
+  createdAt?: number
+  resetAt?: number
 }
 
 const STALE_MS = 86400_000

@@ -6,6 +6,8 @@ import { initializeApp, getApps, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, connectAuthEmulator } from 'firebase/auth'
 import {
   cloudDb,
+  park,
+  unpark,
   cloudNow,
   getDatabase,
   connectDatabaseEmulator,
@@ -28,7 +30,7 @@ import {
 import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyError, type ChatMsg } from './store'
 import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
-import { keepPresence } from './life'
+import { keepPresence, watchPresent } from './life'
 
 export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu'
 export const MAX_GSEATS = 8
@@ -136,7 +138,7 @@ function backend(kind: GameKind | 'cangua'): Backend {
 }
 
 /** Các Firebase project đang dùng, mỗi project một lần (trang quản trị theo dõi hết) */
-export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db: Database; auth: Promise<string>; onConnected(cb: (c: boolean) => void): () => void }[] {
+export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db: Database; auth: Promise<string>; now(): number; onConnected(cb: (c: boolean) => void): () => void }[] {
   const names = [...new Map(kinds.map((k) => [configFor(k).name, k]))]
   return names.map(([name, k]) => {
     const b = backend(k)
@@ -144,6 +146,7 @@ export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db:
       name,
       db: b.db,
       auth: b.auth,
+      now: () => Date.now() + b.offset,
       onConnected(cb) {
         b.connSubs.add(cb)
         cb(b.connected)
@@ -268,6 +271,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
   const cloud = isCloudCode(code) ? cloudDb(code) : null
   const b = cloud ? null : backend(kind)
   const d = cloud || b!.db
+  if (!cloud) unpark(d)
   const now = () => (b ? Date.now() + b.offset : cloudNow(cloud!))
   const roomRef = ref(d, 'grooms/' + code)
   const errSubs = new Set<(m: string) => void>()
@@ -311,7 +315,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
       return () => errSubs.delete(cb)
     },
     onPresence(cb) {
-      return onValue(ref(d, 'gpresence/' + code), (s) => cb(new Set(Object.keys(s.val() || {}))), () => {})
+      return watchPresent(d, 'gpresence/' + code, now, cb)
     },
     async sendChat(text, by) {
       const msg = text.trim().slice(0, CHAT_MAX)
@@ -472,6 +476,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
         }),
       )
       if (cloud) releaseCloudRoom(code)
+      else park(d)
     },
   }
   return conn

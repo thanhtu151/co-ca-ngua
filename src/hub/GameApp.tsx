@@ -1,10 +1,11 @@
 // Trang riêng của từng game trong sảnh: trang chủ game → phòng chờ → bàn chơi online
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bunting, ChatBox } from '../App'
+import { Bunting, ChatBox, IdleNotice } from '../App'
 import { getItem, setItem } from '../storage'
 import { connectGame, createGameRoom, ensureGameAuth, MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
 import { friendlyError, onlineEnabled, type ChatMsg } from '../net/store'
 import { useAway, useLobby } from '../net/useLobby'
+import { useIdle } from '../net/useIdle'
 import type { GameDef } from '../games/types'
 import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
@@ -328,6 +329,7 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [room, setRoom] = useState<{ conn: GameConn; code: string; me: string } | null>(null)
+  const [idle, setIdle] = useState('') // mã phòng vừa tự rời vì bỏ quên
   const myName = name.trim() || 'Người chơi'
   const saveName = (n: string) => {
     setName(n)
@@ -369,12 +371,14 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
   const leave = () => {
     room?.conn.close()
     setRoom(null)
+    setIdle('')
     const url = new URL(location.href)
     url.searchParams.delete('room')
     history.replaceState(null, '', url)
   }
 
-  if (room) return <GameRoomView key={room.code} kind={kind} info={info} conn={room.conn} code={room.code} myId={room.me} myName={myName} onLeave={leave} />
+  if (room) return <GameRoomView key={room.code} kind={kind} info={info} conn={room.conn} code={room.code} myId={room.me} myName={myName} onLeave={leave} onIdle={() => { room.conn.close(); setRoom(null); setIdle(room.code) }} />
+  if (idle) return <IdleNotice code={idle} busy={busy} err={err} onBack={() => open(idle)} onHome={leave} />
 
   const urlCode = new URLSearchParams(location.search).get('room') || ''
   return (
@@ -475,6 +479,7 @@ function GameRoomView({
   myId,
   myName,
   onLeave,
+  onIdle,
 }: {
   kind: GameKind
   info: GameInfo
@@ -483,7 +488,9 @@ function GameRoomView({
   myId: string
   myName: string
   onLeave: () => void
+  onIdle: () => void
 }) {
+  useIdle(true, onIdle)
   const cfg = KINDS[kind]
   const [room, setRoom] = useState<GRoom | null | undefined>(undefined)
   const [present, setPresent] = useState<Set<string>>(new Set())

@@ -25,11 +25,13 @@ describe('vòng đời phòng', () => {
     const now = 100 * EMPTY_MS
     const old = now - EMPTY_MS - 1
     const room = { hostId: 'an', createdAt: 1, seats: { 0: an, 1: binh, 2: false as const } }
-    const check = (here: string[], seen: number | null, extra = {}) => isAbandoned({ ...room, ...extra }, new Set(here), seen, 'me', now)
+    const check = (here: string[], seen: number | null, extra = {}, quiet = 0) => isAbandoned({ ...room, ...extra }, Object.fromEntries(here.map((x) => [x, now - quiet])), seen, 'me', now)
     expect(check([], old)).toBe(true)
     expect(check(['me', 'khach'], old)).toBe(true)
     expect(check(['binh'], old)).toBe(false)
     expect(check(['an'], old)).toBe(false)
+    expect(check(['an'], old, {}, EMPTY_MS - 1)).toBe(false)
+    expect(check(['an'], old, {}, EMPTY_MS + 1)).toBe(true)
     expect(check([], now - EMPTY_MS + 1)).toBe(false)
     expect(check([], null)).toBe(true)
     expect(check([], null, { createdAt: now - 5 })).toBe(false)

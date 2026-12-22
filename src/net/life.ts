@@ -8,6 +8,31 @@ export const SEAT_GRACE_MS = 30_000
 export const AWAY_MS = 10_000
 /** Cả phòng không còn ai quá lâu thì người vào sau được phòng mới (luật database dùng cùng mốc) */
 export const EMPTY_MS = 600_000
+/** Trang đang mở báo "vẫn ở đây" mỗi phút; quá SIGNAL_MS không báo thì coi như đã thoát (luật database dùng cùng mốc) */
+export const BEAT_MS = 60_000
+export const SIGNAL_MS = 180_000
+
+/** Danh sách có mặt: mã người chơi → lần báo gần nhất */
+export type Beats = Record<string, number>
+export const freshIds = (beats: Beats | null, now: number, limit = SIGNAL_MS) => Object.keys(beats || {}).filter((id) => beats![id] > now - limit)
+
+/** Theo dõi ai đang có mặt; người im lặng quá lâu tự rơi khỏi danh sách */
+export function watchPresent(db: Database, path: string, now: () => number, cb: (ids: Set<string>) => void): () => void {
+  let beats: Beats | null = null
+  let last: string | undefined
+  const tell = () => {
+    const ids = freshIds(beats, now()).sort()
+    if (ids.join() === last) return
+    last = ids.join()
+    cb(new Set(ids))
+  }
+  const off = onValue(ref(db, path), (s) => ((beats = s.val()), tell()), () => {})
+  const iv = setInterval(tell, 5000)
+  return () => {
+    clearInterval(iv)
+    off()
+  }
+}
 
 export interface LifeSeat {
   id: string
@@ -62,8 +87,9 @@ function memberIds(raw: RawRoom): string[] {
 }
 
 /** Phòng không còn thành viên nào (không kể mình) từ quá EMPTY_MS */
-export function isAbandoned(raw: RawRoom, present: Set<string>, seen: number | null, me: string, now: number): boolean {
-  if (memberIds(raw).some((id) => id !== me && present.has(id))) return false
+export function isAbandoned(raw: RawRoom, beats: Beats | null, seen: number | null, me: string, now: number): boolean {
+  const recent = freshIds(beats, now, EMPTY_MS)
+  if (memberIds(raw).some((id) => id !== me && recent.includes(id))) return false
   return Math.max(seen ?? raw.createdAt ?? now, raw.resetAt ?? 0) < now - EMPTY_MS
 }
 
@@ -112,16 +138,19 @@ export function keepPresence(db: Database, paths: LifePaths, myId: string, now: 
   const renew = async () => {
     await firstRoom
     const [room, pres, seen] = await Promise.all([get(roomRef), get(ref(db, paths.presence)), get(seenRef)])
-    const present = new Set(Object.keys(pres.val() || {}))
-    const stale = (raw: RawRoom | null) => !!raw && isAbandoned(raw, present, seen.val(), myId, now())
+    const stale = (raw: RawRoom | null) => !!raw && isAbandoned(raw, pres.val(), seen.val(), myId, now())
     if (closed || !stale(room.val())) return
     await runTransaction(roomRef, (cur) => (cur === null ? null : stale(cur) ? { ...renewed(cur), resetAt: serverTimestamp() } : undefined), { applyLocally: false })
   }
 
-  const offConn = onValue(ref(db, '.info/connected'), (s) => {
+  let beatAt = 0
+  const beat = () => {
+    beatAt = now()
+    set(presRef, serverTimestamp()).catch(quiet)
+  }
+  const enter = () => {
     const mine = ++session
     live = armed = false
-    if (s.val() !== true) return
     // xem phòng có bị bỏ trống không trước khi ghi tên mình vào
     Promise.race([renew(), new Promise((r) => setTimeout(r, 6000))])
       .catch(quiet)
@@ -129,17 +158,31 @@ export function keepPresence(db: Database, paths: LifePaths, myId: string, now: 
         if (closed || mine !== session) return
         live = true
         onDisconnect(presRef).remove().catch(quiet)
-        set(presRef, serverTimestamp()).catch(quiet)
+        beat()
         arm()
       })
+  }
+  const offConn = onValue(ref(db, '.info/connected'), (s) => {
+    if (s.val() === true) return enter()
+    session++
+    live = armed = false
   })
+  // báo "vẫn ở đây". Trang vừa ngủ dậy sau thời gian dài thì vào phòng lại từ đầu, vì mọi người đã coi mình là vắng.
+  const still = () => {
+    if (!live || closed) return
+    if (now() - beatAt > SIGNAL_MS) enter()
+    else beat()
+  }
+  const beats = setInterval(still, BEAT_MS)
+  const shown = () => document.visibilityState === 'visible' && now() - beatAt > BEAT_MS / 2 && still()
+  document.addEventListener('visibilitychange', shown)
   // mở hai tab rồi đóng một: tab kia ghi lại là mình vẫn ở đây
   let again: ReturnType<typeof setTimeout> | undefined
   const offMine = onValue(presRef, (s) => {
     clearTimeout(again)
     if (s.exists()) return
     again = setTimeout(() => {
-      if (live && !closed) set(presRef, serverTimestamp()).catch(quiet)
+      if (live && !closed) beat()
     }, 1000)
   })
   // người xem đứng đợi trong phòng bỏ dở: đủ giờ thì nhận phòng mới
@@ -151,6 +194,8 @@ export function keepPresence(db: Database, paths: LifePaths, myId: string, now: 
     close(freeSeat) {
       closed = true
       clearInterval(wait)
+      clearInterval(beats)
+      document.removeEventListener('visibilitychange', shown)
       clearTimeout(again)
       offConn()
       offMine()

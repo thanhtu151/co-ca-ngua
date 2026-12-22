@@ -35,6 +35,19 @@ class Limit {
 }
 
 export const cloudDb = (code: string) => new CloudDb(code) as unknown as Database
+const parked = new Map<Database, ReturnType<typeof setTimeout>>()
+/** Rời phòng Firebase: gửi nốt việc trả ghế rồi ngắt, để trang bỏ quên không chiếm kết nối */
+export function park(db: Database) {
+  clearTimeout(parked.get(db))
+  parked.set(db, setTimeout(() => fb.goOffline(db), 3000))
+}
+/** Sắp dùng lại: nối lại nếu đã ngắt */
+export function unpark(db: Database) {
+  if (!parked.has(db)) return
+  clearTimeout(parked.get(db))
+  parked.delete(db)
+  fb.goOnline(db)
+}
 /** Giờ máy chủ của phòng đó */
 export const cloudNow = (db: Database) => Date.now() + (db as unknown as CloudDb).room.offset
 

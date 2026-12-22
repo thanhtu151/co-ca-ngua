@@ -452,11 +452,11 @@ describe('database rules', () => {
       }
       const old = make('alice', { seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'Máy', bot: true }, null] })
       const fresh = { ...make('carol'), resetAt: TS }
-      const setup = (ago: number | null, here: string[] = [], patch: object = {}) =>
+      const setup = (ago: number | null, here: string[] = [], patch: object = {}, quiet = 1000) =>
         admin(async (r) => {
           await r(`${root}/${code}`).set({ ...old, status: 'playing', ...patch })
           await r(`${seen}/${code}`).set(ago === null ? null : Date.now() - ago)
-          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, 1])) : null)
+          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, Date.now() - quiet])) : null)
         })
       const take = () => db('carol').ref(`${root}/${code}`).set(fresh)
       await setup(9 * min)
@@ -465,6 +465,11 @@ describe('database rules', () => {
       await assertFails(take())
       await setup(11 * min, ['alice'])
       await assertFails(take())
+      // trang còn tên nhưng im lặng: 9 phút thì chưa, quá 10 phút thì coi như phòng trống
+      await setup(60 * min, ['bob'], {}, 9 * min)
+      await assertFails(take())
+      await setup(60 * min, ['bob'], {}, 11 * min)
+      await assertSucceeds(take())
       // người xem không tính là còn thành viên
       await setup(11 * min, ['dave', 'carol'])
       await assertFails(db('carol').ref(`${root}/${code}`).set(make('carol'))) // thiếu mốc làm mới
@@ -490,6 +495,10 @@ describe('database rules', () => {
       await assertFails(sit(1))
       await assertFails(sit(0))
       await assertFails(sit(2))
+      await setup(0, ['bob'], { status: 'lobby' }, 2 * min)
+      await assertFails(sit(1))
+      await setup(0, ['bob'], { status: 'lobby' }, 4 * min)
+      await assertSucceeds(sit(1))
       await setup(0, [], { status: 'lobby' })
       await assertFails(sit(0))
       await assertSucceeds(sit(1))
@@ -499,6 +508,7 @@ describe('database rules', () => {
     await createAs('alice', lobby('EEEEE', 'alice'))
     await assertSucceeds(db('alice').ref('presence/EEEEE/alice').set(TS))
     await assertFails(db('alice').ref('presence/EEEEE/bob').set(TS))
+    await assertFails(db('alice').ref('presence/EEEEE/alice').set(Date.now() + 600_000)) // không hẹn trước giờ có mặt
     await assertFails(db('alice').ref('presence/EEEEE/alice').set('x'.repeat(100)))
     await assertSucceeds(db('bob').ref('fx/EEEEE').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc' }))
     await assertFails(db('bob').ref('fx/EEEEE').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc', junk: 1 }))

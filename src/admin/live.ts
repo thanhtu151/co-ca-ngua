@@ -3,7 +3,7 @@ import { onValue, ref, remove, set, type Database } from 'firebase/database'
 import { cloudUrl, lockCloud, unlockCloud, watchCloudAdmin } from '../net/cloud'
 import { allBackends } from '../net/groom'
 import { GAMES } from '../hub/games'
-import { summarize, type Presence, type RoomMeta, type Source, type Summary } from './stats'
+import { onlyFresh, summarize, type Presence, type RoomMeta, type Source, type Summary } from './stats'
 
 export const CLOUD_NAME = 'cloudflare'
 
@@ -29,7 +29,7 @@ export async function lock(): Promise<void> {
 
 function watchBranch(db: Database, presPath: string, roomPath: string, src: Source, changed: () => void, denied: (e: Error) => void): () => void {
   const watching = new Map<string, () => void>()
-  const fields = roomPath === 'rooms' ? (['status', 'seats'] as const) : (['kind', 'status', 'seats'] as const)
+  const fields = roomPath === 'rooms' ? (['status', 'seats', 'createdAt', 'resetAt'] as const) : (['kind', 'status', 'seats', 'createdAt', 'resetAt'] as const)
   const stop = onValue(
     ref(db, presPath),
     (s) => {
@@ -106,7 +106,8 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
     cb({
       access,
       connected: items.every((i) => i.connected) && cloud.connected,
-      summary: summarize([...items.flatMap((i) => i.sources), cloudSource]),
+      // máy chủ Cloudflare tự ngắt trang im lặng; Firebase thì lọc ở đây. Số kết nối bên dưới vẫn đếm đủ vì chúng còn chiếm chỗ.
+      summary: summarize([...items.flatMap((i) => i.sources.map((s) => ({ ...s, presence: onlyFresh(s.presence, i.b.now()) }))), cloudSource]),
       projects: [
         ...items.map((i) => ({ name: i.b.name, connections: summarize(i.sources).connections, locked: i.access === 'locked' })),
         ...(cloudUrl ? [{ name: CLOUD_NAME, connections: summarize([cloudSource]).connections, locked: cloud.access === 'locked' }] : []),
@@ -114,6 +115,8 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
       error,
     })
   }
+  const tick = setInterval(emit, 15_000)
+  stops.push(() => clearInterval(tick))
   for (const it of items) {
     stops.push(it.b.onConnected((c) => ((it.connected = c), emit())))
     it.b.auth.then(

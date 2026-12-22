@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { summarize, whyDenied, type Source } from '../src/admin/stats'
+import { onlyFresh, summarize, whyDenied, type Source } from '../src/admin/stats'
 
 const src = (over: Partial<Source>): Source => ({ prefix: 'p/', project: 'p', presence: {}, meta: {}, ...over })
 const seat = (id: string, bot = false) => ({ id, name: id.toUpperCase(), ...(bot ? { bot } : {}) })
@@ -18,6 +18,14 @@ describe('đếm người đang chơi', () => {
     expect(s.games.get('keoco')).toEqual({ playing: 2, waiting: 1, watching: 1, rooms: 1 })
     expect(s.rooms[0]).toMatchObject({ code: 'AAAAA', names: ['A', 'B'], bots: 1, watching: 1, since: 3 })
     expect(s.connections).toBe(4)
+  })
+  it('người im lặng quá 3 phút không còn hiện; giờ mở phòng tính theo lúc tạo', () => {
+    const now = 10_000_000
+    const presence = onlyFresh({ AAAAA: { a: now - 60_000, b: now - 181_000 }, BBBBB: { c: now - 9 * 3600_000 } }, now)
+    expect(presence).toEqual({ AAAAA: { a: now - 60_000 } })
+    const s = summarize([src({ presence, meta: { AAAAA: { kind: 'keoco', status: 'playing', seats: [seat('a'), seat('b')], createdAt: 7 } } })])
+    expect(s.rooms).toHaveLength(1)
+    expect(s.rooms[0]).toMatchObject({ names: ['A'], since: 7 })
   })
   it('phòng bỏ dở và mã phòng không tồn tại không tính là đang chơi', () => {
     const s = summarize([

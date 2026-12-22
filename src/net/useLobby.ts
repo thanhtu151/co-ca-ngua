@@ -1,6 +1,6 @@
 // Dùng chung cho phòng cờ cá ngựa và phòng của các game khác: đếm giờ vắng, tự ngồi vào ghế, trả ghế người vắng
 import { useCallback, useEffect, useRef } from 'react'
-import { SEAT_GRACE_MS, findSeat, sweepSeats, type LifeSeat } from './life'
+import { SEAT_GRACE_MS, SIGNAL_MS, findSeat, sweepSeats, type LifeSeat } from './life'
 
 /** Trả về hàm cho biết một người đã vắng bao lâu (ms), 0 nếu đang có mặt */
 export function useAway(present: Set<string>, ids: string[], now: number, live: boolean): (id: string) => number {
@@ -8,8 +8,10 @@ export function useAway(present: Set<string>, ids: string[], now: number, live: 
   const key = ids.join()
   const clock = useRef(now)
   useEffect(() => {
-    clock.current = now
     const m = since.current
+    // trang vừa ngủ dậy: giờ vắng ghi trước đó không còn đúng
+    if (now - clock.current > SIGNAL_MS) m.clear()
+    clock.current = now
     // mình đang mất mạng thì không biết ai còn ai mất
     if (!live) return m.clear()
     const all = new Set(key.split(','))
@@ -55,6 +57,7 @@ export function useLobby<R extends LobbyRoom>(o: {
   const rejoinUntil = useRef(0)
   const nextJoin = useRef(0)
   const nextSweep = useRef(0)
+  const awake = useRef(0)
 
   useEffect(() => {
     let dropped = false
@@ -70,6 +73,10 @@ export function useLobby<R extends LobbyRoom>(o: {
 
   useEffect(() => {
     if (!enabled || !room) return
+    // trang vừa ngủ dậy (điện thoại chuyển ứng dụng): ghế có thể đã bị trả, vào lại như khi rớt mạng
+    const t = conn.now()
+    if (awake.current && t - awake.current > SIGNAL_MS) rejoinUntil.current = t + REJOIN_MS
+    awake.current = t
     if (room.status !== 'lobby') {
       joined.current = true
       had.current = false
@@ -79,7 +86,7 @@ export function useLobby<R extends LobbyRoom>(o: {
       joined.current = had.current = true
       return
     }
-    if (joined.current && !(had.current && now < rejoinUntil.current)) {
+    if (joined.current && !(had.current && t < rejoinUntil.current)) {
       had.current = false
       return
     }

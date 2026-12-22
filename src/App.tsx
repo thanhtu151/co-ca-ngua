@@ -33,6 +33,7 @@ import { COLORS } from './theme'
 import { connectLocal, connectOnline, createOnlineRoom, ensureAuth, friendlyError, onlineEnabled, CHAT_MAX, type ChatMsg, type Reaction, type RoomConn } from './net/store'
 import { AWAY_MS, isPureBot, toHuman, toMachine } from './net/life'
 import { useAway, useLobby } from './net/useLobby'
+import { useIdle } from './net/useIdle'
 import { isMuted, setMuted, sfx } from './sound'
 import { GameStrip } from './hub/GameStrip'
 
@@ -58,7 +59,7 @@ function emptyRoom(code: string, me: { id: string; name: string }): Room {
   }
 }
 
-type Mode = { kind: 'home' } | { kind: 'room'; conn: RoomConn; code: string; me: string }
+type Mode = { kind: 'home' } | { kind: 'room'; conn: RoomConn; code: string; me: string } | { kind: 'idle'; code: string }
 
 export default function App() {
   const myId = useMemo(getId, [])
@@ -109,8 +110,13 @@ export default function App() {
   }
 
   if (mode.kind === 'room') {
-    return <RoomView key={mode.code} conn={mode.conn} myId={mode.me} myName={myName} onLeave={leave} />
+    const idle = () => {
+      mode.conn.close()
+      setMode({ kind: 'idle', code: mode.code })
+    }
+    return <RoomView key={mode.code} conn={mode.conn} myId={mode.me} myName={myName} onLeave={leave} onIdle={idle} />
   }
+  if (mode.kind === 'idle') return <IdleNotice code={mode.code} busy={busy} err={err} onBack={() => openOnline(mode.code)} onHome={leave} />
 
   const urlCode = new URLSearchParams(location.search).get('room') || ''
   return (
@@ -222,7 +228,26 @@ interface FloatR extends Reaction {
   x: number
 }
 
-function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: string; myName: string; onLeave: () => void }) {
+/** Hiện sau khi tự rời phòng vì bỏ quên trang */
+export function IdleNotice(props: { code: string; busy: boolean; err: string; onBack: () => void; onHome: () => void }) {
+  return (
+    <div className="loading" role="status">
+      <p>
+        Bạn không thao tác trong 15 phút nên đã tạm rời phòng <b>{props.code}</b>.
+      </p>
+      <button className="btn primary" disabled={props.busy} onClick={props.onBack}>
+        {props.busy ? 'Đang vào…' : 'Vào lại'}
+      </button>
+      <button className="btn ghost" onClick={props.onHome}>
+        Về trang chủ
+      </button>
+      {props.err && <div className="error">{props.err}</div>}
+    </div>
+  )
+}
+
+function RoomView({ conn, myId, myName, onLeave, onIdle }: { conn: RoomConn; myId: string; myName: string; onLeave: () => void; onIdle: () => void }) {
+  useIdle(conn.online, onIdle)
   const [room, setRoom] = useState<Room | null | undefined>(undefined)
   const [present, setPresent] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(conn.now())
