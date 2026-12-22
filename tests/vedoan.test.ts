@@ -425,3 +425,58 @@ describe('nét vẽ', () => {
     expect(normalizeStrokes({ k2: { id: 'b', pts: [1, 1] }, k1: { id: 'a', pts: [0, 0] }, bad: 5 }).map((s) => s.id)).toEqual(['a', 'b'])
   })
 })
+
+describe('không lặp từ', () => {
+  /** chơi hết ván bằng máy (chọn từ đầu tiên, hết giờ thì sang lượt), trả về các từ đã vẽ */
+  function playAll(s: VDState, rnd: () => number): { s: VDState; drawn: string[]; offered: string[] } {
+    const drawn: string[] = []
+    const offered: string[] = []
+    let now = s.t0 || T0
+    for (let i = 0; i < 2000 && s.phase !== 'over'; i++) {
+      if (s.phase === 'choose') {
+        offered.push(...s.options)
+        s = apply(s, s.drawer, { t: 'choose', i: 0, now: now + 1 }, rnd)!
+        drawn.push(s.word)
+      }
+      now = Math.max(now + 1, deadline(s))
+      s = apply(s, -1, { t: 'tick', now }, rnd)!
+    }
+    return { s, drawn, offered }
+  }
+
+  it('một ván dài không ra lại từ đã gợi ý', () => {
+    const rnd = mkRnd(42)
+    const { offered } = playAll(newState([0, 1, 2, 3, 4, 5, 6, 7], rnd, { rounds: 3, now: T0 }), rnd)
+    expect(offered.length).toBe(8 * 3 * 3)
+    expect(new Set(offered).size).toBe(offered.length)
+  })
+
+  it('các ván nối tiếp (truyền used) không lặp tới khi gần hết kho', () => {
+    const rnd = mkRnd(7)
+    let used: string[] = []
+    const all: string[] = []
+    // mỗi lượt lấy 1 từ mỗi mức → mức Khó (ít từ nhất) quyết định số lượt không lặp
+    const turns = Math.floor(Math.min(...WORDS.map((l) => l.length)) / 6) * 6
+    while (all.length < turns * 3) {
+      const r = playAll(newState([0, 1, 2], rnd, { rounds: 2, now: T0, used }), rnd)
+      all.push(...r.offered)
+      used = r.s.used
+    }
+    const first = all.slice(0, turns * 3)
+    expect(new Set(first).size).toBe(first.length)
+  })
+
+  it('hết kho thì quay lại từ đã lâu chưa ra, không kẹt', () => {
+    const rnd = mkRnd(9)
+    const used = [...ALL_WORDS]
+    const s = newState([0, 1], rnd, { now: T0, used })
+    const recent = new Set(ALL_WORDS.slice(-60))
+    expect(s.options.length).toBe(3)
+    for (const w of s.options) expect(recent.has(w)).toBe(false)
+  })
+
+  it('used rác từ ngoài vào bị lọc', () => {
+    const s = newState([0, 1], mkRnd(1), { now: T0, used: ['không có trong kho', 5, null, ALL_WORDS[0]] })
+    expect(s.used.includes('không có trong kho')).toBe(false)
+  })
+})

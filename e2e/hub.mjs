@@ -950,7 +950,7 @@ async function playAdmin() {
   await T.click('text=Mở trang quản trị')
   await T.waitForSelector('.error')
   await T.screenshot({ path: `${OUT}/admin-login.png` })
-  await T.fill('input[type=password]', 'mat-khau-thu-nghiem')
+  await T.fill('input[type=password]', ' mat-khau-thu-nghiem ') // khoảng trắng thừa vẫn vào được
   await T.click('text=Mở trang quản trị')
   await T.waitForSelector('.ad')
   const cells = (k) => T.locator(`tr[data-kind=${k}] td:not(.ad-barcol)`).allTextContents().then((x) => x.join(','))
