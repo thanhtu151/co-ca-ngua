@@ -41,7 +41,7 @@ function shape(c: Ctx, d: string, fill: string | null, stroke: string | null = I
 }
 function oval(c: Ctx, x: number, y: number, rx: number, ry: number, fill: string | null, stroke: string | null = null, w = 3, rot = 0) {
   c.beginPath()
-  c.ellipse(x, y, rx, ry, rot, 0, 7)
+  c.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot, 0, 7)
   if (fill) {
     c.fillStyle = fill
     c.fill()
