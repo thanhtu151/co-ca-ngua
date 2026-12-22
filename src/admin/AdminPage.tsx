@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { GAMES, HUB_PATH } from '../hub/games'
 import { friendlyError, onlineEnabled } from '../net/store'
 import { lock, unlock, watchLive, type LiveState } from './live'
-import type { GameCount, LiveRoom } from './stats'
+import { whyDenied, type GameCount, type LiveRoom } from './stats'
 import './admin.css'
 
 /** Gói Firebase miễn phí (Spark) cho 100 kết nối cùng lúc mỗi project */
@@ -155,13 +155,14 @@ function Login({ onDone }: { onDone: () => void }) {
   const [err, setErr] = useState('')
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    const password = pw.trim() // dán từ nơi khác hay dính khoảng trắng
     setBusy(true)
     setErr('')
     try {
-      await unlock(pw)
+      await unlock(password)
       onDone()
     } catch (x) {
-      setErr(/permission|denied/i.test(String((x as Error)?.message)) ? 'Mật khẩu chưa đúng, hoặc chưa đặt adminKey trên Firebase.' : friendlyError(x))
+      setErr(/permission|denied/i.test(String((x as Error)?.message)) ? whyDenied(password) : friendlyError(x))
       setBusy(false)
     }
   }
@@ -175,7 +176,7 @@ function Login({ onDone }: { onDone: () => void }) {
           <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
         </label>
         {err && <div className="error" role="alert">{err}</div>}
-        <button className="btn primary big" disabled={busy || !pw}>{busy ? 'Đang kiểm tra…' : 'Mở trang quản trị'}</button>
+        <button className="btn primary big" disabled={busy || !pw.trim()}>{busy ? 'Đang kiểm tra…' : 'Mở trang quản trị'}</button>
       </form>
     </div>
   )

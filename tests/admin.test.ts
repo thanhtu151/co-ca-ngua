@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { summarize, type Source } from '../src/admin/stats'
+import { summarize, whyDenied, type Source } from '../src/admin/stats'
 
 const src = (over: Partial<Source>): Source => ({ prefix: 'p/', project: 'p', presence: {}, meta: {}, ...over })
 const seat = (id: string, bot = false) => ({ id, name: id.toUpperCase(), ...(bot ? { bot } : {}) })
@@ -34,5 +34,13 @@ describe('đếm người đang chơi', () => {
     expect(s.total).toEqual({ playing: 1, waiting: 0, watching: 0, rooms: 1 })
     expect(s.games.get('cangua')?.waiting).toBe(1)
     expect(s.connections).toBe(2)
+  })
+})
+
+describe('báo lý do không mở được trang quản trị', () => {
+  it('phân biệt quá ngắn, toàn số và không khớp', () => {
+    expect(whyDenied('abc123')).toContain('10 ký tự')
+    expect(whyDenied('123456789012')).toContain('toàn số')
+    expect(whyDenied('mat-khau-rat-dai')).toContain('chưa khớp')
   })
 })
