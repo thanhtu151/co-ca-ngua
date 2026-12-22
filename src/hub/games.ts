@@ -14,6 +14,7 @@ export interface GameInfo {
 
 export const GAMES: GameInfo[] = [
   { kind: 'cangua', path: '/', name: 'Cờ Cá Ngựa', tagline: 'Đá ngựa, về chuồng, có bàn 3D và thẻ lật kèo', players: '2–4 người', emoji: '🐴', color: '#F59E2B' },
+  { kind: 'tiphu', path: '/ti-phu', name: 'Tỉ Phú Xuyên Việt', tagline: 'Cờ tỉ phú từ Cà Mau ra Hà Nội: mua đất, xây nhà, oẳn tù tì trả giá', players: '2–6 người', emoji: '🏘️', color: '#E0803A' },
   { kind: 'oanquan', path: '/o-an-quan', name: 'Ô Ăn Quan', tagline: 'Rải quân, ăn quan, bàn 4 cạnh cho cả nhóm', players: '2–4 người', emoji: '🪨', color: '#2FA05A' },
   { kind: 'homot', path: HOMOT_PATH, name: HOMOT_NAME, tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
