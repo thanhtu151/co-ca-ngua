@@ -509,7 +509,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
               {heard.length > 0 && !amPerformer && <Stage seat={s.performer} heard={heard} own={false} />}
               <div className={'dn-clue' + (shownClue.length ? '' : ' dn-none')} aria-live="polite">
                 {shownClue.length ? shownClue.map((e, i) => <span key={i + e}>{e}</span>) : (
-                  <p>{amPerformer ? 'Bấm hình bên dưới để diễn tả tên bài' : 'Đang xếp hình…'}</p>
+                  <p>{amPerformer ? 'Bấm đàn hoặc bấm hình để diễn tả bài hát' : 'Đang xếp hình…'}</p>
                 )}
               </div>
               {!amPerformer && listenBar}
