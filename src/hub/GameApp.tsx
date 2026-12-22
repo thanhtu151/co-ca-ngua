@@ -28,6 +28,7 @@ import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLSt
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
+import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -244,6 +245,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc chờ, đoán lượt lắc kế tiếp: nhỏ hoặc lớn trúng được 30 xu, đúng 7 được 100 xu.</li>
         <li>Thiếu tiền thì bán bớt nhà đất, không đủ nữa là phá sản. Người phá sản đoán trúng 3 lần thì được làm lại từ đầu với 500 xu, một lần mỗi ván.</li>
         <li>3 vòng cuối là cao điểm: tiền thuê nhân đôi. Hết số vòng, ai nhiều tài sản nhất (xu, đất và nhà) thì thắng.</li>
+      </ul>
+    ),
+  },
+  bancung: {
+    def: BanCung,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => bnDeadline(s as BNState),
+    botEveryMs: 700,
+    botDelayMs: 250,
+    defaults: { rounds: BN_ROUNDS },
+    rules: (
+      <ul>
+        <li>Mỗi vòng cả phòng cùng bắn vào một tấm bia, mỗi người 3 mũi tên trong 24 giây, không phải chờ lượt.</li>
+        <li>Nhấn giữ vào sân để kéo cung, rê chuột hoặc ngón tay để ngắm, thả ra để bắn. Bàn phím: giữ phím cách, ngắm bằng phím mũi tên. Muốn thôi thì bấm Esc.</li>
+        <li>Thả khi vòng ngắm vừa chuyển xanh là lúc tay vững nhất. Thả non thì tên rơi thấp, giữ lâu quá thì tay mỏi và rung.</li>
+        <li>Nhìn cờ và số gió để ngắm lệch về phía ngược gió. Bia đang chạy thì ngắm đón đầu.</li>
+        <li>Trúng tâm được 10 điểm, ra tới mép còn 1 điểm. Cắm sát mũi tên của người khác là chẻ tên, thưởng thêm 3 điểm. Vòng cuối điểm vòng bia nhân đôi.</li>
+        <li>Bắn được 9 hoặc 10 thì có một con gà, giữ tối đa 2 con. Thả gà vào ai thì người đó bị che mắt và rung tay vài giây. Bị thả gà thì chạm vào gà (hoặc phím X) để đuổi.</li>
+        <li>Hết các vòng, ai nhiều điểm nhất thì thắng. Bằng điểm thì ai trúng hồng tâm nhiều hơn xếp trên.</li>
       </ul>
     ),
   },
@@ -601,8 +623,8 @@ function GameRoomView({
     if (!due || sentRef.current === tag) return
     sentRef.current = tag
     const s = state
-    // tỉ phú cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc
-    act(turn, kind === 'tiphu' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
+    // tỉ phú, bắn cung cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc
+    act(turn, kind === 'tiphu' || kind === 'bancung' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
   }, [now, room, state, driver, kind, cfg, act, seq, present, conn])
 
   // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
@@ -897,6 +919,8 @@ function GameRoomView({
       )
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
+    else if (kind === 'bancung')
+      board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1249,6 +1273,30 @@ function GameRoomView({
                     {[1, 3, 5].map((n) => (
                       <option key={n} value={n}>
                         {n} chặng
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'bancung' && (
+              <div className="gh-opts">
+                <label>
+                  Số vòng
+                  <select
+                    value={Number(room.opts.rounds || BN_ROUNDS)}
+                    disabled={!isHost}
+                    onChange={(e) => {
+                      const rounds = Number(e.target.value)
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds }
+                        return r
+                      })
+                    }}
+                  >
+                    {BN_ROUND_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} vòng
                       </option>
                     ))}
                   </select>
