@@ -8,7 +8,7 @@ import type { GameDef } from '../games/types'
 import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
 import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
-import { VeDoan, VeDoanBoard, deadline, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
+import { VD_USED_MAX, VeDoan, VeDoanBoard, deadline, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
@@ -23,6 +23,26 @@ import {
 import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import './hub.css'
+
+const USED_KEY = 'xg-vd-used'
+/** Từ vẽ đã ra trên máy này (cũ trước, mới sau) */
+function loadUsedWords(): string[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(USED_KEY) || '[]')
+    return Array.isArray(x) ? x.filter((w) => typeof w === 'string') : []
+  } catch {
+    return []
+  }
+}
+function saveUsedWords(fresh: string[]) {
+  try {
+    const set = new Set(fresh)
+    const all = [...loadUsedWords().filter((w) => !set.has(w)), ...fresh].slice(-VD_USED_MAX)
+    localStorage.setItem(USED_KEY, JSON.stringify(all))
+  } catch {
+    /* trình duyệt chặn bộ nhớ: bỏ qua */
+  }
+}
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
 const BOT_NAMES = ['Máy Cam', 'Máy Đỏ', 'Máy Xanh', 'Máy Tím', 'Máy Lam', 'Máy Hồng', 'Máy Nâu', 'Máy Ngọc']
@@ -591,6 +611,14 @@ function GameRoomView({
     if (old.length) conn.removeStrokes(old)
   }, [curKey, rawStrokes, driver, kind, conn])
 
+  // vẽ: nhớ các từ đã ra trên máy này để ván sau (kể cả phòng sau) không lặp tới khi hết kho
+  const vdUsed = kind === 'vedoan' && state ? (state as VDState).used : null
+  const vdUsedKey = vdUsed ? vdUsed.length + ':' + vdUsed[vdUsed.length - 1] : ''
+  useEffect(() => {
+    if (vdUsed) saveUsedWords(vdUsed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vdUsedKey])
+
   // móc cho kiểm thử tự động
   useEffect(() => {
     const w = window as unknown as Record<string, unknown>
@@ -646,7 +674,8 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : {}
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       r.status = 'playing'
       return r

@@ -175,12 +175,27 @@ function pickInt(rnd: () => number, n: number): number {
 }
 
 /** 3 từ: cố gắng mỗi mức độ một từ, tránh từ đã dùng */
+/** Nhớ đủ cả kho từ (để không lặp tới khi hết kho), kể cả qua các ván sau của cùng phòng */
+export const USED_MAX = ALL_WORDS.length
+
+/** Từ đã ra ở các ván trước (truyền qua newState: options.used) */
+export function usedFrom(x: unknown): string[] {
+  if (!Array.isArray(x)) return []
+  const known = new Set(ALL_WORDS)
+  return x.filter((w): w is string => typeof w === 'string' && known.has(w)).slice(-USED_MAX)
+}
+
 export function pickOptions(used: string[], rnd: () => number): string[] {
   const usedSet = new Set(used)
   const out: string[] = []
   for (let lv = 0; lv < 3; lv++) {
     let pool = WORDS[lv].filter((w) => !usedSet.has(w) && !out.includes(w))
-    if (!pool.length) pool = WORDS[lv].filter((w) => !out.includes(w))
+    if (!pool.length) {
+      // hết từ mới ở mức này: lấy những từ đã lâu chưa ra (nửa cũ nhất)
+      const last = new Map(used.map((w, i) => [w, i]))
+      const old = WORDS[lv].filter((w) => !out.includes(w)).sort((a, b) => (last.get(a) ?? -1) - (last.get(b) ?? -1))
+      pool = old.slice(0, Math.max(1, Math.ceil(old.length / 2)))
+    }
     out.push(pool[pickInt(rnd, pool.length)])
   }
   return out
@@ -233,7 +248,7 @@ function startChoose(s: VDState, now: number, rnd: () => number) {
   s.phase = 'choose'
   s.drawer = s.players[s.idx]
   s.options = pickOptions(s.used, rnd)
-  s.used = [...s.used, ...s.options].slice(-200)
+  s.used = [...s.used.filter((w) => !s.options.includes(w)), ...s.options].slice(-USED_MAX)
   s.word = ''
   s.hintIdx = []
   s.hints = 0
@@ -326,7 +341,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     scores: zeros(),
     feed: [],
     log: [],
-    used: [],
+    used: usedFrom(options?.used),
     seq: 0,
   }
   startChoose(s, Number.isFinite(now) && now > 0 ? now : 0, rnd)
