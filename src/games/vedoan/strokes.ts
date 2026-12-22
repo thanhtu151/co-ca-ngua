@@ -25,6 +25,10 @@ export const PALETTE = [
 ]
 export const PALETTE_NAMES = ['Nâu đậm', 'Đỏ', 'Cam', 'Vàng', 'Xanh lá', 'Xanh dương', 'Trắng', 'Hồng phấn', 'Đào', 'Bạc hà', 'Xanh trời', 'Tím oải hương']
 export const SIZES = [4, 10, 22, 44]
+/** Cỡ tẩy có sẵn: to hơn bút để xoá nhanh */
+export const ERASER_SIZES = [22, 44, 80, 120]
+export const MIN_SIZE = 2
+export const MAX_SIZE = 120
 
 export function quantize(v: number): number {
   return Math.max(0, Math.min(CANVAS_UNITS, Math.round(v)))
