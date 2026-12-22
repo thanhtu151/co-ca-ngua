@@ -22,7 +22,7 @@ import {
 } from 'firebase/database'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -192,6 +192,12 @@ export interface GStroke {
   data: unknown
 }
 
+export interface GPull {
+  k: number
+  w: number
+  f: number
+}
+
 export interface GameConn {
   kind: GameKind
   subscribe(cb: (room: GRoom | null) => void): () => void
@@ -206,6 +212,9 @@ export interface GameConn {
   addStroke(data: unknown): void
   removeStrokes(keys: string[]): void
   clearStrokes(): void
+  // công kéo của từng ghế (chỉ game kéo co), nằm ngoài phòng để mỗi lần gửi chỉ vài chục byte
+  onPulls(cb: (pulls: Record<number, GPull>) => void): () => void
+  sendPull(seat: number, p: GPull): void
   now(): number
   close(): void
 }
@@ -315,6 +324,24 @@ export function connectGame(kind: GameKind, code: string, myId: string): GameCon
     },
     clearStrokes() {
       remove(ref(d, 'gstrokes/' + code)).catch(err)
+    },
+    onPulls(cb) {
+      return onValue(
+        ref(d, 'gpull/' + code),
+        (s) => {
+          const out: Record<number, GPull> = {}
+          s.forEach((c) => {
+            const v = c.val()
+            if (v && typeof v.w === 'number') out[Number(c.key)] = { k: Number(v.k), w: v.w, f: Number(v.f) || 0 }
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    sendPull(seat, p) {
+      // gói tới sau khi hiệp đã chốt bị luật từ chối, bỏ qua được
+      set(ref(d, `gpull/${code}/${seat}`), p).catch(() => {})
     },
     now() {
       return Date.now() + b.offset

@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, doAuto, newGame, serialize, type Room } from '../src/
 import { serializeGRoom, type GRoom, type GameKind } from '../src/net/groom'
 import { oanquan } from '../src/games/oanquan/engine'
 import { HoMot } from '../src/games/homot/logic'
+import { KeoCo } from '../src/games/keoco/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -196,6 +197,27 @@ d('database rules', () => {
       await assertSucceeds(db('alice').ref(`gstrokes/${code}`).remove())
     }
   }, 300_000)
+
+  it('kéo co: chỉ chủ ghế gửi công kéo, đúng hiệp, không lùi, không nhanh quá mức', async () => {
+    const g = KeoCo.newState([0, 1], Math.random, { now: Date.now() - 9000 }) // bắt đầu kéo được khoảng 5 giây
+    const room: GRoom = { code: 'KEOCO', kind: 'keoco', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { need: 2, mode: 'team' }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('grooms/KEOCO').remove())
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/KEOCO').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/KEOCO').set(serializeGRoom(room)))
+    const send = (u: string, seat: number, m: object) => db(u).ref('gpull/KEOCO/' + seat).set({ k: g.t0, w: 2, f: 0.6, ...m })
+    await assertSucceeds(send('bob', 1, {}))
+    await assertSucceeds(send('bob', 1, { w: 2.4 }))
+    await assertFails(send('bob', 1, { w: 1 }))
+    await assertFails(send('bob', 1, { w: 500 }))
+    await assertFails(send('bob', 1, { w: 3, k: g.t0 + 1 }))
+    await assertFails(send('bob', 1, { w: 3, x: 1 }))
+    await assertFails(send('bob', 0, {}))
+    await assertFails(send('mallory', 2, {}))
+    await assertFails(db('bob').ref('gpull/KEOCO/1').remove())
+    await assertSucceeds(db('mallory').ref('gpull/KEOCO').once('value')) // người xem đọc được
+  })
 
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
     await createAs('alice', lobby('EEEEE', 'alice'))

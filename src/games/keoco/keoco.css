@@ -1,0 +1,87 @@
+/* Kéo Co (lớp kc-) */
+.kc { background: #fffaf0; border: 3px solid #3a2412; border-radius: 22px; box-shadow: 0 6px 0 #3a2412; overflow: hidden; color: #3a2412; }
+.kc-score { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.kc-team { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 52px; background: var(--tc); color: #fff; }
+.kc-t0 { padding-right: 44px; }
+.kc-t1 { flex-direction: row-reverse; text-align: right; padding-left: 44px; }
+.kc-team small { font-weight: 600; }
+.kc-pips { display: flex; gap: 5px; }
+.kc-pips i { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #fff; }
+.kc-pips .kc-on { background: #ffe07a; }
+.kc-clock { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 60px; height: 44px; display: grid; place-items: center;
+  border-radius: 14px; border: 3px solid #3a2412; background: #fff; font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; z-index: 1; }
+.kc-clock.kc-warn { color: #d9342b; animation: kcBeat .5s infinite alternate; }
+
+/* đấu đơn 3–4 người: mỗi người một ô điểm, chừa chỗ cho đồng hồ ở giữa */
+.kc-many { grid-template-columns: repeat(var(--n), 1fr); }
+.kc-many .kc-team { flex-direction: row; justify-content: space-between; text-align: left; padding: 8px 12px; min-width: 0; }
+.kc-team b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kc-many .kc-pips { flex: none; }
+.kc-many .kc-t1:nth-last-child(4) { padding-right: 38px; }
+.kc-many .kc-t2:nth-last-child(3) { padding-left: 38px; }
+
+.kc-field { position: relative; border-block: 3px solid #3a2412; background: #bfe8f7; }
+.kc-field svg { display: block; width: 100%; height: auto; max-height: 48vh; min-height: 200px; }
+.kc-surge .kc-field { box-shadow: inset 0 0 0 6px #f6c23e; }
+.kc-surge .kc-field svg { animation: kcShake .12s infinite alternate; }
+.kc-title { position: absolute; left: 50%; top: 14%; transform: translateX(-50%); white-space: nowrap; padding: 6px 20px; border-radius: 999px;
+  background: #fff; border: 3px solid #3a2412; font-weight: 800; font-size: clamp(1.05rem, 3.4vw, 1.7rem); animation: kcPop .25s ease-out; }
+.kc-title.kc-count { font-size: clamp(2.2rem, 8vw, 3.6rem); padding: 0 28px; }
+.kc-surge .kc-title { background: #f6c23e; }
+
+.kc-eyes-shut, .kc-sweat { visibility: hidden; }
+.kc-strain .kc-eyes-shut, .kc-strain .kc-sweat { visibility: visible; }
+.kc-strain .kc-eyes-open { visibility: hidden; }
+.kc-strain .kc-sweat { animation: kcSweat .5s linear infinite; }
+.kc-happy { animation: kcJump .45s ease-in-out infinite alternate; }
+.kc-fallen { transform: rotate(68deg) translateY(-6px); transition: transform .4s cubic-bezier(.4, 1.6, .6, 1); }
+
+.kc-rosters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 14px 0; }
+.kc-rosters ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.kc-rosters li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 45%); align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; }
+.kc-rosters li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kc-me > span:first-child { color: var(--tc); font-weight: 800; }
+.kc-bar { display: block; height: 10px; border-radius: 999px; background: #f0e2c6; overflow: hidden; }
+.kc-bar i { display: block; height: 100%; background: var(--tc, #f59e2b); transform: scaleX(0); transform-origin: left; }
+
+.kc-ctl { padding: 10px 14px 16px; }
+.kc-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: .85rem; font-weight: 700; }
+.kc-big { height: 14px; margin-top: 4px; border: 2px solid #3a2412; }
+.kc-grip i { background: #2fa05a; }
+.kc-hint { margin: 8px 0; text-align: center; min-height: 1.4em; color: #5a4632; }
+.kc-hint.kc-warn { color: #c22f26; font-weight: 800; }
+.kc-pull { display: block; width: 100%; min-height: 112px; border-radius: 24px; border: 3px solid #3a2412; background: var(--tc); color: #fff;
+  font-size: 2.1rem; font-weight: 800; box-shadow: 0 9px 0 #3a2412; touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.kc-pull small { display: block; font-size: .85rem; font-weight: 600; }
+.kc-pull.kc-down:not(:disabled) { transform: translateY(7px); box-shadow: 0 2px 0 #3a2412; }
+.kc-pull:disabled { opacity: .55; cursor: default; }
+.kc-touch { display: none !important; }
+@media (pointer: coarse) { .kc-kbd { display: none !important; } .kc-touch { display: block !important; } .kc-pull { min-height: 150px; } }
+
+.kc-final { padding: 8px 14px 16px; text-align: center; }
+.kc-final p { margin: 6px 0 10px; font-weight: 800; font-size: 1.1rem; }
+.kc-final ol { list-style: none; margin: 0 auto; padding: 0; max-width: 420px; display: grid; gap: 6px; }
+.kc-final li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: #fff; border: 2px solid var(--tc); }
+.kc-final li span { flex: 1; text-align: left; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kc-final li em { font-style: normal; color: #5a4632; }
+
+@media (max-width: 520px) {
+  .kc-team { padding: 8px 10px; font-size: .9rem; flex-wrap: wrap; gap: 2px 8px; }
+  .kc-t0 { padding-right: 36px; }
+  .kc-t1 { padding-left: 36px; }
+  .kc-many { grid-template-columns: 1fr 1fr; }
+  .kc-many .kc-team { flex-wrap: nowrap; }
+  .kc-many .kc-t0, .kc-many .kc-t2 { padding: 8px 38px 8px 10px !important; }
+  .kc-many .kc-t1, .kc-many .kc-t3 { padding: 8px 10px 8px 38px !important; }
+  .kc-many .kc-t2:nth-last-child(2) { grid-column: 1 / -1; }
+  .kc-rosters, .kc-ctl { padding-inline: 10px; }
+}
+@keyframes kcBeat { to { transform: translate(-50%, -50%) scale(1.12); } }
+@keyframes kcShake { from { transform: translate(-1px, 1px); } to { transform: translate(1px, -1px); } }
+@keyframes kcPop { from { transform: translateX(-50%) scale(.5); opacity: 0; } }
+@keyframes kcSweat { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(-12px, -8px); opacity: 0; } }
+@keyframes kcJump { to { transform: translateY(-26px); } }
+@media (prefers-reduced-motion: reduce) {
+  .kc-surge .kc-field svg, .kc-clock.kc-warn, .kc-strain .kc-sweat, .kc-happy, .kc-title { animation: none; }
+}

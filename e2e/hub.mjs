@@ -10,8 +10,8 @@ const errors = []
 let ok = true
 const assert = (c, m) => { if (!c) { ok = false; throw new Error('SAI: ' + m) } else log('  ✓', m) }
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--mute-audio'] })
-async function player(name, vp = { width: 1280, height: 860 }) {
-  const ctx = await browser.newContext({ viewport: vp })
+async function player(name, vp = { width: 1280, height: 860 }, touch = false) {
+  const ctx = await browser.newContext({ viewport: vp, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`))
   p.on('console', (m) => m.type() === 'error' && !/favicon|fonts|firebase-public|ERR_|net::/.test(m.text()) && errors.push(`[${name}] ${m.text()}`))
@@ -19,7 +19,7 @@ async function player(name, vp = { width: 1280, height: 860 }) {
 }
 const groom = (p) => p.evaluate(() => window.__ccnGRoom)
 
-async function setup(path, n, phoneIdx = 1) {
+async function setup(path, n, phoneIdx = 1, touchIdx = -1) {
   const A = await player('A')
   await A.goto(BASE + path)
   await A.fill('input[placeholder="Nhập tên hiển thị"]', 'An')
@@ -28,7 +28,7 @@ async function setup(path, n, phoneIdx = 1) {
   const code = (await A.textContent('.code b')).trim()
   const others = []
   for (let i = 1; i < n; i++) {
-    const P = await player('P' + i, i === phoneIdx ? { width: 390, height: 844 } : undefined)
+    const P = await (i === touchIdx ? player('P' + i, { width: 360, height: 640 }, true) : player('P' + i, i === phoneIdx ? { width: 390, height: 844 } : undefined))
     await P.goto(BASE + path + '?room=' + code)
     await P.fill('input[placeholder="Nhập tên hiển thị"]', ['Bình', 'Chi', 'Dũng'][i - 1])
     await P.click('text=Vào phòng')
@@ -221,6 +221,97 @@ async function playBauCuaHands() {
   await A.context().close(); await B.context().close()
 }
 
+/** Chạm nút KÉO bằng cảm ứng liên tục */
+function tapper(P, gap) {
+  let on = true
+  const done = (async () => {
+    while (on) {
+      const box = await P.locator('.kc-pull').boundingBox({ timeout: 300 }).catch(() => null)
+      if (box) await P.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2).catch(() => {})
+      await sleep(gap)
+    }
+  })()
+  return () => ((on = false), done)
+}
+
+/** Nhấn phím cách liên tục trên trang P tới khi stop() */
+function masher(P, gap) {
+  let on = true
+  const done = (async () => {
+    while (on) {
+      await P.keyboard.press('Space', { delay: Math.round(gap * 0.4) }).catch(() => {})
+      await sleep(gap * 0.6)
+    }
+  })()
+  return () => ((on = false), done)
+}
+
+async function playTug(mode, n, bots) {
+  const label = `keoco-${mode}-${n + bots}`
+  log(`== ${label} ==`)
+  const { A, others } = await setup('/keo-co', n, 1, 2) // người thứ ba dùng điện thoại nhỏ, màn cảm ứng
+  const pages = [A, ...others]
+  if (mode === 'solo') await A.selectOption('.gh-opts select >> nth=0', 'solo')
+  for (let k = 0; k < bots; k++) {
+    await A.locator(`.gh-seat >> nth=${n + k} >> text=Thêm máy`).click()
+    await sleep(400)
+  }
+  await sleep(600)
+  assert((await groom(A)).seats.filter(Boolean).length === n + bots, `${label}: đủ ${n + bots} người`)
+  await A.screenshot({ path: `${OUT}/${label}-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForFunction(() => window.__ccnGRoom?.g?.phase === 'pull')
+  await sleep(1500)
+  await A.screenshot({ path: `${OUT}/${label}-ready.png` })
+  // con trỏ đang ở ô chat lúc vào giờ kéo thì vẫn kéo được
+  await A.focus('.chat-form input')
+  // A nhấn nhanh, người thứ hai nhấn giữ, những người còn lại nhấn chậm
+  await sleep(3000)
+  const stops = [masher(A, 90), ...others.slice(1).map((P, i) => (i ? masher(P, 380) : tapper(P, 350)))]
+  const B = others[0]
+  if (B) {
+    const box = await B.locator('.kc-pull').boundingBox()
+    await B.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await B.mouse.down()
+  }
+  const T = others[1]
+  if (T) {
+    const box = await T.locator('.kc-pull').boundingBox()
+    assert(box.y >= 0 && box.y + box.height <= 640, `${label}: nút kéo nằm trọn trong màn hình điện thoại nhỏ`)
+  }
+  await sleep(3500)
+  if (T) await T.screenshot({ path: `${OUT}/${label}-pull-small.png` })
+  await A.screenshot({ path: `${OUT}/${label}-pull.png` })
+  if (B) await B.screenshot({ path: `${OUT}/${label}-pull-phone.png` })
+  const end = Date.now() + 4 * 60000
+  let r, shot = false
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (!shot && r.g.phase === 'result') { shot = true; await sleep(900); await A.screenshot({ path: `${OUT}/${label}-result.png` }) }
+    if (r.status === 'over') break
+    await sleep(300)
+  }
+  if (B) await B.mouse.up()
+  assert((await A.evaluate(() => scrollY)) === 0, `${label}: nhấn phím cách không làm cuộn trang`)
+  await Promise.all(stops.map((f) => f()))
+  if (T) assert(r.g.sum[2] > 0.5, `${label}: chạm trên màn cảm ứng kéo được`)
+  assert(r.status === 'over', `${label}: trận kết thúc sau ${r.g?.round} hiệp`)
+  await sleep(1200)
+  const all = await Promise.all(pages.map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(all[0].g)), `${label}: mọi máy cùng kết quả`)
+  const g = all[0].g
+  log('  công kéo:', JSON.stringify(g.sum), 'hiệp thắng:', JSON.stringify(g.wins))
+  assert(!(await A.inputValue('.chat-form input')).trim(), `${label}: phím kéo không lọt vào ô chat`)
+  if (B) assert(g.sum[0] > g.sum[1] * 1.5 && g.sum[1] > 0, `${label}: nhấn liên tục khoẻ hơn hẳn nhấn giữ`)
+  if (mode === 'solo') assert(g.wins[0] === g.need, `${label}: người nhấn nhanh nhất thắng`)
+  await A.screenshot({ path: `${OUT}/${label}-over.png` })
+  if (B) await B.screenshot({ path: `${OUT}/${label}-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(A)).status === 'lobby', `${label}: về phòng chờ`)
+  for (const P of pages) await P.context().close()
+}
+
 try {
   // trang chủ cờ cá ngựa có dải sảnh, link sang game khác
   const H = await player('home')
@@ -235,6 +326,10 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'baucua') await playTurnBased('/bau-cua', 'baucua', 2, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '5') })
   if (!process.env.ONLY || process.env.ONLY === 'baucua' || process.env.ONLY === 'baucua-tay') await playBauCuaHands()
   if (!process.env.ONLY || process.env.ONLY === 'masoi') await playTurnBased('/ma-soi', 'masoi', 3, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '60') })
+  if (!process.env.ONLY || process.env.ONLY === 'keoco') {
+    await Promise.all([playTug('solo', 2, 0), playTug('team', 3, 3)])
+    await playTug('solo', 4, 0)
+  }
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {
   ok = false

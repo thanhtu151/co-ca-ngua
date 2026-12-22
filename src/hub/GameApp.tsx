@@ -13,6 +13,7 @@ import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
+import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -91,6 +92,24 @@ const KINDS: Record<GameKind, KindCfg> = {
       </ul>
     ),
   },
+  keoco: {
+    def: KeoCo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => kcDeadline(s as KCState),
+    defaults: { need: 2, mode: 'team' },
+    rules: (
+      <ul>
+        <li>Đấu đội: 2–8 người, chia Đội Đỏ và Đội Xanh theo ghế ngồi. Đấu đơn: 2–4 người, mỗi người tự kéo về phía mình.</li>
+        <li>Kéo được dây qua vạch, hoặc đang dẫn trước khi hết 30 giây, thì thắng hiệp.</li>
+        <li>Máy tính: nhấn phím cách hoặc phím mũi tên. Điện thoại: chạm nút KÉO.</li>
+        <li>Nhấn liên tục càng nhanh thì lực càng mạnh. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
+        <li>Tới nhịp “Dô ta!” lực của mọi người được nhân 1,5 trong 2 giây.</li>
+        <li>Khi đấu đội, lực tính trung bình cả đội, nên đội ít người hơn vẫn có cơ hội.</li>
+      </ul>
+    ),
+  },
   vedoan: {
     def: VeDoan,
     seats: 8,
@@ -105,6 +124,11 @@ const KINDS: Record<GameKind, KindCfg> = {
       </ul>
     ),
   },
+}
+
+/** Số ghế của phòng: kéo co đấu đơn chỉ có 4 ghế */
+function seatCount(kind: GameKind, opts: GRoom['opts']) {
+  return kind === 'keoco' && opts.mode === 'solo' ? SOLO_MAX : KINDS[kind].seats
 }
 
 function getName() {
@@ -336,12 +360,12 @@ function GameRoomView({
     if (room.status !== 'lobby' || room.seats.some((s) => s?.id === myId)) return
     conn.mutate((r) => {
       if (r.status !== 'lobby' || r.seats.some((s) => s?.id === myId)) return
-      const i = r.seats.slice(0, cfg.seats).findIndex((s) => !s)
+      const i = r.seats.slice(0, seatCount(kind, r.opts)).findIndex((s) => !s)
       if (i < 0) return
       r.seats[i] = { id: myId, name: myName }
       return r
     })
-  }, [room, conn, myId, myName, cfg.seats])
+  }, [room, conn, myId, myName, kind])
 
   const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
   const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
@@ -405,6 +429,11 @@ function GameRoomView({
     return () => clearTimeout(t)
   }, [cfg, driver, room, state, act, conn])
 
+  // kéo co: các hàm giữ nguyên giữa những lần vẽ lại, vì bàn chơi dùng chúng trong vòng lặp hoạt cảnh
+  const getNow = useCallback(() => conn.now(), [conn])
+  const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
+  const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
+
   // dọn nét vẽ của lượt trước
   const curKey = kind === 'vedoan' && state ? strokeKey(state as VDState) : ''
   const strokes = useMemo(() => {
@@ -451,7 +480,9 @@ function GameRoomView({
       ? 'Mất kết nối tới máy chủ, đang tự kết nối lại… Ván chơi vẫn được giữ nguyên.'
       : 'Máy chủ đang đông người chơi, đang thử kết nối… Bạn chờ chút hoặc quay lại sau ít phút nhé.'
     : netErr
-  const seatsShown = room.seats.slice(0, cfg.seats)
+  const seatTotal = seatCount(kind, room.opts)
+  const seatsShown = room.seats.slice(0, seatTotal)
+  const solo = kind === 'keoco' && room.opts.mode === 'solo'
   const filled = seatsShown.filter(Boolean).length
   const lobby = room.status === 'lobby'
   const boardSeats = room.seats.map((s) => (s ? { name: s.name, bot: s.bot } : null))
@@ -489,6 +520,21 @@ function GameRoomView({
       board = <BauCuaBoard state={state as BCState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: BCAction) => act(mySeat, a)} />
     else if (kind === 'masoi')
       board = <MaSoiBoard state={state as MSState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: MSAction) => act(mySeat, a)} />
+    else if (kind === 'keoco')
+      board = (
+        <KeoCoBoard
+          state={state as KCState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : []))}
+          onPulls={onPulls}
+          sendPull={sendPull}
+          onAction={(a: KCAction) => act(mySeat, a)}
+        />
+      )
     else
       board = (
         <VeDoanBoard
@@ -549,11 +595,11 @@ function GameRoomView({
           <section className="gh-card">
             <h2>Phòng chờ</h2>
             <p className="muted">
-              {filled}/{cfg.seats} người · cần ít nhất {cfg.def.minPlayers} người để bắt đầu
+              {filled}/{seatTotal} người · cần ít nhất {cfg.def.minPlayers} người để bắt đầu
             </p>
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
-                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: SEAT_COLORS[i] }}>
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: kind === 'keoco' ? SIDE_COLORS[solo ? i : i % 2] : SEAT_COLORS[i] }}>
                   <span className="gh-dot" />
                   {s ? (
                     <span className="gh-seat-name">
@@ -562,13 +608,14 @@ function GameRoomView({
                         {s.name}
                       </b>
                       <small>
+                        {kind === 'keoco' && !solo && TEAM_NAMES[i % 2] + ' '}
                         {s.id === room.hostId && 'chủ phòng'}
                         {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
                         {!s.bot && !present.has(s.id) && ' · mất kết nối'}
                       </small>
                     </span>
                   ) : (
-                    <span className="muted">Ghế trống</span>
+                    <span className="muted">Ghế trống{kind === 'keoco' && !solo && ' · ' + TEAM_NAMES[i % 2]}</span>
                   )}
                   <span className="gh-seat-act">
                     {!s && mySeat < 0 && (
@@ -699,6 +746,54 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'keoco' && (
+              <div className="gh-opts">
+                <label>
+                  Kiểu chơi
+                  <select
+                    value={solo ? 'solo' : 'team'}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        const mode = e.target.value
+                        if (mode === 'solo') {
+                          // dồn mọi người về 4 ghế đầu
+                          const sat = r.seats.filter(Boolean)
+                          if (sat.length > SOLO_MAX) return
+                          if (r.seats.slice(SOLO_MAX).some(Boolean)) r.seats = [...sat, ...Array(MAX_GSEATS - sat.length).fill(null)]
+                        }
+                        r.opts = { ...r.opts, mode }
+                        return r
+                      })
+                    }
+                  >
+                    <option value="team">Đấu đội (2–8 người)</option>
+                    <option value="solo" disabled={filled > SOLO_MAX}>
+                      Đấu đơn (2–4 người)
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  Thắng trận khi
+                  <select
+                    value={Number(room.opts.need || 2)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, need: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        thắng {n} hiệp
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             {kind === 'masoi' && (
               <div className="gh-opts">
                 <label>
@@ -762,7 +857,7 @@ function GameRoomView({
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
-                  <span key={i} style={{ color: SEAT_COLORS[i] }}>
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : SEAT_COLORS[i] }}>
                     ● <span>{s.name}</span>
                   </span>
                 ) : null,
