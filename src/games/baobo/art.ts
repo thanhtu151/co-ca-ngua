@@ -210,7 +210,10 @@ export function basket(c: Ctx, k: number, t: number) {
   oval(c, 0, 1, 20, 5, 'rgba(58,36,18,.2)')
   c.translate(0, Math.sin(t / 300) * 1.5)
   shape(c, 'M-14 -14 Q-13 -30 0 -30 Q13 -30 14 -14', null, '#8a5a2c', 3.5)
-  peel(c, 0.62, -3, -19, -0.35)
+  // hộp quà ló ra khỏi giỏ
+  shape(c, 'M-11 -27 H11 V-12 H-11 Z', '#e86fb0', INK, 2.2)
+  shape(c, 'M0 -27 V-12', null, '#fff', 3.2)
+  shape(c, 'M0 -27 Q-11 -37 -10 -28 Q-8 -25 0 -27 Q8 -25 10 -28 Q11 -37 0 -27 Z', '#ffd84d', INK, 2)
   shape(c, 'M-19 -15 H19 L14 0 H-14 Z', '#e2a659')
   shape(c, 'M-17 -8 H17 M-9 -15 L-7 0 M0 -15 V0 M9 -15 L7 0', null, '#a8713a', 1.8)
   c.restore()
@@ -227,13 +230,104 @@ export function peel(c: Ctx, k: number, x = 0, y = 0, rot = 0) {
   c.restore()
 }
 
+/** Lò xo có đệm đỏ; wob = độ rung sau khi vừa bật */
+export function springPad(c: Ctx, x: number, y: number, k: number, wob: number) {
+  c.save()
+  c.translate(x, y)
+  c.scale(k, k)
+  c.lineJoin = c.lineCap = 'round'
+  oval(c, 0, 2, 27, 6, 'rgba(58,36,18,.22)')
+  oval(c, 0, 0, 20, 5, '#5f7f96', INK, 2.4)
+  const top = -17 - wob * 22
+  c.beginPath()
+  c.moveTo(-12, -1)
+  for (let i = 1; i <= 5; i++) c.lineTo(i % 2 ? 12 : -12, -1 + ((top + 1) * i) / 5)
+  c.strokeStyle = INK
+  c.lineWidth = 6
+  c.stroke()
+  c.strokeStyle = '#dfe9ef'
+  c.lineWidth = 3
+  c.stroke()
+  oval(c, 0, top, 24, 6.5, '#2d8fd5', INK, 2.6)
+  shape(c, `M-8 ${top + 1} L0 ${top - 3} L8 ${top + 1}`, null, '#fff', 2.6)
+  c.restore()
+}
+
+/** Bẫy đấm: hộp gỗ có găng đỏ; out = 1 lúc găng vừa bật ra */
+export function fistTrap(c: Ctx, x: number, y: number, k: number, out: number, t: number) {
+  c.save()
+  c.translate(x, y)
+  c.scale(k, k)
+  c.lineJoin = c.lineCap = 'round'
+  oval(c, 2, 2, 24, 6, 'rgba(58,36,18,.22)')
+  const gx = -4 - out * 34
+  const gy = -23 - out * 16 + Math.sin(t / 240) * 1.2 * (1 - out)
+  if (out > 0) shape(c, `M4 -14 L${(gx * 0.3).toFixed(1)} -30 L${(gx * 0.5).toFixed(1)} -16 L${gx.toFixed(1)} ${gy.toFixed(1)}`, null, '#8d9aa3', 4)
+  shape(c, 'M-15 -16 H19 V0 H-15 Z', '#b9793f')
+  shape(c, 'M-15 -8 H19 M2 -16 V0', null, '#7f4c20', 1.8)
+  oval(c, gx, gy, 13, 11, '#e2341f', INK, 2.6)
+  oval(c, gx + 7, gy + 7, 5.5, 4.5, '#e2341f', INK, 2.2)
+  oval(c, gx - 4, gy - 4, 4, 2.6, 'rgba(255,255,255,.65)')
+  c.restore()
+}
+
+/** Dây thừng có thòng lọng; slack = độ chùng */
+export function rope(c: Ctx, x0: number, y0: number, x1: number, y1: number, k: number, slack: number, t: number) {
+  c.save()
+  c.lineCap = 'round'
+  c.beginPath()
+  c.moveTo(x0, y0)
+  c.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 - slack * 90 * k, x1, y1)
+  c.moveTo(x1 + 19 * k, y1)
+  c.ellipse(x1, y1, 19 * k, 9 * k, slack ? Math.sin(t / 70) * 0.35 : 0, 0, 7)
+  c.strokeStyle = INK
+  c.lineWidth = 7 * k
+  c.stroke()
+  c.strokeStyle = '#f0c987'
+  c.lineWidth = 3.6 * k
+  c.stroke()
+  c.restore()
+}
+
+/** Bong bóng khiên quanh người, sắp hết thì mờ dần (không chớp để khỏi nhức mắt) */
+export function shield(c: Ctx, x: number, y: number, k: number, t: number, left: number) {
+  c.save()
+  c.globalAlpha = Math.min(1, 0.25 + left / 2000)
+  const r = (58 + Math.sin(t / 300) * 1.5) * k
+  oval(c, x, y, r * 0.86, r, 'rgba(150,215,255,.13)', '#2d8fd5', 3)
+  oval(c, x - r * 0.4, y - r * 0.5, r * 0.12, r * 0.24, 'rgba(255,255,255,.8)', null, 0, 0.5)
+  c.restore()
+}
+
+/** Vệt gió sau lưng lúc bay xa, đốt pháo thì có thêm lửa */
+export function trail(c: Ctx, x: number, y: number, k: number, t: number, fire: boolean) {
+  c.save()
+  c.translate(x, y)
+  c.scale(k, k)
+  c.lineCap = 'round'
+  for (let i = 0; i < 4; i++) {
+    const dx = 36 + ((t / 5 + i * 17) % 26)
+    shape(c, `M${(-dx).toFixed(1)} ${i * 15 - 24} h-26`, null, 'rgba(255,255,255,.9)', 3.5)
+  }
+  if (fire) {
+    const f = 1 + Math.sin(t / 45) * 0.12
+    c.translate(-26, 14)
+    c.scale(f, 1)
+    oval(c, -18, 0, 20, 9, '#ff8a2b', INK, 2.2)
+    oval(c, -12, 0, 12, 5.5, '#ffe07a')
+    shape(c, 'M-4 -9 H20 L30 0 L20 9 H-4 Z', '#e2341f', INK, 2.4)
+    shape(c, 'M6 -9 V9', null, '#fff', 3)
+  }
+  c.restore()
+}
+
 // ---------------------------------------------------------------- cảnh nền
 
 /** Nền trời, đồi, nhà, khán giả. cam = mét ở mép trái, m = px mỗi mét, g = mép trên đường đua */
-export function backdrop(c: Ctx, w: number, g: number, cam: number, m: number, t: number, cheer: number) {
+export function backdrop(c: Ctx, w: number, g: number, cam: number, m: number, t: number, cheer: number, tint = ['#8fd4f2', '#e4f6f2']) {
   const sky = c.createLinearGradient(0, 0, 0, g)
-  sky.addColorStop(0, '#8fd4f2')
-  sky.addColorStop(1, '#e4f6f2')
+  sky.addColorStop(0, tint[0])
+  sky.addColorStop(1, tint[1])
   c.fillStyle = sky
   c.fillRect(0, 0, w, g + 2)
   const s = g / 150

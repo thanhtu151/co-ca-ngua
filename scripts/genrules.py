@@ -213,12 +213,12 @@ rules = {"rules": {
        "w": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= (now - newData.parent().child('k').val()) / 1000 * 1.5 + 1"},
        "f": small(0, 1.5),
        "$o": no}}},
-  # nhảy bao bố: cú nhảy mới nhất của từng ghế, x + d không vượt quá quãng đường nhảy nhanh nhất có thể
+  # nhảy bao bố: cú nhảy mới nhất của từng ghế, x + d không vượt quá quãng đường nhanh nhất có thể (tính cả lò xo và pháo)
   "gsack": {"$code": {".read": "auth != null",
      "$seat": {".write": "auth != null && newData.exists() && " + bpilot("$seat"),
-       ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['k', 'n', 't', 'x', 'd', 'o', 'c', 'i']) && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && root.child('grooms/' + $code + '/g/phase').val() === 'race' && (data.child('k').val() !== newData.child('k').val() || newData.child('n').val() >= data.child('n').val()) && newData.child('x').val() + newData.child('d').val() <= newData.child('t').val() / 1000 * 3.3 + 6",
-       "k": num, "n": small(0, 400), "t": btime, "x": small(0, 64), "d": small(0, 3.2), "o": small(0, 4), "c": small(0, 5), "i": small(0, 9),
-       "p": {"$i": {".validate": "$i.matches(/^[0-3]$/) && newData.hasChildren(['o', 'x', 't'])", "o": small(0, 7), "x": small(0, 60), "t": btime, "$o": no}},
+       ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['k', 'n', 't', 'x', 'd', 'o', 'c', 'i']) && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && root.child('grooms/' + $code + '/g/phase').val() === 'race' && (data.child('k').val() !== newData.child('k').val() || newData.child('n').val() >= data.child('n').val()) && newData.child('x').val() + newData.child('d').val() <= newData.child('t').val() / 1000 * 4.5 + 16",
+       "k": num, "n": small(0, 400), "t": btime, "x": small(0, 64), "d": small(0, 9), "o": small(0, 6), "c": small(0, 5), "i": small(0, 9), "e": small(0, 9999),
+       "p": {"$i": {".validate": "$i.matches(/^[0-5]$/) && newData.hasChildren(['o', 'x', 't'])", "o": small(0, 7), "x": small(0, 60), "t": btime, "w": small(0, 3), "$o": no}},
        "$o": no}}},
   # bắn bi: hướng ngắm và cảm xúc mới nhất của từng ghế, chỉ để nhìn, không ảnh hưởng điểm
   "gbi": {"$code": {".read": "auth != null",

@@ -1,8 +1,8 @@
 // Luật game "Nhảy Bao Bố": nhấn giữ để lấy đà, thả ra để nhảy. Giữ quá tay thì ngã.
-// Đường đua có vũng bùn phải nhảy qua, giỏ quà cho vỏ chuối để ném xuống trước mặt người khác.
+// Đường đua có vũng bùn và bẫy đấm phải nhảy qua, lò xo bắn đi xa, giỏ quà cho vật phẩm để phá nhau hoặc tăng tốc.
 //
 // Đồng bộ tiết kiệm: mỗi cú nhảy là một gói tin nhỏ (khoảng một gói mỗi giây), kết quả cú nhảy đã biết
-// ngay lúc rời đất nên máy khác chỉ việc diễn lại. Máy (bot) là hàm của (seed, vỏ chuối trên làn), không cần gửi.
+// ngay lúc rời đất nên máy khác chỉ việc diễn lại. Máy (bot) là hàm của (seed, vật phẩm tác động lên nó), không cần gửi.
 // Mọi mốc thời gian t trong gói tin tính bằng ms kể từ lúc xuất phát (s.t0).
 import type { GameDef } from '../types'
 
@@ -33,7 +33,19 @@ const WRIGGLE_MS = 220
 const DOWN_MIN = 650
 export const PEEL_R = 0.42
 export const BASKET_R = 0.5
-export const MAX_THROWS = 4
+export const SPRING_R = 0.5
+export const TRAP_R = 0.42
+export const MAX_THROWS = 6
+const SPRING_D = 4.6
+/** Tầm bay xa nhất của lò xo và pháo */
+export const FLING_MAX = 9
+const PUNCH_BACK = 2.2
+const PUNCH_MS = 1_000
+const ROPE_BACK = 3
+const ROPED_MS = 1_100
+/** Dây kéo bay chừng này mới tới, đủ để thấy mà nhảy lên né */
+export const ROPE_MS = 1_000
+export const SHIELD_MS = 8_000
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
 const r2 = (x: number) => Math.round(x * 100) / 100
@@ -43,7 +55,29 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 export interface Track {
   mud: [number, number][] // [mép gần, mép xa]
   baskets: number[]
+  springs: number[]
+  traps: number[] // bẫy đấm: đáp trúng thì bị đấm lùi lại
+  classic?: boolean // luật cũ: chỉ có vũng bùn và vỏ chuối
 }
+
+/** Mỗi chặng một kiểu đường. Chữ trong plan là món đặt giữa hai vũng bùn: g giỏ, s lò xo, t bẫy, b giỏ sát bẫy */
+export const THEMES = [
+  { name: 'Vườn lò xo', plan: 'sgtsbgss' },
+  { name: 'Bãi bẫy', plan: 'gtbsbtgt' },
+  { name: 'Hỗn chiến', plan: 'gsbtgsbg' },
+  { name: 'Mưa quà', plan: 'ggstgbgs' },
+  { name: 'Sân đình', plan: 'gtsgtsgt' },
+]
+/** Đường theo luật cũ, xem BBState.fx */
+export const CLASSIC = -1
+/** Trận một chặng thì chơi luôn đường đủ món */
+export const themeOf = (round: number, rounds: number) => (rounds === 1 ? 2 : (round - 1) % THEMES.length)
+
+/** Dấu "trang này biết luật mới" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi, nhưng giữ nguyên dấu của người khác */
+export const knowsKey = (uid: string) => 'bb2_' + uid.slice(0, 16)
+/** Mọi người trong ván đều mở bản mới thì mới chơi luật mới; ghế máy thì không cần */
+export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) =>
+  seats.every((q) => !q || (q.bot && q.id.startsWith('bot')) || opts[knowsKey(q.id)] === true)
 
 /** Số giả ngẫu nhiên [0,1) cố định theo seed, giống nhau trên mọi máy */
 export function hash(seed: number, i: number): number {
@@ -53,30 +87,81 @@ export function hash(seed: number, i: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296
 }
 
-export function makeTrack(seed: number): Track {
+export function makeTrack(seed: number, theme = 2): Track {
   const mud: [number, number][] = []
   const baskets: number[] = []
+  const springs: number[] = []
+  const traps: number[] = []
+  const classic = theme === CLASSIC
+  const plan = classic ? '.g.' : THEMES[theme].plan
   let x = 6 + hash(seed, 1) * 1.5
   for (let i = 0; x < TRACK - 5; i++) {
     const w = 0.9 + hash(seed, 10 + i) * 1.1
     mud.push([r2(x), r2(x + w)])
     const gap = 3.4 + hash(seed, 50 + i) * 2.6
-    if (i % 3 === 1 && baskets.length < MAX_THROWS) baskets.push(r2(x + w + gap * 0.5))
+    const at = r2(x + w + gap * 0.5)
+    const kind = plan[i % plan.length]
+    if (classic) {
+      if (kind === 'g' && baskets.length < 4) baskets.push(at)
+    } else if (at < TRACK - 2) {
+      if (kind === 's') springs.push(at)
+      else if (kind === 't') traps.push(at)
+      else if (baskets.length < MAX_THROWS - 1) {
+        // giỏ sát bẫy: với tay quá đà là ăn đấm
+        const bait = kind === 'b' && gap > 4.4
+        baskets.push(bait ? r2(x + w + 1.3) : at)
+        if (bait) traps.push(r2(x + w + 2.6))
+      }
+    }
     x += w + gap
   }
-  return { mud, baskets }
+  return { mud, baskets, springs, traps, ...(classic ? { classic } : {}) }
 }
 
+/** Vật phẩm lấy từ giỏ quà */
+export const BANANA = 0
+export const ROPE = 1 // kéo lùi người khác
+export const ROCKET = 2 // tự bay tới trước
+export const SHIELD = 3 // bong bóng chắn vỏ chuối, bẫy, dây kéo
+
+/** Một lần dùng vật phẩm */
 export interface Peel {
-  o: number // ghế của làn bị ném
-  x: number
+  o: number // ghế chịu tác động (pháo, bong bóng: chính mình)
+  x: number // vỏ chuối: chỗ rơi; pháo: quãng bay
   t: number
+  w?: number // loại, không ghi = vỏ chuối
 }
+
+/** Món thứ j của ghế này, giống nhau trên mọi máy nên không phải gửi */
+export function itemAt(track: Track, seed: number, seat: number, j: number): number {
+  if (track.classic) return BANANA
+  const v = hash(seed, 7_000 + seat * 20 + j)
+  return v < 0.28 ? BANANA : v < 0.56 ? ROPE : v < 0.84 ? ROCKET : SHIELD
+}
+/** Món đang cầm; đã về đích thì chỉ còn đồ để phá người khác */
+export function itemOf(track: Track, seed: number, seat: number, m: RunMsg): number {
+  const it = itemAt(track, seed, seat, m.p?.length || 0)
+  return m.o === FINISH && it > ROPE ? it - 2 : it
+}
+export const shielded = (lane: Peel[], t: number) => lane.some((q) => q.w === SHIELD && t >= q.t && t < q.t + SHIELD_MS)
 
 /** Các đoạn chạm xuống là dính trên một làn */
-export function hazards(track: Track, peels: Peel[]): [number, number][] {
-  return [...track.mud, ...peels.map((p): [number, number] => [p.x - PEEL_R, p.x + PEEL_R])].sort((a, b) => a[0] - b[0])
+export function hazards(track: Track, lane: Peel[]): [number, number][] {
+  return [
+    ...track.mud,
+    ...track.traps.map((x): [number, number] => [x - TRAP_R, x + TRAP_R]),
+    ...lane.filter((p) => !p.w).map((p): [number, number] => [p.x - PEEL_R, p.x + PEEL_R]),
+  ].sort((a, b) => a[0] - b[0])
 }
+
+/** Quãng bay của lò xo hoặc pháo từ x, kéo dài thêm nếu điểm rơi trúng chỗ dính */
+export function glide(track: Track, lane: Peel[], x: number, d: number): number {
+  let y = x + d
+  for (const [a, b] of hazards(track, lane)) if (y > a - 0.15 && y < b + 0.15) y = b + 0.2
+  return r2(clamp(y - x, 0, FLING_MAX))
+}
+/** Pháo: càng tụt lại xa thì bay càng xa */
+export const rocketD = (gap: number) => 4.5 + clamp(gap * 0.2, 0, 3)
 
 /** Mọi cụm chướng ngại đều nhảy qua được, và giữa hai cụm có chỗ đặt chân */
 export function passable(hz: [number, number][]): boolean {
@@ -95,7 +180,7 @@ export function dropSpot(track: Track, onLane: Peel[], x: number): number | null
   for (let i = 0; i < 20; i++) {
     const c = r2(x + 2.4 + i * 0.2)
     if (c > TRACK - 1) return null
-    if (track.baskets.some((k) => Math.abs(k - c) < PEEL_R + 0.3)) continue
+    if ([...track.baskets, ...track.springs].some((k) => Math.abs(k - c) < PEEL_R + 0.3)) continue
     if (passable(hazards(track, [...onLane, { o: 0, x: c, t: 0 }]))) return c
   }
   return null
@@ -109,6 +194,8 @@ export const TOPPLE = 1 // giữ quá tay
 export const MUD = 2
 export const SLIP = 3
 export const FINISH = 4
+export const PUNCH = 5 // trúng bẫy đấm
+export const ROPED = 6 // bị dây kéo lùi
 
 export interface RunMsg {
   k: number // s.t0 của chặng
@@ -118,8 +205,9 @@ export interface RunMsg {
   d: number // tầm nhảy
   o: number
   c: number // nhịp liên tiếp
-  i: number // số vỏ chuối đã nhặt
-  p?: Peel[] // các vỏ đã ném
+  i: number // số quà đã nhặt
+  p?: Peel[] // các món đã dùng
+  e?: number // cảm xúc gần nhất, xem emoteMsg
 }
 
 export const idle = (k: number): RunMsg => ({ k, n: 0, t: 0, x: 0, d: 0, o: HOP, c: 0, i: 0 })
@@ -129,21 +217,29 @@ export const airMs = (d: number) => (d > 0 ? 300 + 80 * d : 0)
 /** Càng đúng nhịp, đà lên càng nhanh (và càng dễ lố tay) */
 export const chargeMs = (combo: number) => CHARGE_MS * (1 - 0.06 * Math.min(combo, MAX_COMBO))
 
-export function outcome(track: Track, peels: Peel[], x: number, d: number): number {
+export function outcome(track: Track, lane: Peel[], x: number, d: number, at = 0): number {
   const y = x + d
   if (y >= TRACK) return FINISH
   if (track.mud.some(([a, b]) => y > a && y < b)) return MUD
-  if (peels.some((p) => Math.abs(p.x - y) < PEEL_R)) return SLIP
+  if (shielded(lane, at)) return HOP
+  if (track.traps.some((p) => Math.abs(p - y) < TRAP_R)) return PUNCH
+  if (lane.some((p) => !p.w && Math.abs(p.x - y) < PEEL_R)) return SLIP
   return HOP
 }
 
+const DOWN_MS: Record<number, number> = { [TOPPLE]: TOPPLE_MS, [SLIP]: SLIP_MS, [MUD]: MUD_MS, [PUNCH]: PUNCH_MS, [ROPED]: ROPED_MS }
 export const landAt = (m: RunMsg) => m.t + airMs(m.d)
 /** Lúc nhảy tiếp được */
-export const readyAt = (m: RunMsg) => landAt(m) + (m.o === TOPPLE ? TOPPLE_MS : m.o === SLIP ? SLIP_MS : m.o === MUD ? MUD_MS : 0)
-/** Chỗ đứng để nhảy cú sau: sa vũng bùn thì bò lên bờ bên kia */
+export const readyAt = (m: RunMsg) => landAt(m) + (DOWN_MS[m.o] || 0)
+/** Chỗ đứng để nhảy cú sau: sa vũng bùn thì bò lên bờ bên kia, trúng bẫy hoặc dây kéo thì lùi lại */
 export function restX(track: Track, m: RunMsg): number {
   const y = m.x + m.d
   if (m.o === MUD) for (const [a, b] of track.mud) if (y > a && y < b) return r2(b + 0.1)
+  if (m.o === PUNCH || m.o === ROPED) {
+    let z = y - (m.o === PUNCH ? PUNCH_BACK : ROPE_BACK)
+    for (const [a, b] of hazards(track, []).reverse()) if (z > a - 0.1 && z < b + 0.1) z = a - 0.15
+    return r2(Math.max(0, z))
+  }
   return r2(y)
 }
 
@@ -167,7 +263,7 @@ export function poseAt(track: Track, m: RunMsg, el: number): Pose {
   if (m.o === FINISH) return { x: y, u: 1, st: 'done', since }
   if (m.o !== HOP && el < readyAt(m)) {
     if (m.o === MUD) return { x: y + (restX(track, m) - y) * clamp((since - 400) / (MUD_MS - 400), 0, 1), u: 1, st: 'mud', since }
-    return { x: y, u: 1, st: 'down', since }
+    return { x: y + (restX(track, m) - y) * clamp(since / 350, 0, 1), u: 1, st: 'down', since }
   }
   return { x: restX(track, m), u: 1, st: 'stand', since }
 }
@@ -177,6 +273,17 @@ export function basketAt(track: Track, m: RunMsg): number {
   if (m.d <= 0 || m.o !== HOP) return -1
   const y = m.x + m.d
   return track.baskets.findIndex((b) => Math.abs(b - y) < BASKET_R && !(Math.abs(b - m.x) < BASKET_R))
+}
+
+/** Đáp trúng lò xo */
+export const onSpring = (track: Track, m: RunMsg) => m.d > 0 && m.o === HOP && track.springs.some((p) => Math.abs(p - m.x - m.d) < SPRING_R)
+
+/** Cú bay của lò xo hoặc pháo từ x */
+function flung(track: Track, lane: Peel[], m: RunMsg, t: number, x: number, dist: number): RunMsg {
+  const d = glide(track, lane, x, dist)
+  const q: RunMsg = { ...m, n: m.n + 1, t: Math.round(t), x: r2(x), d, o: outcome(track, lane, x, d, t + airMs(d)) }
+  if (basketAt(track, q) >= 0) q.i++
+  return q
 }
 
 // ---------------------------------------------------------------- người chơi
@@ -212,8 +319,9 @@ export function press(r: Runner, el: number): 'charge' | 'wriggle' | 'early' {
 
 function next(r: Runner, track: Track, peels: Peel[], t: number, d: number): RunMsg {
   const x = restX(track, r.m)
-  const m: RunMsg = { ...r.m, n: r.m.n + 1, t: Math.round(t), x, d: r2(d), o: d > 0 ? outcome(track, peels, x, r2(d)) : TOPPLE, c: d > 0 ? comboNow(r) : 0 }
-  if (basketAt(track, m) >= 0) m.i++
+  const m: RunMsg = { ...r.m, n: r.m.n + 1, t: Math.round(t), x, d: r2(d), o: d > 0 ? outcome(track, peels, x, r2(d), t + airMs(d)) : TOPPLE, c: d > 0 ? comboNow(r) : 0 }
+  // về đích được thêm một món để phá những người còn lại
+  if (basketAt(track, m) >= 0 || (m.o === FINISH && !track.classic)) m.i++
   r.m = m
   r.ready = readyAt(m)
   r.held = null
@@ -235,16 +343,60 @@ export function overheld(r: Runner, el: number, track: Track, peels: Peel[]): Ru
   return charge(r, el) >= OVER ? next(r, track, peels, el, 0) : null
 }
 
-export const bananas = (m: RunMsg) => Math.min(m.i, MAX_THROWS) - (m.p?.length || 0)
+/** Gọi mỗi khung hình: vừa đáp lò xo thì bật đi ngay. Đang giữ phím thì vẫn giữ tiếp tới lúc chạm đất */
+export function bounce(r: Runner, el: number, track: Track, lane: Peel[]): RunMsg | null {
+  if (!onSpring(track, r.m) || el < landAt(r.m)) return null
+  return fly(r, flung(track, lane, r.m, landAt(r.m), restX(track, r.m), SPRING_D))
+}
+/** Đốt pháo: bay ngay từ chỗ đang đứng, đang ngã hoặc đang bay */
+export function rocket(r: Runner, el: number, track: Track, lane: Peel[], dist: number): RunMsg {
+  return fly(r, flung(track, lane, r.m, el, poseAt(track, r.m, el).x, dist))
+}
+function fly(r: Runner, m: RunMsg): RunMsg {
+  if (m.o === FINISH) m.i++
+  r.m = m
+  r.ready = readyAt(m)
+  return m
+}
+/** Dây kéo tới nơi: đang bay, đang ngã, đã về đích hoặc có bong bóng thì không sao */
+export function roped(r: Runner, el: number, lane: Peel[], track: Track): RunMsg | null {
+  if (r.m.o === FINISH || el < r.ready || onSpring(track, r.m) || shielded(lane, el)) return null
+  r.m = { ...r.m, n: r.m.n + 1, t: Math.round(el), x: restX(track, r.m), d: 0, o: ROPED, c: 0 }
+  r.ready = readyAt(r.m)
+  r.held = null
+  return r.m
+}
+
+/** Số món đang có */
+export const ammo = (m: RunMsg) => Math.min(m.i, MAX_THROWS) - (m.p?.length || 0)
+
+// ---------------------------------------------------------------- cảm xúc
+
+export const EMOTES = ['😆', '😭', '😡', '👏']
+const EMOTE_MS = 2_000
+export const emoteMsg = (id: number, el: number) => Math.round(clamp(el, 0, 99_000) / 100) * 10 + id
+/** Cảm xúc đang hiện, '' nếu không */
+export function emoteAt(e: number | undefined, el: number): string {
+  if (!e) return ''
+  const age = el - Math.floor(e / 10) * 100
+  return age > -400 && age < EMOTE_MS ? EMOTES[e % 10] || '' : ''
+}
 
 // ---------------------------------------------------------------- máy
 
-/** Toàn bộ các cú nhảy của một ghế máy. Vỏ chuối chỉ ảnh hưởng các cú nhảy sau lúc nó rơi xuống. */
+/** Toàn bộ các cú nhảy của một ghế máy. lane = mọi vật phẩm tác động lên ghế này; mỗi món chỉ đổi những gì xảy ra sau lúc dùng. */
 export function botRun(seed: number, seat: number, track: Track, lane: Peel[], k = 0): RunMsg[] {
   const out: RunMsg[] = [idle(k)]
   const skill = hash(seed, 900 + seat) // 0 = vụng, 1 = khéo
+  const spent = new Set<Peel>()
+  const ropes = lane.filter((q) => q.w === ROPE).sort((a, b) => a.t - b.t)
   let m = out[0]
   for (let n = 1; n < 200 && m.o !== FINISH; n++) {
+    if (onSpring(track, m)) {
+      const t = landAt(m)
+      out.push((m = flung(track, lane.filter((p) => p.t <= t), m, t, restX(track, m), SPRING_D)))
+      continue
+    }
     const h = (j: number) => hash(seed, 10_000 + seat * 5_000 + n * 10 + j)
     const lag = (n === 1 ? 320 : 90) + h(0) * (420 - 150 * skill)
     const from = readyAt(m) + lag
@@ -253,7 +405,7 @@ export function botRun(seed: number, seat: number, track: Track, lane: Peel[], k
     const hz = hazards(track, peels)
     const c = m.o === HOP && m.n > 0 && lag <= BEAT_MS ? Math.min(MAX_COMBO, m.c + 1) : 0
     let y = x + reach(0.72 + h(1) * 0.24)
-    const gift = track.baskets.find((b) => b > x + 0.8 && b < x + 3)
+    const gift = [...track.springs, ...track.baskets].find((b) => b > x + 0.8 && b < x + 3)
     if (gift && h(2) < 0.75) y = gift
     // tránh chỗ dính: nhảy qua luôn nếu với tới, không thì đáp sát mép gần
     for (let j = 0; j < 4; j++) {
@@ -269,13 +421,20 @@ export function botRun(seed: number, seat: number, track: Track, lane: Peel[], k
     const d = r2(clamp(y - x, REACH_MIN, REACH_MAX))
     const hold = ((d - REACH_MIN) / (REACH_MAX - REACH_MIN)) * chargeMs(c)
     const fell = h(5) < 0.045 - 0.03 * skill
-    const next: RunMsg = {
+    let next: RunMsg = {
       k, n, x, c: fell ? 0 : c, i: m.i,
       t: Math.round(from + (fell ? OVER * chargeMs(c) : hold)),
       d: fell ? 0 : d,
-      o: fell ? TOPPLE : outcome(track, peels, x, d),
+      o: HOP,
     }
+    next.o = fell ? TOPPLE : outcome(track, peels, x, d, landAt(next))
     if (basketAt(track, next) >= 0) next.i++
+    const boost = lane.find((q) => q.w === ROCKET && q.t <= from && !spent.has(q))
+    if (boost) next = flung(track, peels, { ...m, c: 0 }, from + 200, x, boost.x)
+    // dây kéo tới lúc đang đứng dưới đất thì dính
+    const rope = ropes.find((q) => q.t + ROPE_MS >= readyAt(m) && q.t + ROPE_MS < next.t && !shielded(lane, q.t + ROPE_MS))
+    if (rope) next = { ...m, n, t: rope.t + ROPE_MS, x, d: 0, o: ROPED, c: 0 }
+    else if (boost) spent.add(boost)
     out.push((m = next))
   }
   return out
@@ -291,7 +450,7 @@ export function msgAt(run: RunMsg[], el: number): RunMsg {
   return m
 }
 
-/** Ném ai: người ngay phía trước mình; đang dẫn đầu thì ném người bám sát nhất. -1 nếu không còn ai */
+/** Nhắm ai: người ngay phía trước mình; đang dẫn đầu thì ném người bám sát nhất. -1 nếu không còn ai */
 export function throwTarget(seat: number, xs: Map<number, number>): number {
   const me = xs.get(seat) ?? 0
   let best = -1
@@ -308,6 +467,8 @@ export function throwTarget(seat: number, xs: Map<number, number>): number {
 
 export interface BBState {
   v: 1
+  /** 1 = luật mới (lò xo, bẫy, vật phẩm). Không có = luật cũ: ván mở từ trước, hoặc trong ván có người còn mở trang bản cũ */
+  fx?: 1
   players: number[]
   bots: number[]
   rounds: number
@@ -335,6 +496,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
   const bots = Array.isArray(options?.bots) ? (options.bots as unknown[]).map(Number) : []
   return {
     v: 1,
+    ...(options?.fx ? { fx: 1 as const } : {}),
     players,
     bots: bots.filter((b) => players.includes(b)),
     rounds: [1, 3, 5].includes(rounds) ? rounds : DEFAULT_ROUNDS,
@@ -369,6 +531,7 @@ export function normalize(raw: unknown): BBState {
   const players = seatList(o.players)
   return {
     v: 1,
+    ...(o.fx === 1 ? { fx: 1 as const } : {}),
     players,
     bots: seatList(o.bots).filter((b) => players.includes(b)),
     rounds: Math.max(1, num(o.rounds, DEFAULT_ROUNDS)),
@@ -388,9 +551,9 @@ export function normalizeMsg(raw: unknown): RunMsg | null {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   if (typeof o.k !== 'number' || typeof o.x !== 'number') return null
   const p = Object.values((o.p || {}) as Record<string, Partial<Peel>>).flatMap((q) =>
-    q && Number.isInteger(q.o) && Number.isFinite(q.x) ? [{ o: q.o!, x: q.x!, t: num(q.t) }] : [],
+    q && Number.isInteger(q.o) && Number.isFinite(q.x) ? [{ o: q.o!, x: q.x!, t: num(q.t), ...(q.w ? { w: num(q.w) } : {}) }] : [],
   )
-  return { k: o.k, n: num(o.n), t: num(o.t), x: o.x, d: num(o.d), o: num(o.o), c: num(o.c), i: num(o.i), ...(p.length ? { p } : {}) }
+  return { k: o.k, n: num(o.n), t: num(o.t), x: o.x, d: num(o.d), o: num(o.o), c: num(o.c), i: num(o.i), ...(p.length ? { p } : {}), ...(o.e ? { e: num(o.e) } : {}) }
 }
 
 /** Lúc chốt chặng (ms từ lúc xuất phát), theo thời gian về đích đã biết. Máy không làm người chơi phải chờ. */

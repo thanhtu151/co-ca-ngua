@@ -1,4 +1,4 @@
-// Từ điển hai tiếng cho game Nối Từ. Dữ liệu ở public/tu-dien (giấy phép GPL, xem GIAY-PHEP.txt),
+// Từ điển hai tiếng cho game Nối Từ. Dữ liệu ở public/tu-dien (giấy phép GPL, ghi công ở GIAY-PHEP.txt),
 // tải riêng khi mở game để không làm nặng các trang khác.
 const TONES = /[\u0300\u0301\u0303\u0309\u0323]/g
 
@@ -15,9 +15,16 @@ export function bare(s: string): string {
   return s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
 }
 
+/**
+ * Số đợt thêm từ mà bản web này biết (scripts/tu-dien-dot-N.txt). Ván ghi lại số đợt lúc bắt đầu để cả phòng dùng chung
+ * một danh sách; trang cũ không ghi số này nên phòng có trang cũ tự về danh sách gốc (đợt 0).
+ */
+export const DICT_VERSION = 1
+
 export interface Dict {
   words: string[]
-  common: number // các từ có số thứ tự nhỏ hơn mức này là từ thông dụng
+  common: boolean[] // từ thông dụng, máy và phần gợi ý ưu tiên dùng
+  ends: number[] // ends[v]: số từ có tới hết đợt v
   first: Map<string, number[]> // khoá tiếng đầu → số thứ tự từ, từ thông dụng trước
 }
 
@@ -26,9 +33,18 @@ let loading: Promise<void> | null = null
 
 export function parseDict(text: string): Dict {
   // file có thể bị đổi sang CRLF (git trên Windows): bỏ \r trước khi tách
-  const [a, b = ''] = text.replace(/\r/g, '').split('\n#\n')
-  const common = a.split('\n').filter(Boolean)
-  const words = common.concat(b.split('\n').filter(Boolean))
+  // hai phần đầu là danh sách gốc (thông dụng, khác); mỗi phần sau là một đợt thêm từ, dấu * là từ thông dụng
+  const [a, b = [], ...more] = text.replace(/\r/g, '').split('\n#\n').map((p) => p.split('\n').filter(Boolean))
+  const words = [...a, ...b]
+  const common = words.map((_, i) => i < a.length)
+  const ends = [words.length]
+  for (const part of more) {
+    for (const w of part) {
+      common.push(w[0] === '*')
+      words.push(w[0] === '*' ? w.slice(1) : w)
+    }
+    ends.push(words.length)
+  }
   const first = new Map<string, number[]>()
   const memo = new Map<string, string>()
   words.forEach((w, i) => {
@@ -39,7 +55,8 @@ export function parseDict(text: string): Dict {
     if (l) l.push(i)
     else first.set(k, [i])
   })
-  return { words, common: common.length, first }
+  for (const l of first.values()) l.sort((x, y) => Number(common[y]) - Number(common[x]) || x - y)
+  return { words, common, ends, first }
 }
 
 export function setDict(d: Dict | null) {
