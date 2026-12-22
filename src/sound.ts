@@ -67,6 +67,10 @@ export const sfx = {
     tone(2350 + Math.random() * 500, 0.07, 'triangle', 0.12 * vol)
     tone(4100, 0.04, 'sine', 0.05 * vol)
   },
+  /** Cười khúc khích */
+  giggle(vol = 1) {
+    for (let i = 0; i < 4; i++) tone(i % 2 ? 980 : 1180, 0.07, 'triangle', 0.07 * vol, i * 0.1)
+  },
   whoosh() {
     for (let i = 0; i < 4; i++) tone(520 - i * 70, 0.06, 'sine', 0.05, i * 0.035)
   },

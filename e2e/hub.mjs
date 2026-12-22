@@ -1511,6 +1511,167 @@ async function playWaterDrop() {
   await B.context().close()
 }
 
+/** Năm Mười: hai người chơi thật (máy tính, điện thoại cảm ứng) thay nhau đi tìm; rồi 8 ghế có máy, mở lại trang, chủ phòng rời đi */
+const hideNow = (P) => P.evaluate(() => window.__ccnHide?.())
+async function hideUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await hideNow(P); if (b && f(b)) return b; await sleep(50) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playHide() {
+  log('== Năm Mười: 2 người ==')
+  const { Paths, makeMap } = await import('../src/games/nammuoi/map.ts')
+  const { A, others } = await setup('/nam-muoi', 2, -1, 1)
+  const B = others[0] // điện thoại nhỏ cảm ứng
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/nammuoi-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await hideUntil(A, (b) => b.t > -2500, 'chuẩn bị')
+  await A.screenshot({ path: `${OUT}/nammuoi-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  let b = await hideUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.nm-pad', '.nm-act', '.nm-dash', '.nm-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'trốn: khung hình và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const box = await B.locator('.nm-pad').boundingBox()
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2]
+  let held = []
+  let down = false
+  const steer = async (i, d) => {
+    const n = d ? Math.hypot(d.x, d.y) : 1
+    const [x, y] = d ? [d.x / n, d.y / n] : [0, 0]
+    if (i === 0) {
+      const want = [x > 0.38 && 'ArrowRight', x < -0.38 && 'ArrowLeft', y > 0.38 && 'ArrowDown', y < -0.38 && 'ArrowUp'].filter(Boolean)
+      for (const k of held) if (!want.includes(k)) await A.keyboard.up(k)
+      for (const k of want) if (!held.includes(k)) await A.keyboard.down(k)
+      held = want
+    } else if (d) {
+      if (!down) await touch('touchStart', [{ x: cx, y: cy, id: 1 }])
+      down = true
+      await touch('touchMove', [{ x: cx + x * 45, y: cy + y * 45, id: 1 }])
+    } else if (down) { down = false; await touch('touchEnd', []) }
+  }
+  const act = async (i) => { if (i === 0) await A.keyboard.press('Space'); else await B.locator('.nm-act').tap() }
+  /** Đi bằng phím hoặc cần gạt thật tới gần p */
+  const go = async (i, map, p, near, stop = () => false, ms = 20000) => {
+    const paths = new Paths(map)
+    const end = Date.now() + ms
+    while (Date.now() < end) {
+      const x = await hideNow([A, B][i])
+      const q = x.pos[i]
+      if (Math.hypot(q.x - p.x, q.y - p.y) < near || stop(x)) { await steer(i, null); return x }
+      await steer(i, paths.step(q, p))
+      await sleep(30)
+    }
+    throw new Error('SAI: không đi tới được chỗ ' + JSON.stringify(p))
+  }
+  for (const round of [0, 1]) {
+    b = await hideUntil(A, (x) => x.world.k === round && x.stage === 'count', 'đếm lượt ' + round, 100000)
+    const map = makeMap(b.rid + '/' + round)
+    const S = b.world.seeker
+    const T = 1 - S
+    const [seek, hide] = S === 0 ? [A, B] : [B, A]
+    assert(JSON.stringify(map.props) === JSON.stringify(b.props), 'trốn: xóm sinh ra giống nhau')
+    await seek.locator('.nm-dark').waitFor({ timeout: 2000 })
+    assert(!(await hide.locator('.nm-dark').count()), `trốn: lượt ${round + 1}, chỉ người tìm bị che mắt`)
+    await seek.screenshot({ path: `${OUT}/nammuoi-count-${S ? 'phone' : 'pc'}.png` })
+    const paths = new Paths(map)
+    const spot = [...map.props].map((p) => ({ x: p.x, y: p.y + 0.6 })).filter((p) => Math.hypot(p.x - 12, p.y - 9) > 4 && paths.far({ x: 12, y: 11 }, p) > 5).sort((p, q) => paths.far({ x: 12, y: 11 }, p) - paths.far({ x: 12, y: 11 }, q))[0]
+    await go(T, map, spot, 0.35)
+    await act(T)
+    if (T === 0) await A.keyboard.press('3'); else await B.locator('.nm-pick button >> nth=2').tap()
+    b = await hideUntil(seek, (x) => x.form[T] === 3, 'máy kia thấy dáng giả', 4000)
+    assert(near(b.pos[T], (await hideNow(hide)).pos[T], 0.3), 'trốn: hai máy thấy cùng một chỗ trốn')
+    await hide.screenshot({ path: `${OUT}/nammuoi-hidden-${T ? 'phone' : 'pc'}.png` })
+    await hideUntil(seek, (x) => x.stage === 'seek', 'mở mắt', 15000)
+    await sleep(300)
+    await seek.screenshot({ path: `${OUT}/nammuoi-open-${S ? 'phone' : 'pc'}.png` })
+    const at = (await hideNow(seek)).pos[T]
+    b = await go(S, map, at, 1.1)
+    await sleep(200)
+    await seek.screenshot({ path: `${OUT}/nammuoi-seek-${S ? 'phone' : 'pc'}.png` })
+    // người tìm đứng sát mà vẫn trêu, rồi thả cảm xúc: máy kia thấy cả hai
+    if (T === 0) await A.keyboard.press('ShiftLeft'); else await B.locator('.nm-dash').tap()
+    b = await hideUntil(seek, (x) => x.world.taunts[T] === 1, 'tin trêu tới máy người tìm', 4000)
+    await seek.screenshot({ path: `${OUT}/nammuoi-taunt-${S ? 'phone' : 'pc'}.png` })
+    if (T === 0) await A.locator('.nm-emotes button >> nth=3').click()
+    else { await B.locator('.nm-smile').tap(); await B.screenshot({ path: `${OUT}/nammuoi-emotes-phone.png` }); await B.locator('.nm-emotes button >> nth=3').tap() }
+    await seek.locator('.nm-mote', { hasText: '😜' }).waitFor({ timeout: 4000 })
+    assert(true, `trốn: trêu và thả cảm xúc bằng ${T ? 'điện thoại' : 'máy tính'}, máy kia thấy ngay`)
+    // chỉ tới khi trúng: lần chỉ nhầm thì đứng ngẩn rồi chỉ món khác
+    for (let n = 0; n < 6 && b.world.status[T] === 'hide'; n++) {
+      if (S === 0 && n % 2 === 0) {
+        const c = await A.locator('.nm-field canvas').boundingBox()
+        const q = b.pos[0]
+        const view = [Math.min(10, Math.max(0, q.x - 7)), Math.min(6, Math.max(0, q.y - 6.4))]
+        await A.mouse.click(c.x + ((at.x - view[0]) / 14) * c.width, c.y + ((at.y - view[1]) / 12) * c.height)
+      } else await act(S)
+      await sleep(500)
+      b = await hideNow(seek)
+      if (b.world.stun > b.t) await sleep(b.world.stun - b.t + 100)
+      b = await hideNow(seek)
+    }
+    assert(b.world.status[T] === 'seen', `trốn: chỉ trúng mặt (${S ? 'điện thoại' : 'máy tính'}), chỉ nhầm ${b.world.checked.length} lần`)
+    await hideUntil(hide, (x) => x.form[T] === 0 && x.world.status[T] === 'seen', 'người trốn hiện hình')
+    await hide.screenshot({ path: `${OUT}/nammuoi-seen-${T ? 'phone' : 'pc'}.png` })
+    const done = (x) => x.world.k > round || x.world.over < 1e9
+    // lượt đầu người trốn chạy về trước, lượt sau người tìm chạy về trước
+    await go(round ? S : T, map, { x: 12, y: 9.9 }, 0.2, done)
+    b = await hideUntil(A, done, 'xong lượt')
+    assert(b.world.fx.some((f) => f.k === round && f.type === (round ? 'caught' : 'safe')), round ? 'trốn: người tìm về gốc trước, bắt được' : 'trốn: người trốn về gốc trước, thoát')
+    if (!round) { await sleep(700); await A.screenshot({ path: `${OUT}/nammuoi-break.png` }) }
+  }
+  const end = Date.now() + 15000
+  while (Date.now() < end && (await groom(A)).status !== 'over') await sleep(200)
+  await sleep(800)
+  const all = await Promise.all([A, B].map(groom))
+  assert(all[0].status === 'over' && JSON.stringify(all[0].g) === JSON.stringify(all[1].g), 'trốn: hết lượt thì chốt, hai máy cùng điểm ' + JSON.stringify(all[0].g.score))
+  assert(all[0].g.score.reduce((p, q) => p + q, 0) === 8, 'trốn: về gốc 3 điểm, bắt 1 điểm và thưởng 2 điểm, trêu 1 điểm mỗi lần')
+  await A.screenshot({ path: `${OUT}/nammuoi-over.png` })
+  await B.screenshot({ path: `${OUT}/nammuoi-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'trốn: về phòng chờ')
+  for (const P of [A, B]) await P.context().close()
+}
+
+async function playHideDrop() {
+  log('== Năm Mười: 8 ghế, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/nam-muoi', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await hideUntil(B, (b) => b.stage === 'count' && b.t > b.world.start + 9000, 'gần đếm xong')
+  await A.screenshot({ path: `${OUT}/nammuoi-eight.png` })
+  await B.screenshot({ path: `${OUT}/nammuoi-eight-phone.png` })
+  assert(Object.values((await hideNow(B)).form).filter(Boolean).length > 1, 'trốn: các máy đã giả dạng')
+  await hideUntil(B, (b) => b.stage === 'seek' && b.evs.length > 0, 'bắt đầu tìm', 70000)
+  const [p, q] = await Promise.all([hideNow(A), hideNow(B)])
+  assert([2, 3, 4, 5, 6, 7].every((i) => p.world.k !== q.world.k || near(p.pos[i], q.pos[i], 1.5)), 'trốn: hai máy thấy mọi người cùng chỗ')
+  await A.screenshot({ path: `${OUT}/nammuoi-eight-seek.png` })
+  await B.reload()
+  const back = await hideUntil(B, (b) => b.evs.length >= q.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === q.rid && (back.world.k !== q.world.k || back.world.status[1] !== q.world.status[1] || near(back.pos[1], q.pos[1], 0.6)), 'trốn: mở lại trang vẫn ở đúng trận, đúng chỗ')
+  await A.context().close()
+  const n = (await hideNow(B)).evs.length
+  await hideUntil(B, (b) => b.evs.length > n + 1 || b.world.k > 0, 'B chơi hộ các máy', 60000)
+  const shots = new Set()
+  const end = Date.now() + 200_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') {
+    const x = await hideNow(B)
+    for (const type of ['tomato', 'saved', 'taunt']) if (!shots.has(type) && x?.world.fx.some((f) => f.type === type && f.k === x.world.k && x.t - f.t < 900)) { shots.add(type); await B.screenshot({ path: `${OUT}/nammuoi-${type}.png` }) }
+    await sleep(250)
+  }
+  log('  chụp được', [...shots].join())
+  const r = await groom(B)
+  assert(r.status === 'over', 'trốn: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await B.context().close()
+}
+
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
 async function playSongsListen() {
   log('== Đoán Bài Hát: nghe và đoán ==')
@@ -2078,6 +2239,7 @@ async function playRich() {
   await A.click('.tp-guess button >> nth=2')
   await A.waitForFunction(() => document.querySelector('.tp-guess button.on'), null, { timeout: 3000 })
   await C.click('.tp-emos button >> nth=3')
+  if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   await A.waitForSelector('.tp-pl[data-seat="2"] .tp-emo', { timeout: 3000 })
   assert(true, 'tỉ phú: thả cảm xúc sang máy khác')

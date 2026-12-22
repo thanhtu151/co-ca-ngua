@@ -30,6 +30,7 @@ describe('định tuyến sảnh', () => {
       expect(kind(routeFor('/dat-bom', '', h))).toBe('datbom')
       expect(kind(routeFor('/tat-lon', '', h))).toBe('tatlon')
       expect(kind(routeFor('/ban-sung-nuoc', '', h))).toBe('sungnuoc')
+      expect(kind(routeFor('/nam-muoi', '', h))).toBe('nammuoi')
       expect(kind(routeFor('/cuop-co', '', h))).toBe('cuopco')
       expect(kind(routeFor('/nhay-bao-bo', '', h))).toBe('baobo')
       expect(kind(routeFor('/cau-long', '', h))).toBe('caulong')

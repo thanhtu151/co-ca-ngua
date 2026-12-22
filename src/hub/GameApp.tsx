@@ -26,6 +26,8 @@ import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBStat
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
+import { DEFAULT_ROUNDS as NM_ROUNDS, NamMuoi, NamMuoiBoard, ROUNDS as NM_ROUND_CHOICES, type NMAction, type NMState } from '../games/nammuoi'
+import type { MoveMsg as HideMove, NewEv as HideEv } from '../games/nammuoi/sim'
 import { DEFAULT_MINUTES as SN_MINUTES, MINUTES as SN_CHOICES, SungNuoc, SungNuocBoard, type SNAction, type SNState } from '../games/sungnuoc'
 import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungnuoc/look'
 import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/sim'
@@ -302,6 +304,29 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Điện thoại: cần trái để chạy, cần phải để ngắm và bắn, nút giữa để ném bóng.</li>
         <li>Chơi theo đội: Đội Đỏ và Đội Xanh cộng điểm chung. Bắn vào đồng đội đang cạn nước là tiếp nước cho họ.</li>
         <li>Bấm mặt cười hoặc phím 1 tới 6 để trêu nhau, lúc đang thay áo vẫn trêu được.</li>
+      </ul>
+    ),
+  },
+  nammuoi: {
+    def: NamMuoi,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // trận chạy theo đồng hồ riêng trên bàn chơi
+    defaults: { rounds: NM_ROUNDS },
+    rules: (
+      <ul>
+        <li>Mỗi lượt một người úp mặt vào gốc cây đếm năm, mười, mười lăm… tới một trăm. Cả nhóm chạy đi trốn, giả làm chum nước, bụi chuối, đống rơm, lồng gà hay chậu bông.</li>
+        <li>Người tìm lại gần món đồ khả nghi rồi chỉ mặt. Chỉ nhầm đồ thật thì đứng ngẩn hơn một giây. Ai đang chạy mà lọt vào tầm mắt thì bị thấy ngay.</li>
+        <li>Bị thấy chưa phải là thua: hai bên chạy đua về gốc cây. Bạn chạm trước thì thoát, người tìm chạm trước thì bạn bị bắt.</li>
+        <li>Chưa bị thấy cũng lẻn về gốc được. Về gốc 3 điểm, trốn tới hết giờ 2 điểm. Người tìm bắt mỗi người 1 điểm, bắt hết cả nhóm thêm 2 điểm.</li>
+        <li>Trốn lâu thì nhịn cười không nổi: món đồ giả lâu lâu lại rung và khúc khích, càng cuối giờ càng dày.</li>
+        <li>Đang giả dạng thì trêu được người tìm ở gần: mỗi lần 1 điểm, tối đa 3 lần mỗi lượt, nhưng người tìm nghe thấy tiếng.</li>
+        <li>Lẻn về gốc lúc chưa bị thấy thì cứu luôn mọi bạn đang bị bắt: mỗi bạn được cứu có 1 điểm, bạn cũng thêm 1 điểm cho mỗi người.</li>
+        <li>Xong phần mình thì thành đom đóm: gõ vào đồ thật để lừa người tìm, bay sát lại thì ném cà chua vào mặt.</li>
+        <li>Lúc nào cũng thả được cảm xúc cho cả phòng thấy. Người tìm không biết bạn đang nấp ở đâu.</li>
+        <li>Ai bị bắt đầu tiên thì đi tìm lượt sau, trừ khi còn người đi tìm ít lượt hơn.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để đi, phím cách để giả dạng hoặc chỉ mặt, Shift để chạy vọt hoặc trêu. Điện thoại: cần gạt bên trái, các nút bên phải.</li>
       </ul>
     ),
   },
@@ -738,6 +763,7 @@ function GameRoomView({
   const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
 
   // áp dụng hành động lên trạng thái chung (mọi máy dùng cùng luật)
+  const hideArena = useCallback((rid: string) => conn.arena<HideMove, HideEv>(rid), [conn])
   const waterArena = useCallback((rid: string) => conn.arena<WaterMove, WaterEv>(rid), [conn])
   const act = useCallback(
     (seat: number, a: unknown) =>
@@ -1171,6 +1197,21 @@ function GameRoomView({
           arena={waterArena}
           clearArenas={clearArenas}
           onAction={(a: SNAction) => act(mySeat >= 0 ? mySeat : (state as SNState).players[0], a)}
+        />
+      )
+    else if (kind === 'nammuoi')
+      board = (
+        <NamMuoiBoard
+          state={state as NMState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : []))}
+          arena={hideArena}
+          clearArenas={clearArenas}
+          onAction={(a: NMAction) => act(mySeat >= 0 ? mySeat : (state as NMState).players[0], a)}
         />
       )
     else if (kind === 'tiphu')
@@ -1839,6 +1880,29 @@ function GameRoomView({
                     }}
                   >
                     {TURN_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} lượt
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'nammuoi' && (
+              <div className="gh-opts">
+                <label>
+                  Số lượt đi tìm
+                  <select
+                    value={Number(room.opts.rounds || NM_ROUNDS)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {NM_ROUND_CHOICES.map((n) => (
                       <option key={n} value={n}>
                         {n} lượt
                       </option>

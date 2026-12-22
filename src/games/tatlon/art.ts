@@ -3,7 +3,7 @@ import { COLORS, DEEP } from './look'
 import { H, HOME, LINE, W } from './world'
 
 type G = CanvasRenderingContext2D
-const INK = '#3a2412'
+export const INK = '#3a2412'
 const SKIN = '#ffd9b3'
 /** Lề quanh sân */
 export const PAD = 0.45
@@ -11,7 +11,7 @@ export const TOP = 1.05 // tường rào phía trên
 export const VIEW_W = W + PAD * 2
 export const VIEW_H = H + PAD + TOP
 
-function paint(g: G, fill?: string, stroke?: string, lw = 0.05) {
+export function paint(g: G, fill?: string, stroke?: string, lw = 0.05) {
   g.lineJoin = 'round'
   if (fill) {
     g.fillStyle = fill
@@ -50,7 +50,7 @@ export function line(g: G, pts: number[], color: string, lw: number) {
   g.stroke()
 }
 /** Dãy số giả ngẫu nhiên cố định, để nền luôn giống nhau */
-const noise = (i: number) => {
+export const noise = (i: number) => {
   const x = Math.sin(i * 127.1) * 43758.5453
   return x - Math.floor(x)
 }
@@ -207,6 +207,8 @@ export interface Pose {
 /** Tóc hoặc mũ riêng của từng ghế. back = lớp nằm sau đầu */
 function hair(g: G, seat: number, back: boolean, front: boolean, main: string, deep: string) {
   const dark = '#40291c'
+  // năm mười có tới 8 người: ghế 7, 8 dùng lại kiểu mũ và tóc nơ, khác màu
+  if (seat > 5) seat -= 4
   // nhìn từ sau lưng thì ai cũng thấy tóc
   if (!front && !back) cap(g, dark, false)
   if (seat === 0) {
