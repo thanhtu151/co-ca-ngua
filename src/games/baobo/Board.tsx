@@ -512,7 +512,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         }
         c.fillStyle = 'rgba(58,36,18,.24)'
         c.beginPath()
-        c.ellipse(px, y + 2, Math.max(4, 27 - h * 0.12) * k2, 6.5 * k2, 0, 0, 7)
+        c.ellipse(px, y + 2, Math.max(0, 27 - h * 0.12) * k2, 6.5 * k2, 0, 0, 7)
         c.fill()
         c.save()
         c.globalAlpha = live && absent.includes(p) ? 0.4 : 1
