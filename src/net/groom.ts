@@ -13,7 +13,6 @@ import {
   onChildChanged,
   onChildRemoved,
   onValue,
-  onDisconnect,
   set,
   push,
   remove,
@@ -25,6 +24,7 @@ import {
   type DataSnapshot,
 } from 'firebase/database'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
+import { keepPresence } from './life'
 
 export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom'
 export const MAX_GSEATS = 8
@@ -40,6 +40,7 @@ export interface GRoom {
   kind: GameKind
   hostId: string
   createdAt: number
+  resetAt?: number // lúc phòng bỏ trống được làm mới
   status: 'lobby' | 'playing' | 'over'
   seats: (GSeat | null)[] // luôn 8 phần tử
   opts: Record<string, number | boolean | string>
@@ -171,6 +172,7 @@ export function normalizeGRoom(raw: unknown): GRoom | null {
     kind: r.kind as GameKind,
     hostId: String(r.hostId || ''),
     createdAt: Number(r.createdAt || 0),
+    ...(r.resetAt ? { resetAt: Number(r.resetAt) } : {}),
     status: (r.status as GRoom['status']) || 'lobby',
     seats,
     opts: (r.opts as GRoom['opts']) || {},
@@ -268,25 +270,22 @@ export interface GameConn {
   close(): void
 }
 
-export function connectGame(kind: GameKind, code: string, myId: string): GameConn {
+/** `renewed`: phòng chờ mới thay cho phòng cũ đã bỏ trống quá lâu */
+export function connectGame(kind: GameKind, code: string, myId: string, renewed: (old: GRoom) => GRoom): GameConn {
   const b = backend(kind)
   const d = b.db
   const roomRef = ref(d, 'grooms/' + code)
-  const presRef = ref(d, `gpresence/${code}/${myId}`)
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
-  const unsubs: (() => void)[] = []
   const arenas = new Set<string>()
-  unsubs.push(
-    onValue(ref(d, '.info/connected'), (s) => {
-      if (s.val() === true)
-        onDisconnect(presRef)
-          .remove()
-          .then(() => set(presRef, serverTimestamp()))
-          .catch(() => {})
-    }),
+  const life = keepPresence(
+    d,
+    { room: 'grooms/' + code, presence: 'gpresence/' + code, seen: 'gseen/' + code },
+    myId,
+    () => Date.now() + b.offset,
+    (old) => serializeGRoom(renewed(normalizeGRoom(old)!)),
   )
-  return {
+  const conn: GameConn = {
     kind,
     subscribe(cb) {
       return onValue(roomRef, (s) => cb(normalizeGRoom(s.val())), err)
@@ -451,8 +450,15 @@ export function connectGame(kind: GameKind, code: string, myId: string): GameCon
       return Date.now() + b.offset
     },
     close() {
-      unsubs.forEach((u) => u())
-      remove(presRef).catch(() => {})
+      // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
+      life.close(() =>
+        conn.mutate((r) => {
+          if (r.status !== 'lobby' || r.hostId === myId || !r.seats.some((s) => s?.id === myId)) return
+          r.seats = r.seats.map((s) => (s?.id === myId ? null : s))
+          return r
+        }),
+      )
     },
   }
+  return conn
 }

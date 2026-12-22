@@ -10,9 +10,7 @@ import {
   ref,
   runTransaction,
   onValue,
-  onDisconnect,
   set,
-  remove,
   serverTimestamp,
   type Database,
 } from 'firebase/database'
@@ -41,6 +39,7 @@ export function friendlyError(e: unknown): string {
   return BUSY_MSG
 }
 import { normalizeRoom, serialize, type Room } from '../game/engine'
+import { keepPresence } from './life'
 
 export interface Reaction {
   e: string
@@ -190,26 +189,20 @@ export async function createOnlineRoom(uid: string, make: (code: string) => Room
   throw new Error('Không tạo được phòng, thử lại nhé.')
 }
 
-export function connectOnline(code: string, myId: string): RoomConn {
+/** `renewed`: phòng chờ mới thay cho phòng cũ đã bỏ trống quá lâu */
+export function connectOnline(code: string, myId: string, renewed: (old: Room) => Room): RoomConn {
   const d = getDb()
   const roomRef = ref(d, 'rooms/' + code)
-  const presRef = ref(d, `presence/${code}/${myId}`)
-  const unsubs: (() => void)[] = []
   const errSubs = new Set<(m: string) => void>()
-
-  // presence
-  unsubs.push(
-    onValue(ref(d, '.info/connected'), (s) => {
-      if (s.val() === true) {
-        onDisconnect(presRef)
-          .remove()
-          .then(() => set(presRef, serverTimestamp()))
-          .catch(() => {})
-      }
-    }),
+  const life = keepPresence(
+    d,
+    { room: 'rooms/' + code, presence: 'presence/' + code, seen: 'seen/' + code },
+    myId,
+    () => Date.now() + offset,
+    (old) => serialize(renewed(normalizeRoom(old)!)),
   )
 
-  return {
+  const conn: RoomConn = {
     online: true,
     subscribe(cb) {
       return onValue(
@@ -293,10 +286,17 @@ export function connectOnline(code: string, myId: string): RoomConn {
       return Date.now() + offset
     },
     close() {
-      unsubs.forEach((u) => u())
-      remove(presRef).catch(() => {})
+      // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
+      life.close(() =>
+        conn.mutate((r) => {
+          if (r.status !== 'lobby' || r.hostId === myId || !r.seats.some((s) => s?.id === myId)) return
+          r.seats = r.seats.map((s) => (s?.id === myId ? null : s))
+          return r
+        }),
+      )
     },
   }
+  return conn
 }
 
 export function connectLocal(initial: Room, myId: string): RoomConn {

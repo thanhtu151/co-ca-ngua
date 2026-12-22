@@ -95,6 +95,7 @@ export interface Room {
   code: string
   hostId: string
   createdAt: number
+  resetAt?: number // lúc phòng bỏ trống được làm mới
   status: 'lobby' | 'playing' | 'over'
   settings: Settings
   seats: (Seat | null)[]
@@ -585,6 +586,7 @@ export function normalizeRoom(raw: any): Room | null {
     code: raw.code,
     hostId: raw.hostId,
     createdAt: raw.createdAt || 0,
+    ...(raw.resetAt ? { resetAt: raw.resetAt } : {}),
     status: raw.status || 'lobby',
     // phòng tạo từ bản cũ không có twoDice/items → giữ luật cũ (1 xúc xắc, không thẻ)
     settings: { ...DEFAULT_SETTINGS, ...(raw.settings && !('twoDice' in raw.settings) ? { twoDice: false, items: false } : {}), ...(raw.settings || {}) },

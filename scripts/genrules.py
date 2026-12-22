@@ -3,11 +3,25 @@ def member(d):
     return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(4)]) + ")"
 def seated(d):
     return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(4)]) + ")"
-keep = " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (data.child('seats/{i}/id').val() === null && newData.child('seats/{i}/id').val() === auth.uid))" for i in range(4)])
+def here(pres, sid):
+    return f"root.child('{pres}/' + $code + '/' + {sid}).exists()"
+# ghế giữ nguyên, hoặc mình vào ghế trống, hoặc mình vào ghế của người đã mất kết nối (trừ chủ phòng và ghế máy)
+def keeps(n, pres):
+    return " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (newData.child('seats/{i}/id').val() === auth.uid && (data.child('seats/{i}/id').val() === null || (data.child('seats/{i}/bot').val() !== true && data.child('seats/{i}/id').val() !== data.child('hostId').val() && !{here(pres, f"data.child('seats/{i}/id').val()")}))))" for i in range(n)])
+# phòng không còn thành viên nào quá 10 phút (EMPTY_MS trong src/net/life.ts): người vào sau được làm mới phòng, làm chủ phòng
+def renew(n, pres, seen):
+    ids = ["data.child('hostId').val()"] + [f"data.child('seats/{i}/id').val()" for i in range(n)]
+    empty = " && ".join([f"({x} === null || {x} === auth.uid || !{here(pres, x)})" for x in ids])
+    last = f"root.child('{seen}/' + $code)"
+    old = f"(({last}.exists() && {last}.val() < now - 600000) || (!{last}.exists() && data.child('createdAt').val() < now - 600000))"
+    return ("(data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && newData.child('resetAt').val() === now && "
+            "(!data.child('resetAt').exists() || data.child('resetAt').val() < now - 600000) && " + old + " && " + empty + ")")
+keep = keeps(4, 'presence')
 join = ("(data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && "
         "newData.child('hostId').val() === data.child('hostId').val() && " + seated('newData') + " && " + keep + ")")
 create = "(!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && root.child('limits/' + auth.uid).val() > now - 15000)"
 update = "(data.exists() && (" + member('data') + " || " + join + "))"
+fresh = renew(4, 'presence', 'seen')
 num = {".validate": "newData.isNumber()"}
 small = lambda lo, hi: {".validate": f"newData.isNumber() && newData.val() >= {lo} && newData.val() <= {hi}"}
 no = {".validate": False}
@@ -34,11 +48,12 @@ game = {
 }
 room = {
   ".read": "auth != null",
-  ".write": "auth != null && newData.exists() && (" + create + " || " + update + ")",
+  ".write": "auth != null && newData.exists() && (" + create + " || " + update + " || " + fresh + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'hostId', 'status', 'seats', 'settings']) && newData.child('code').val() === $code",
   "code": {".validate": "newData.isString()"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
+  "resetAt": num,
   "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},
   "settings": {"$k": {".validate": "$k.length <= 24 && (newData.isBoolean() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 600))"}},
   "seats": {"$k": {
@@ -54,19 +69,21 @@ def gmember(d):
     return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(8)]) + ")"
 def gseated(d):
     return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(8)]) + ")"
-gkeep = " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (data.child('seats/{i}/id').val() === null && newData.child('seats/{i}/id').val() === auth.uid))" for i in range(8)])
+gkeep = keeps(8, 'gpresence')
 gjoin = ("(data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && "
          "newData.child('hostId').val() === data.child('hostId').val() && newData.child('kind').val() === data.child('kind').val() && " + gseated('newData') + " && " + gkeep + ")")
 gcreate = "(!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && root.child('limits/' + auth.uid).val() > now - 15000)"
 gupdate = "(data.exists() && (" + gmember('data') + " || " + gjoin + "))"
+gfresh = renew(8, 'gpresence', 'gseen')
 groom = {
   ".read": "auth != null",
-  ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + ")",
+  ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + " || " + gfresh + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
   "code": {".validate": "newData.isString()"},
   "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom)$/)"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
+  "resetAt": num,
   "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},
   "opts": {"$k": {".validate": "$k.length <= 24 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 40))"}},
   "seats": {"$k": {
@@ -102,6 +119,9 @@ rules = {"rules": {
   "rooms": {"$code": room},
   "presence": {".read": admin, "$code": {".read": "auth != null",
      "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
+  # lúc gần nhất còn thành viên trong phòng
+  "seen": {"$code": {".read": "auth != null", ".write": "auth != null && newData.exists() && " + member("root.child('rooms/' + $code)"), ".validate": "newData.val() === now"}},
+  "gseen": {"$code": {".read": "auth != null", ".write": "auth != null && newData.exists() && " + gmember("root.child('grooms/' + $code)"), ".validate": "newData.val() === now"}},
   "fx": {"$code": {".read": "auth != null",
      ".write": "auth != null && newData.exists() && root.child('rooms/' + $code).exists()",
      ".validate": "newData.hasChildren(['e', 'by', 't', 'id'])",
