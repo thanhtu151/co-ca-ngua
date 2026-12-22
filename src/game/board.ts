@@ -1,4 +1,4 @@
-import { GATE, STABLE, STAIR, LOOP, globalIndex, inStairs } from './engine'
+import { GATE as GATE4, STABLE, STAIR, LOOP, globalIndex, inStairs } from './engine'
 
 export const N = 17
 
@@ -58,7 +58,7 @@ export function cellOf(seat: number, horse: number, pos: number): Cell {
 }
 
 /** Các vị trí trung gian khi đi từ from tới to (để làm hoạt ảnh từng bước) */
-export function stepsBetween(from: number, to: number): number[] {
+export function stepsBetween(from: number, to: number, GATE = GATE4): number[] {
   if (from === STABLE) return [0]
   const out: number[] = []
   if (to <= GATE) for (let p = from + 1; p <= to; p++) out.push(p)
@@ -77,7 +77,7 @@ export function ownerOfLoop(g: number) {
 }
 
 export function gateOwner(g: number): number {
-  for (let s = 0; s < 4; s++) if (globalIndex(s, GATE) === g) return s
+  for (let s = 0; s < 4; s++) if (globalIndex(s, GATE4) === g) return s
   return -1
 }
 

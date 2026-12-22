@@ -3,8 +3,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GATE, GIFTS, HORSES, SEATS, STABLE, STAIR, globalIndex, inStairs, onPath, type LegalMove, type MoveInfo, type Room } from '../game/engine'
-import { LOOP_CELLS, cellOf, gateOwner, stableBox, startOwner, stepsBetween, ownerOfLoop, type Cell } from '../game/board'
+import { STABLE, STAIR, globalIndex, inStairs, onPath, type LegalMove, type MoveInfo, type Room } from '../game/engine'
+import { stableBox, stepsBetween } from '../game/board'
+import { hexPoints, stablePoly, type Pt } from '../game/board6'
+import { GEO4, GEO6, HEX_ROT, type Geo } from './geo'
+import { HEX_FACE, HEX_RIM, drawHexFace } from './hexFace'
 import { COLORS } from '../theme'
 import { sfx } from '../sound'
 import { createBodyMat, createHorseGeoms, createSeatMats, type HorseGeoms } from './horse'
@@ -42,8 +45,8 @@ const PIECE_SCALE = 1.1
 const tmpV = new THREE.Vector3()
 const tmpC = new THREE.Color()
 
-function world(cell: Cell, y = 0, out = new THREE.Vector3()) {
-  return out.set(cell.c + 0.5 - 8.5, y, cell.r + 0.5 - 8.5)
+function world(p: Pt, y = 0, out = new THREE.Vector3()) {
+  return out.set(p.x, y, p.y)
 }
 
 function restY(pos: number) {
@@ -52,7 +55,7 @@ function restY(pos: number) {
   return 0.004
 }
 
-function nextPos(pos: number): number | null {
+function nextPos(pos: number, GATE: number): number | null {
   if (pos === STABLE) return 0
   if (pos < GATE) return pos + 1
   if (pos === GATE) return STAIR + 1
@@ -65,11 +68,11 @@ function headingOf(dx: number, dz: number) {
   return Math.atan2(-dz, dx)
 }
 
-function restHeading(seat: number, horse: number, pos: number) {
-  const here = world(cellOf(seat, horse, pos))
-  const np = nextPos(pos)
+function restHeading(geo: Geo, seat: number, horse: number, pos: number) {
+  const here = world(geo.at(seat, horse, pos))
+  const np = nextPos(pos, geo.spec.gate)
   if (np === null || pos === STABLE) return headingOf(-here.x, -here.z)
-  const there = world(cellOf(seat, horse, np))
+  const there = world(geo.at(seat, horse, np))
   return headingOf(there.x - here.x, there.z - here.z)
 }
 
@@ -94,6 +97,25 @@ function roundedRectShape<T extends THREE.Path = THREE.Shape>(hw: number, hh: nu
   shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh)
   return shape
 }
+
+/** Đa giác bo góc nằm trên mặt bàn (y của mặt bàn thành -y của Shape vì flatExtrude lật trục) */
+function polyShape<T extends THREE.Path = THREE.Shape>(pts: Pt[], r: number[], shape: T = new THREE.Shape() as unknown as T): T {
+  const n = pts.length
+  pts.forEach((p, i) => {
+    const a = pts[(i + n - 1) % n]
+    const b = pts[(i + 1) % n]
+    const la = Math.hypot(a.x - p.x, a.y - p.y)
+    const lb = Math.hypot(b.x - p.x, b.y - p.y)
+    const x0 = p.x + ((a.x - p.x) / la) * r[i]
+    const y0 = p.y + ((a.y - p.y) / la) * r[i]
+    if (i) shape.lineTo(x0, -y0)
+    else shape.moveTo(x0, -y0)
+    shape.quadraticCurveTo(p.x, -p.y, p.x + ((b.x - p.x) / lb) * r[i], -(p.y + ((b.y - p.y) / lb) * r[i]))
+  })
+  shape.closePath()
+  return shape
+}
+const hexShape = <T extends THREE.Path = THREE.Shape>(apothem: number, r: number, shape?: T) => polyShape(hexPoints(apothem, HEX_ROT), Array(6).fill(r), shape)
 
 /** Extruded theo trục y (nằm phẳng trên mặt bàn), đáy tại y = y0 */
 function flatExtrude(shape: THREE.Shape, depth: number, bevel: number, y0: number, curveSegments = 12) {
@@ -142,6 +164,7 @@ interface Effect {
 
 export class BoardScene {
   private wrap: HTMLElement
+  private geo: Geo
   readonly canvas: HTMLCanvasElement
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
@@ -195,8 +218,9 @@ export class BoardScene {
   private theta = 0
   private camTween: { t0: number; dur: number; from: THREE.Spherical; to: THREE.Spherical; fromT: THREE.Vector3; toT: THREE.Vector3 } | null = null
 
-  constructor(wrap: HTMLElement) {
+  constructor(wrap: HTMLElement, big = false) {
     this.wrap = wrap
+    this.geo = big ? GEO6 : GEO4
     this.canvas = document.createElement('canvas')
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none'
     this.canvas.setAttribute('aria-label', 'Bàn cờ cá ngựa 3D')
@@ -271,11 +295,11 @@ export class BoardScene {
     const woodMat = new THREE.MeshPhysicalMaterial({ map: woodTex, roughness: 0.5, clearcoat: 0.55, clearcoatRoughness: 0.25 })
     const woodDark = new THREE.MeshPhysicalMaterial({ map: woodTex, color: 0x8a5a36, roughness: 0.55, clearcoat: 0.4 })
 
-    const slab = new THREE.Mesh(flatExtrude(roundedRectShape(9.75, 9.75, 1.0), 0.55, 0.12, -0.82, 10), woodDark)
+    const slab = new THREE.Mesh(flatExtrude(big ? hexShape(HEX_RIM + 0.72, 1.9) : roundedRectShape(9.75, 9.75, 1.0), 0.55, 0.12, -0.82, 10), woodDark)
     slab.receiveShadow = true
     slab.castShadow = true
-    const rimShape = roundedRectShape(9.75, 9.75, 1.0)
-    rimShape.holes.push(roundedRectShape(9.05, 9.05, 0.55, new THREE.Path()))
+    const rimShape = big ? hexShape(HEX_RIM + 0.72, 1.9) : roundedRectShape(9.75, 9.75, 1.0)
+    rimShape.holes.push(big ? hexShape(HEX_RIM + 0.05, 1.35, new THREE.Path()) : roundedRectShape(9.05, 9.05, 0.55, new THREE.Path()))
     const frame = new THREE.Mesh(flatExtrude(rimShape, 0.16, 0.08, -0.02, 10), woodMat)
     frame.castShadow = true
     frame.receiveShadow = true
@@ -288,12 +312,18 @@ export class BoardScene {
     ground.receiveShadow = true
     this.scene.add(ground)
 
-    this.faceCanvas.width = this.faceCanvas.height = 2048
+    this.faceCanvas.width = this.faceCanvas.height = big ? 2560 : 2048
     this.faceTex = new THREE.CanvasTexture(this.faceCanvas)
     this.faceTex.colorSpace = THREE.SRGBColorSpace
     this.faceTex.anisotropy = Math.min(8, r.capabilities.getMaxAnisotropy())
     this.disposables.push(this.faceTex)
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(FACE_SIZE, FACE_SIZE), new THREE.MeshStandardMaterial({ map: this.faceTex, roughness: 0.82 }))
+    let faceGeo: THREE.BufferGeometry = new THREE.PlaneGeometry(FACE_SIZE, FACE_SIZE)
+    if (big) {
+      faceGeo = new THREE.ShapeGeometry(hexShape(HEX_RIM + 0.2, 1.4), 12)
+      const uv = faceGeo.getAttribute('uv') as THREE.BufferAttribute
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / HEX_FACE + 0.5, uv.getY(i) / HEX_FACE + 0.5)
+    }
+    const face = new THREE.Mesh(faceGeo, new THREE.MeshStandardMaterial({ map: this.faceTex, roughness: 0.82 }))
     face.rotation.x = -Math.PI / 2
     face.receiveShadow = true
     this.scene.add(face)
@@ -306,7 +336,7 @@ export class BoardScene {
     this.labelTex = new THREE.CanvasTexture(this.labelCanvas)
     this.labelTex.colorSpace = THREE.SRGBColorSpace
     this.disposables.push(this.labelTex)
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7), new THREE.MeshBasicMaterial({ map: this.labelTex, transparent: true, depthWrite: false, toneMapped: false }))
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(big ? 3.3 : 2.7, big ? 3.3 : 2.7), new THREE.MeshBasicMaterial({ map: this.labelTex, transparent: true, depthWrite: false, toneMapped: false }))
     label.rotation.x = -Math.PI / 2
     label.position.y = 0.42
     label.renderOrder = 2
@@ -368,14 +398,12 @@ export class BoardScene {
     const geo = new THREE.LatheGeometry(prof, 40)
     const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15 })
     const cells: number[] = []
-    LOOP_CELLS.forEach((_, g) => {
-      if (gateOwner(g) < 0) cells.push(g)
-    })
+    for (let g = 0; g < this.geo.spec.loop; g++) if (this.geo.gate(g) < 0) cells.push(g)
     this.domeCells = cells
     const inst = new THREE.InstancedMesh(geo, mat, cells.length)
     const m = new THREE.Matrix4()
     cells.forEach((g, i) => {
-      m.makeTranslation(world(LOOP_CELLS[g]))
+      m.makeTranslation(world(this.geo.loop(g)))
       inst.setMatrixAt(i, m)
     })
     inst.receiveShadow = true
@@ -402,25 +430,25 @@ export class BoardScene {
     bow2.translate(-0.12, 0, -0.12)
     const ribGeo = mergeGeometries([r1, r2, bow1, bow2])!
     ;[r1, r2, bow1, bow2].forEach((g) => g.dispose())
-    this.giftBoxes = new THREE.InstancedMesh(boxGeo, new THREE.MeshPhysicalMaterial({ color: 0xe2483d, roughness: 0.35, clearcoat: 0.7 }), GIFTS.length)
-    this.giftRibbons = new THREE.InstancedMesh(ribGeo, new THREE.MeshPhysicalMaterial({ color: 0xffd760, roughness: 0.3, metalness: 0.6 }), GIFTS.length)
+    this.giftBoxes = new THREE.InstancedMesh(boxGeo, new THREE.MeshPhysicalMaterial({ color: 0xe2483d, roughness: 0.35, clearcoat: 0.7 }), this.geo.spec.gifts.length)
+    this.giftRibbons = new THREE.InstancedMesh(ribGeo, new THREE.MeshPhysicalMaterial({ color: 0xffd760, roughness: 0.3, metalness: 0.6 }), this.geo.spec.gifts.length)
     this.giftBoxes.castShadow = this.giftRibbons.castShadow = true
     this.scene.add(this.giftBoxes, this.giftRibbons)
   }
 
   private paintCells(gifts: boolean, occupied: Set<number>) {
     this.domeCells.forEach((g, i) => {
-      const so = startOwner(g)
-      if (gifts && GIFTS.includes(g)) tmpC.set('#F2B93B')
+      const so = this.geo.start(g)
+      if (gifts && this.geo.spec.gifts.includes(g)) tmpC.set('#F2B93B')
       else if (so >= 0) tmpC.set(COLORS[so].main)
-      else tmpC.set(COLORS[ownerOfLoop(g)].light).lerp(new THREE.Color(COLORS[ownerOfLoop(g)].main), 0.38)
+      else tmpC.set(COLORS[this.geo.owner(g)].light).lerp(new THREE.Color(COLORS[this.geo.owner(g)].main), 0.38)
       this.domes.setColorAt(i, tmpC)
     })
     this.domes.instanceColor!.needsUpdate = true
     const m = new THREE.Matrix4()
-    GIFTS.forEach((g, i) => {
+    this.geo.spec.gifts.forEach((g, i) => {
       const show = gifts && !occupied.has(g)
-      const p = world(LOOP_CELLS[g])
+      const p = world(this.geo.loop(g))
       m.makeRotationY(0.35 + i * 0.7).setPosition(p)
       if (!show) m.scale(new THREE.Vector3(0, 0, 0))
       this.giftBoxes.setMatrixAt(i, m)
@@ -434,6 +462,7 @@ export class BoardScene {
 
   private buildCenter() {
     const oct = (R: number) => {
+      if (this.geo.big) return hexShape(R * 1.16, 0.25)
       const s = new THREE.Shape()
       for (let i = 0; i < 8; i++) {
         const a = Math.PI / 8 + (i * Math.PI) / 4
@@ -445,8 +474,8 @@ export class BoardScene {
     }
     const gold = new THREE.MeshPhysicalMaterial({ color: 0xf0c04a, metalness: 0.85, roughness: 0.28, clearcoat: 0.5 })
     const red = new THREE.MeshPhysicalMaterial({ color: 0xb8201a, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.3 })
-    const baseO = new THREE.Mesh(flatExtrude(oct(1.72), 0.12, 0.05, 0, 1), gold)
-    const top = new THREE.Mesh(flatExtrude(oct(1.5), 0.14, 0.07, 0.12, 1), red)
+    const baseO = new THREE.Mesh(flatExtrude(oct(1.72), 0.12, 0.05, 0, this.geo.big ? 6 : 1), gold)
+    const top = new THREE.Mesh(flatExtrude(oct(1.5), 0.14, 0.07, 0.12, this.geo.big ? 6 : 1), red)
     baseO.castShadow = top.castShadow = true
     baseO.receiveShadow = top.receiveShadow = true
     this.scene.add(baseO, top)
@@ -472,7 +501,25 @@ export class BoardScene {
     const rimShape = roundedRectShape(3.25, 3.25, 0.6)
     rimShape.holes.push(roundedRectShape(3.08, 3.08, 0.48, new THREE.Path()))
     const rimGeo = flatExtrude(rimShape, 0.06, 0.03, 0, 8)
-    for (let s = 0; s < SEATS; s++) {
+    if (this.geo.big) {
+      for (let s = 0; s < this.geo.spec.seats; s++) {
+        const rim = polyShape(stablePoly(s, HEX_ROT, 0.2), [0.7, 0.6, 1.1, 0.6])
+        rim.holes.push(polyShape(stablePoly(s, HEX_ROT, 0.34), [0.65, 0.52, 1.0, 0.52], new THREE.Path()))
+        const rimMesh = new THREE.Mesh(flatExtrude(rim, 0.06, 0.03, 0, 8), new THREE.MeshPhysicalMaterial({ color: COLORS[s].dark, roughness: 0.35, clearcoat: 0.8 }))
+        rimMesh.castShadow = rimMesh.receiveShadow = true
+        const halo = polyShape(stablePoly(s, HEX_ROT, 0.02), [0.75, 0.65, 1.15, 0.65])
+        halo.holes.push(polyShape(stablePoly(s, HEX_ROT, 0.42), [0.6, 0.48, 0.95, 0.48], new THREE.Path()))
+        const glow = new THREE.Mesh(new THREE.ShapeGeometry(halo, 8), new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, depthWrite: false, toneMapped: false, opacity: 0 }))
+        glow.rotation.x = -Math.PI / 2
+        glow.position.y = 0.13
+        glow.renderOrder = 1
+        glow.visible = false
+        this.stableGlow.push(glow)
+        this.scene.add(rimMesh, glow)
+      }
+      return
+    }
+    for (let s = 0; s < this.geo.spec.seats; s++) {
       const b = stableBox(s)
       const cx = b.c + 3.5 - 8.5
       const cz = b.r + 3.5 - 8.5
@@ -514,8 +561,8 @@ export class BoardScene {
     })
     const shieldRingMat = new THREE.MeshBasicMaterial({ color: 0x4aa3ff, transparent: true, opacity: 0.85, toneMapped: false })
     const G = this.geoms
-    for (let s = 0; s < SEATS; s++) {
-      for (let h = 0; h < HORSES; h++) {
+    for (let s = 0; s < this.geo.spec.seats; s++) {
+      for (let h = 0; h < this.geo.spec.horses; h++) {
         const anchor = new THREE.Group()
         const body = new THREE.Group()
         const mat = createBodyMat(s)
@@ -543,9 +590,9 @@ export class BoardScene {
         anchor.add(body, ring, shield)
         anchor.userData = { seat: s, horse: h }
         meshes.forEach((m) => (m.userData = { seat: s, horse: h }))
-        const pos = world(cellOf(s, h, STABLE))
+        const pos = world(this.geo.at(s, h, STABLE))
         anchor.position.copy(pos)
-        const heading = restHeading(s, h, STABLE)
+        const heading = restHeading(this.geo, s, h, STABLE)
         body.rotation.y = heading
         body.scale.setScalar(PIECE_SCALE)
         anchor.visible = false
@@ -571,17 +618,17 @@ export class BoardScene {
     if (p.viewSeat !== this.viewSeat) {
       const first = this.viewSeat < 0
       this.viewSeat = p.viewSeat
-      this.theta = ((3 - p.viewSeat) * Math.PI) / 2
+      this.theta = this.viewTheta()
       this.fitAspect = this.camera.aspect
       this.applyPreset(!first)
     }
 
     // texture mặt bàn
-    const names = [0, 1, 2, 3].map((s) => room.seats[s]?.name || COLORS[s].name)
-    const key = names.join('|') + gifts + this.viewSeat
+    const names = room.seats.map((_, s) => room.seats[s]?.name || COLORS[s].name)
+    const key = names.join('|') + gifts + this.theta
     if (key !== this.faceKey) {
       this.faceKey = key
-      drawBoardFace(this.faceCanvas, { names, gifts, textAngle: -this.theta })
+      ;(this.geo.big ? drawHexFace : drawBoardFace)(this.faceCanvas, { names, gifts, textAngle: -this.theta })
       this.faceTex.needsUpdate = true
       drawCenterLabel(this.labelCanvas, -this.theta)
       this.labelTex.needsUpdate = true
@@ -591,7 +638,7 @@ export class BoardScene {
 
     // đồng bộ vị trí / hoạt ảnh
     if (!game) {
-      this.disp = Array.from({ length: SEATS }, () => Array(HORSES).fill(STABLE))
+      this.disp = Array.from({ length: this.geo.spec.seats }, () => Array(this.geo.spec.horses).fill(STABLE))
       this.anim = null
     } else {
       const mv = game.lastMove
@@ -610,11 +657,18 @@ export class BoardScene {
     if (this.hover !== null && !this.movableMap.has(this.hover)) this.setHover(null)
 
     const occupied = new Set<number>()
-    if (game) for (let s = 0; s < SEATS; s++) for (let h = 0; h < HORSES; h++) if (room.seats[s] && onPath(this.disp[s]?.[h])) occupied.add(globalIndex(s, this.disp[s][h]))
+    if (game) for (let s = 0; s < this.geo.spec.seats; s++) for (let h = 0; h < this.geo.spec.horses; h++) if (room.seats[s] && onPath(this.disp[s]?.[h])) occupied.add(globalIndex(s, this.disp[s][h], this.geo.spec.loop))
     if (!prev || prev.gifts !== p.gifts || !this.anim) this.paintCells(gifts, occupied)
 
     this.settling = true
     this.markDirty()
+  }
+
+  /** Hướng máy ảnh: chuồng của người xem ở gần nhất. Bàn 6 người đứng góc trên màn hình dọc, nằm ngang trên màn hình rộng */
+  private viewTheta() {
+    if (!this.geo.big) return ((3 - this.viewSeat) * Math.PI) / 2
+    const deg = HEX_ROT + this.viewSeat * 60 + (this.camera.aspect < 1 ? 30 : 0)
+    return Math.PI / 2 - (deg * Math.PI) / 180
   }
 
   setPreset(i: number) {
@@ -623,11 +677,14 @@ export class BoardScene {
   }
 
   private presetPose() {
-    const pr = PRESETS[this.preset]
+    const p0 = PRESETS[this.preset]
+    // bàn lục giác rộng hơn: nhìn cao hơn một chút để ô và ngựa to rõ
+    const pr = this.geo.big && p0.phi > 0.1 ? { ...p0, phi: this.camera.aspect < 1 ? 0.5 : 0.62 } : p0
     // tìm khoảng cách nhỏ nhất (và độ dịch tâm nhìn) để cả bàn nằm gọn trong khung hình
     const cam = new THREE.PerspectiveCamera(this.camera.fov, this.camera.aspect, 0.5, 200)
     const corners: THREE.Vector3[] = []
-    for (const x of [-9.95, 9.95]) for (const z of [-9.95, 9.95]) for (const y of [-0.82, 0.9]) corners.push(new THREE.Vector3(x, y, z))
+    if (this.geo.big) for (const h of hexPoints(HEX_RIM + 0.6, HEX_ROT)) for (const y of [-0.82, 0.9]) corners.push(new THREE.Vector3(h.x, y, h.y))
+    else for (const x of [-9.95, 9.95]) for (const z of [-9.95, 9.95]) for (const y of [-0.82, 0.9]) corners.push(new THREE.Vector3(x, y, z))
     const p = new THREE.Vector3()
     // trả về chiều cao bàn trên màn hình (NDC) nếu vừa khung, ngược lại -1
     const fits = (sph: THREE.Spherical, t: THREE.Vector3) => {
@@ -688,9 +745,9 @@ export class BoardScene {
     if (mv.kicked) base[mv.kicked.seat][mv.kicked.horse] = mv.kicked.from
     this.disp = base
     // ngựa bị đá trước đó (nếu còn bay) về ngay vị trí
-    const steps = stepsBetween(mv.from, mv.to)
-    const path = [world(cellOf(mv.seat, mv.horse, mv.from), restY(mv.from))]
-    for (const p of steps) path.push(world(cellOf(mv.seat, mv.horse, p), restY(p)))
+    const steps = stepsBetween(mv.from, mv.to, this.geo.spec.gate)
+    const path = [world(this.geo.at(mv.seat, mv.horse, mv.from), restY(mv.from))]
+    for (const p of steps) path.push(world(this.geo.at(mv.seat, mv.horse, p), restY(p)))
     this.anim = { mv, path, t0: performance.now(), lastIdx: -1, landed: false }
     this.setHover(null)
   }
@@ -701,7 +758,7 @@ export class BoardScene {
     if (g) this.disp = g.horses.map((r) => [...r])
     if (this.props) {
       const occupied = new Set<number>()
-      for (let s = 0; s < SEATS; s++) for (let h = 0; h < HORSES; h++) if (this.props.room.seats[s] && onPath(this.disp[s][h])) occupied.add(globalIndex(s, this.disp[s][h]))
+      for (let s = 0; s < this.geo.spec.seats; s++) for (let h = 0; h < this.geo.spec.horses; h++) if (this.props.room.seats[s] && onPath(this.disp[s][h])) occupied.add(globalIndex(s, this.disp[s][h], this.geo.spec.loop))
       this.paintCells(!!this.props.gifts, occupied)
     }
     this.settling = true
@@ -799,7 +856,7 @@ export class BoardScene {
     const turn = this.props?.room.game?.turn ?? -1
     const mv = h !== null ? this.movableMap.get(h) : undefined
     if (mv && turn >= 0) {
-      const c = cellOf(turn, mv.horse, mv.to)
+      const c = this.geo.at(turn, mv.horse, mv.to)
       world(c, restY(mv.to) + 0.012, this.target.position)
       this.targetMat.color.set(COLORS[turn].main)
       this.targetRingMat.color.set(COLORS[turn].dark)
@@ -840,7 +897,9 @@ export class BoardScene {
     this.camera.updateProjectionMatrix()
     if (this.viewSeat >= 0 && Math.abs(w / h - this.fitAspect) > 0.02) {
       this.fitAspect = w / h
+      this.theta = this.viewTheta()
       this.applyPreset(false)
+      if (this.geo.big && this.props) this.update(this.props) // chữ trên bàn xoay theo hướng nhìn mới
     }
     this.markDirty()
     this.render()
@@ -896,7 +955,7 @@ export class BoardScene {
     let flyingKey = -1
     if (a) {
       const mv = a.mv
-      movingKey = mv.seat * HORSES + mv.horse
+      movingKey = mv.seat * this.geo.spec.horses + mv.horse
       const n = a.path.length - 1
       const e = now - a.t0 - 60
       const mp = this.pieces[movingKey]
@@ -933,11 +992,11 @@ export class BoardScene {
               sfx.kick()
               this.addBoom(a.path[n])
               this.cb.onKick?.()
-              const kp = this.pieces[mv.kicked.seat * HORSES + mv.kicked.horse]
+              const kp = this.pieces[mv.kicked.seat * this.geo.spec.horses + mv.kicked.horse]
               a.fly = {
                 t0: now,
                 from: kp.anchor.position.clone(),
-                to: world(cellOf(mv.kicked.seat, mv.kicked.horse, STABLE), restY(STABLE)),
+                to: world(this.geo.at(mv.kicked.seat, mv.kicked.horse, STABLE), restY(STABLE)),
                 heading: kp.heading,
               }
               this.disp[mv.kicked.seat][mv.kicked.horse] = STABLE
@@ -950,7 +1009,7 @@ export class BoardScene {
       }
       if (a.fly && this.anim) {
         const kv = a.mv.kicked!
-        flyingKey = kv.seat * HORSES + kv.horse
+        flyingKey = kv.seat * this.geo.spec.horses + kv.horse
         const kp = this.pieces[flyingKey]
         const k = Math.min(1, (now - a.fly.t0) / FLY_MS)
         const ek = easeInOut(k)
@@ -961,7 +1020,7 @@ export class BoardScene {
         kp.body.rotation.x = Math.sin(Math.PI * k) * 0.9
         if (k >= 1) {
           kp.body.rotation.x = 0
-          kp.heading = restHeading(kv.seat, kv.horse, STABLE) + Math.PI * 4
+          kp.heading = restHeading(this.geo, kv.seat, kv.horse, STABLE) + Math.PI * 4
           this.addDust(a.fly.to, kv.seat)
           this.finishAnim()
         }
@@ -978,14 +1037,14 @@ export class BoardScene {
       const pos = this.disp[p.seat]?.[p.horse] ?? STABLE
       const can = !this.anim && p.seat === turn && this.movableMap.has(p.horse)
       if (i !== movingKey && i !== flyingKey) {
-        const tgt = world(cellOf(p.seat, p.horse, pos), restY(pos), tmpV)
+        const tgt = world(this.geo.at(p.seat, p.horse, pos), restY(pos), tmpV)
         const k = 1 - Math.exp(-dt * 14)
         const d = p.anchor.position.distanceTo(tgt)
         if (d > 0.002) {
           p.anchor.position.lerp(tgt, k)
           settling = true
         } else p.anchor.position.copy(tgt)
-        const hh = this.viewHeading(restHeading(p.seat, p.horse, pos))
+        const hh = this.viewHeading(restHeading(this.geo, p.seat, p.horse, pos))
         const nh = lerpAngle(p.heading, hh, Math.min(1, dt * 8))
         if (Math.abs(nh - p.heading) > 0.001) settling = true
         p.heading = nh
