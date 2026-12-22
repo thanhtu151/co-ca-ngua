@@ -32,10 +32,41 @@ function audio(): { ctx: AudioContext; out: GainNode } | null {
   }
 }
 
+const WAKE_MS = 1000
+let askedAt = -Infinity
+
 /** Trình duyệt chỉ cho phát tiếng sau khi người dùng chạm vào trang */
 export function wakeAudio(): void {
   const a = audio()
-  if (a && a.ctx.state !== 'running') a.ctx.resume().catch(() => {})
+  if (!a || a.ctx.state === 'running') return
+  askedAt = performance.now()
+  a.ctx.resume().catch(() => {})
+}
+
+/**
+ * iPhone mặc định cho WebAudio im theo nút gạt im lặng; kiểu 'playback' (iOS 17 trở lên) thì vẫn kêu.
+ * `mix`: quản trò đang mở nhạc bằng app khác trên cùng máy, nên không giành loa của app đó.
+ */
+export function setAudioSession(mix: boolean | null): void {
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+  try {
+    if (session) session.type = mix === null ? 'auto' : mix ? 'ambient' : 'playback'
+  } catch {
+    /* trình duyệt không hỗ trợ */
+  }
+}
+
+/** Chạm hay gõ phím ở bất cứ đâu cũng mở tiếng: người chỉ ngồi nghe không phải tìm nút. Trả về hàm gỡ. */
+export function wakeOnTouch(): () => void {
+  // iOS không tính pointerdown là thao tác mở tiếng nên phải nghe cả lúc nhấc tay
+  const events = ['touchend', 'pointerup', 'click', 'keydown'] as const
+  const shown = () => document.visibilityState === 'visible' && ctx && wakeAudio()
+  for (const e of events) window.addEventListener(e, wakeAudio, { capture: true, passive: true })
+  document.addEventListener('visibilitychange', shown)
+  return () => {
+    for (const e of events) window.removeEventListener(e, wakeAudio, { capture: true })
+    document.removeEventListener('visibilitychange', shown)
+  }
 }
 export function audioReady(): boolean {
   return audio()?.ctx.state === 'running'
@@ -83,7 +114,9 @@ function drum(a: { ctx: AudioContext; out: GainNode }, i: number, t: number): ()
 /** Phát một nốt sau `delay` giây. Trả về hàm dừng. */
 export function playNote(midi: number, voice: number, dur = 0.5, delay = 0): () => void {
   const a = isMuted() ? null : audio()
-  if (!a || a.ctx.state !== 'running') return () => {}
+  if (!a) return () => {}
+  // vừa chạm xong thì loa còn đang mở: cứ xếp nốt vào hàng, loa mở là kêu. Để lâu thì bỏ, kẻo dồn tiếng.
+  if (a.ctx.state !== 'running' && performance.now() - askedAt > WAKE_MS) return () => {}
   const t = a.ctx.currentTime + Math.max(0, delay)
   if (voice === DRUM) return drum(a, midi - DRUM_BASE, t)
   const f = 440 * 2 ** ((midi - 69) / 12)

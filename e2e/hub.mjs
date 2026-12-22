@@ -327,6 +327,36 @@ async function playTug(mode, n, bots) {
 }
 
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
+async function playSongsListen() {
+  log('== Đoán Bài Hát: nghe và đoán ==')
+  const { A, others } = await setup('/doan-nhac', 2, -1, 1)
+  const B = others[0]
+  // iPhone: người nghe chỉ chạm vào trang, không bấm nút tiếng nào
+  for (const P of [A, B]) await P.evaluate(() => {
+    const start = OscillatorNode.prototype.start
+    window.__notes = 0
+    OscillatorNode.prototype.start = function (t) { if (this.context.state === 'running') window.__notes++; return start.call(this, t) }
+  })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.dn-notes span')
+  await B.waitForSelector('.dn-notes span')
+  await B.locator('.dn-round').tap()
+  await sleep(3500)
+  assert((await A.evaluate(() => window.__notes)) > 0, 'nghe và đoán: máy chủ phòng tự có tiếng')
+  assert((await B.evaluate(() => window.__notes)) > 0, 'nghe và đoán: người nghe chạm vào đâu cũng mở tiếng')
+  assert(!(await A.locator('.dn-keys').count()), 'nghe và đoán: không ai phải gõ đàn')
+  const [x, y] = await Promise.all([A, B].map((P) => P.locator('.dn-side input').isEnabled()))
+  assert(x && y, 'nghe và đoán: cả hai đều đoán được')
+  assert(await B.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'nghe và đoán: vừa điện thoại nhỏ')
+  await A.screenshot({ path: `${OUT}/doannhac-auto.png` })
+  await B.screenshot({ path: `${OUT}/doannhac-auto-phone.png` })
+  await A.getByRole('button', { name: /Bỏ qua lượt này/ }).click()
+  await A.getByRole('button', { name: /Sang lượt tiếp/ }).click()
+  await B.waitForSelector('.dn-round:has-text("2/10")')
+  assert(true, 'nghe và đoán: sang bài 2')
+  await A.context().close(); await B.context().close()
+}
+
 async function playSongsHost() {
   log('== Đoán Bài Hát: quản trò mở nhạc ==')
   const { A, others } = await setup('/doan-nhac', 2, -1, 1)
@@ -398,9 +428,16 @@ async function playSongs() {
   })
   await A.locator('.gh-seat >> nth=2 >> text=Thêm máy').click()
   await sleep(400)
+  await B.locator('text=Thử tiếng').tap()
+  await sleep(700)
+  assert(await B.evaluate(() => window.__peak > 0.05), 'nhạc: thử tiếng ngay lần chạm đầu ở phòng chờ')
+  await B.waitForSelector('.dn-check small')
+  await B.screenshot({ path: `${OUT}/doannhac-check-phone.png`, fullPage: true })
+  await sleep(600)
+  await B.evaluate(() => { window.__peak = 0 })
   await A.selectOption('.gh-opts select >> nth=0', '2')
   await A.selectOption('.gh-opts select >> nth=1', '45')
-  assert((await A.inputValue('.gh-opts select >> nth=2')) === 'tune', 'nhạc: mặc định chỉ bài có giai điệu')
+  assert((await A.inputValue('.gh-opts select >> nth=2')) === 'listen', 'nhạc: mặc định game tự phát nhạc')
   await A.selectOption('.gh-opts select >> nth=2', 'mix')
   await A.screenshot({ path: `${OUT}/doannhac-lobby.png` })
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
@@ -545,6 +582,7 @@ try {
     await playTug('solo', 4, 0)
   }
   if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
+  if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
   if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {

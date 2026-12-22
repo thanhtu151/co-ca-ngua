@@ -2,3 +2,5 @@
 export { DoanNhac, deadline } from './logic'
 export type { DNAction, DNState } from './logic'
 export { DoanNhacBoard } from './Board'
+export { SoundCheck } from './SoundCheck'
+export { setAudioSession, wakeOnTouch } from './synth'
