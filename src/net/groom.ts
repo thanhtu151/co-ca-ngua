@@ -18,6 +18,7 @@ import {
   onChildRemoved,
   onValue,
   set,
+  get,
   push,
   remove,
   update,
@@ -33,7 +34,7 @@ import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyEr
 import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { keepPresence, leaveRoom, watchPresent } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi' | 'xidach'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -247,6 +248,27 @@ export interface GSignal {
   n: number
 }
 
+/** Xì dách: đang nặn lá i tới p phần trăm (o = nhấc từ mép nào), và món e vừa thả cho ghế to, lần thứ n */
+export interface GNan {
+  k: number
+  i: number
+  p: number
+  o: number
+  e: number
+  to: number
+  n: number
+}
+
+/** Xì dách: kho bài kín của một ván (luật `gsec`). Máy này xào, máy kia kinh, nên không ai biết bài của người khác. */
+export interface GVault {
+  /** by = ai đã xào, cut = ai đã kinh; '' = chưa */
+  watch(cb: (s: { by: string; cut: string }) => void): () => void
+  shuffle(who: Record<number, string>): Promise<void>
+  cut(): Promise<void>
+  /** Đọc lá thứ i của một ghế; máy chủ từ chối nếu chưa được xem */
+  peek(seat: number, i: number): Promise<number>
+}
+
 export interface GameConn {
   kind: GameKind
   subscribe(cb: (room: GRoom | null) => void): () => void
@@ -270,6 +292,10 @@ export interface GameConn {
   // hướng ngắm và cảm xúc (chỉ game bắn bi)
   onSignals(cb: (all: Record<number, GSignal>) => void): () => void
   sendSignal(seat: number, m: GSignal): void
+  // xì dách: động tác nặn bài, đồ ném qua lại, và kho bài kín
+  onNans(cb: (all: Record<number, GNan>) => void): () => void
+  sendNan(seat: number, m: GNan): void
+  vault(rid: string): GVault
   // tiếng đàn (chỉ game đoán bài hát)
   onNotes(cb: (b: GNotes) => void): () => void
   sendNotes(b: GNotes): void
@@ -286,6 +312,19 @@ export interface GameConn {
   close(): void
 }
 
+/** Trộn 0..n-1 bằng bộ sinh số khó đoán của trình duyệt */
+export function secretShuffle(n: number): number[] {
+  const out = Array.from({ length: n }, (_, i) => i)
+  const r = crypto.getRandomValues(new Uint32Array(n))
+  for (let i = n - 1; i > 0; i--) {
+    const j = r[i] % (i + 1)
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
+/** 8 ghế, mỗi ghế tối đa 5 lá */
+const VAULT_SLOTS = 40
+
 /** `renewed`: phòng chờ mới thay cho phòng cũ đã bỏ trống quá lâu */
 export function connectGame(kind: GameKind, code: string, myId: string, renewed: (old: GRoom) => GRoom): GameConn {
   const cloud = isCloudCode(code) ? cloudDb(code) : null
@@ -297,6 +336,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
   const arenas = new Set<string>()
+  const vaults = new Set<string>()
   const arenaRoot = kind === 'tatlon' ? 'glon' : kind === 'caulong' ? 'gcau' : kind === 'cuopco' ? 'gflag' : kind === 'sungnuoc' ? 'gwater' : kind === 'nammuoi' ? 'ghide' : 'gbomb'
   const life = keepPresence(
     d,
@@ -451,6 +491,67 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
     },
     sendSignal(seat, m) {
       set(ref(d, `gbi/${code}/${seat}`), m).catch(() => {})
+    },
+    onNans(cb) {
+      return onValue(
+        ref(d, 'gnan/' + code),
+        (s) => {
+          const out: Record<number, GNan> = {}
+          s.forEach((c) => {
+            const v = c.val() || {}
+            const n = (x: unknown) => Number(x) || 0
+            out[Number(c.key)] = { k: n(v.k), i: n(v.i), p: n(v.p), o: n(v.o), e: n(v.e), to: n(v.to), n: n(v.n) }
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    sendNan(seat, m) {
+      set(ref(d, `gnan/${code}/${seat}`), m).catch(() => {})
+    },
+    vault(rid) {
+      const base = `gsec/${code}/${rid}`
+      const old = [...vaults].filter((x) => x !== rid)
+      vaults.add(rid)
+      return {
+        watch(cb) {
+          const now = { by: '', cut: '' }
+          const offs = [
+            onValue(ref(d, base + '/by'), (s) => cb(Object.assign(now, { by: String(s.val() || '') })), () => {}),
+            onValue(ref(d, base + '/b/by'), (s) => cb(Object.assign(now, { cut: String(s.val() || '') })), () => {}),
+          ]
+          return () => offs.forEach((f) => f())
+        },
+        async shuffle(who) {
+          // dọn kho của các ván trước
+          for (const r of old) {
+            vaults.delete(r)
+            remove(ref(d, `gsec/${code}/${r}`)).catch(() => {})
+          }
+          const a = Object.fromEntries(secretShuffle(52).slice(0, VAULT_SLOTS).map((c, j) => [j, c]))
+          await set(ref(d, base), { by: myId, who, a })
+        },
+        async cut() {
+          const at = secretShuffle(VAULT_SLOTS)
+          const p: Record<number, Record<number, number>> = {}
+          const q: Record<number, { s: number; i: number }> = {}
+          at.forEach((j, k) => {
+            const s = Math.floor(k / 5)
+            const i = k % 5
+            ;(p[s] ??= {})[i] = j
+            q[j] = { s, i }
+          })
+          await set(ref(d, base + '/b'), { by: myId, p, q })
+        },
+        async peek(seat, i) {
+          const j = (await get(ref(d, `${base}/b/p/${seat}/${i}`))).val()
+          if (typeof j !== 'number') throw new Error('chưa có bài')
+          const c = (await get(ref(d, `${base}/a/${j}`))).val()
+          if (typeof c !== 'number') throw new Error('chưa có bài')
+          return c
+        },
+      }
     },
     onNotes(cb) {
       return onChildAdded(

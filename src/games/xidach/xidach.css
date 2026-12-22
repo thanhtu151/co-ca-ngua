@@ -1,0 +1,167 @@
+/* ---------- Xì Dách ---------- */
+.xd-root {
+  --ink: #3a2a14; --cream: #fffaf0; --felt: #1e7a4c; --felt2: #155c39; --gold: #f6c23e;
+  position: relative; width: min(1000px, 100%); margin: 0 auto; padding: 10px; color: #fff;
+  display: flex; flex-direction: column; gap: 10px;
+  background: radial-gradient(ellipse at 50% 40%, #2b9460 0, var(--felt) 45%, var(--felt2) 100%);
+  border: 3px solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink), inset 0 0 0 5px #8a5a2c;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.xd-svg { display: block; width: 100%; height: auto; }
+.xd-top { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; align-items: center; gap: 10px; padding: 8px 12px 12px; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 16px; overflow: hidden; }
+.xd-round { font-size: .9rem; white-space: nowrap; }
+.xd-status { margin: 0; text-align: center; font-weight: 800; line-height: 1.25; }
+.xd-clock { font-weight: 900; font-size: 1.3rem; text-align: right; font-variant-numeric: tabular-nums; }
+.xd-hurry { color: #c8322b; animation: xdPulse .5s infinite alternate; }
+.xd-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--gold); transform-origin: left; transition: transform .25s linear; }
+
+/* chỗ ngồi */
+.xd-ring { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.xd-seat { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 7px; border-radius: 16px; background: rgba(0,0,0,.2); border: 2px solid rgba(255,255,255,.14); }
+.xd-seat.xd-cai { background: rgba(246,194,62,.2); border-color: var(--gold); }
+.xd-seat.xd-aim { box-shadow: 0 0 0 3px #fff; }
+.xd-gone { opacity: .6; }
+.xd-who { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 40px; padding: 0; background: none; border: 0; color: inherit; text-align: left; }
+.xd-av { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--c); border: 2px solid var(--ink); color: #fff; font-weight: 900; }
+.xd-id { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.xd-id b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92rem; }
+.xd-id small { font-size: .78rem; opacity: .85; white-space: nowrap; }
+.xd-robot { font-style: normal; }
+.xd-badge, .xd-stake { flex: none; font-style: normal; font-weight: 900; font-size: .72rem; border: 2px solid var(--ink); color: var(--ink); background: var(--gold); border-radius: 8px; padding: 2px 6px; }
+.xd-stake { border-radius: 999px; background: #fff; }
+.xd-minis { display: flex; min-height: 60px; padding-left: 2px; }
+.xd-mini { flex: none; width: 43px; margin-right: -11px; transform-origin: 50% 100%; animation: xdDeal .4s calc(var(--i) * .1s) backwards; filter: drop-shadow(0 2px 1px rgba(0,0,0,.25)); }
+.xd-mini.xd-up { margin-right: -7px; animation: xdFlip .45s calc(var(--i) * .16s) backwards; }
+.xd-mini.xd-nan { transform: translateY(calc(var(--p) * -12px)) perspective(160px) rotateX(calc(var(--p) * 55deg)); transition: transform .25s; animation: none; z-index: 2; }
+.xd-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 22px; font-size: .82rem; }
+.xd-tag { opacity: .9; }
+.xd-val { padding: 1px 8px; border-radius: 999px; background: var(--cream); color: var(--ink); }
+.xd-val.xd-quac, .xd-val.xd-non { background: #4b4038; color: #fff; }
+.xd-val.xd-bang, .xd-val.xd-dach, .xd-val.xd-linh { background: var(--gold); }
+.xd-dead .xd-svg { filter: grayscale(.8) brightness(.85); }
+.xd-delta { font-size: .95rem; white-space: nowrap; }
+.xd-plus { color: #ffe27a; } .xd-minus { color: #ffc4b8; }
+.xd-check { position: absolute; right: 7px; bottom: 7px; min-height: 40px; animation: xdGlow .7s infinite alternate; }
+.xd-hit { position: absolute; left: 50%; top: 30%; font-size: 40px; pointer-events: none; z-index: 5; animation: xdHit 1.5s ease-out both; }
+.xd-hit-big { display: flex; flex-direction: column; align-items: center; font-size: 62px; }
+.xd-hit-big small { font-size: .85rem; font-weight: 800; background: var(--cream); color: var(--ink); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.xd-say { position: absolute; left: 34px; top: -9px; z-index: 6; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 12px; padding: 2px 9px; font-size: .8rem; font-weight: 800; white-space: nowrap; animation: xdPop .25s ease-out; pointer-events: none; }
+
+/* đông người thì mỗi chỗ thấp lại */
+.xd-many .xd-minis { min-height: 46px; } .xd-many .xd-mini { width: 33px; } .xd-many .xd-seat { gap: 2px; padding: 5px 7px; }
+
+/* giữa bàn */
+.xd-stage { position: relative; min-height: 340px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.xd-stage p { margin: 0; text-align: center; }
+.xd-note { font-size: .92rem; line-height: 1.35; }
+.xd-odds { font-weight: 800; font-size: 1.02rem; line-height: 1.35; padding: 5px 14px; border-radius: 999px; background: rgba(0,0,0,.25); }
+.xd-row { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.xd-hand { display: flex; justify-content: center; }
+.xd-card { flex: none; width: 88px; margin-left: -34px; filter: drop-shadow(0 3px 2px rgba(0,0,0,.3)); animation: xdDeal .35s calc(var(--i) * .08s) backwards; }
+.xd-card:first-child { margin-left: 0; }
+.xd-mine { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+.xd-total { font-size: 1.25rem; padding: 3px 16px; border-radius: 999px; background: var(--cream); color: var(--ink); border: 2px solid var(--ink); }
+.xd-total.xd-quac { background: #c8322b; color: #fff; }
+.xd-total.xd-bang, .xd-total.xd-dach, .xd-total.xd-linh { background: var(--gold); }
+.xd-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.xd-acts .btn { min-height: 48px; min-width: 124px; font-size: 1rem; }
+
+/* nặn bài */
+.xd-blown { position: relative; }
+.xd-squeeze { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.xd-big { position: relative; width: 168px; aspect-ratio: 100 / 140; cursor: grab; touch-action: none; border-radius: 14px; outline-offset: 4px; }
+.xd-big.xd-held { cursor: grabbing; }
+.xd-big.xd-wait { opacity: .75; cursor: progress; }
+.xd-view { width: 108px; cursor: default; }
+.xd-paper { position: absolute; inset: 0; }
+.xd-side { position: absolute; inset: 0; transform-origin: 0 0; }
+.xd-lift { position: absolute; inset: 0; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); pointer-events: none; }
+.xd-curl { position: absolute; inset: 0; background: linear-gradient(100deg, rgba(58,42,20,.13), rgba(255,255,255,0) 45%, rgba(58,42,20,.13)); }
+.xd-windy { animation: xdWind .5s ease-in-out 2; }
+.xd-finger { position: absolute; left: 50%; bottom: -16px; font-size: 34px; pointer-events: none; animation: xdTug 1.7s ease-in-out infinite; }
+.xd-read { min-height: 1.5em; font-weight: 800; }
+.xd-read.on { color: #ffe27a; animation: xdPop .25s ease-out; }
+.xd-spot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.xd-guess, .xd-result { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; padding: 8px 14px; border-radius: 16px; background: rgba(0,0,0,.22); font-size: .92rem; }
+.xd-guess .btn { min-height: 40px; }
+.xd-result > b { font-size: 1.4rem; }
+.xd-result .btn { min-height: 44px; }
+
+/* đặt xu, kinh bài */
+.xd-bets { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.xd-chip { width: 66px; height: 66px; border-radius: 50%; border: 6px dashed #fff; background: var(--k); color: #fff; font-weight: 900; font-size: 1.1rem; box-shadow: 0 0 0 3px var(--ink), 0 6px 0 3px var(--ink); transition: transform .12s; }
+.xd-chip-20 { --k: #2d86c5; } .xd-chip-50 { --k: #2a8f50; } .xd-chip-100 { --k: #c8322b; } .xd-chip-200 { --k: #3a2a14; }
+.xd-chip.on { transform: translateY(-7px); box-shadow: 0 0 0 3px var(--ink), 0 0 0 7px var(--gold), 0 13px 0 3px rgba(0,0,0,.25); }
+.xd-chip:disabled { opacity: .35; cursor: not-allowed; }
+.xd-cut { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 8px; }
+.xd-deck { position: relative; width: 92px; height: 150px; }
+.xd-half { position: absolute; left: 0; width: 92px; transition: transform .5s cubic-bezier(.3,1.4,.5,1); filter: drop-shadow(0 4px 0 #e8dcc0) drop-shadow(0 3px 2px rgba(0,0,0,.35)); }
+.xd-low { top: 14px; } .xd-half.xd-upper { top: 0; transform: translateY(calc(var(--at) * -14px)) rotate(calc((var(--at) - .5) * 16deg)); }
+.xd-cut-done .xd-half.xd-upper { animation: xdCut .9s ease-in-out both; }
+.xd-mixing .xd-half.xd-upper { animation: xdMix .34s ease-in-out infinite alternate; }
+.xd-mixing .xd-low { animation: xdMix .34s ease-in-out infinite alternate-reverse; }
+.xd-cutbar { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.xd-cutbar input { width: min(280px, 78vw); height: 40px; accent-color: var(--gold); touch-action: none; }
+
+/* của mình */
+.xd-self { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.xd-self .xd-seat { background: rgba(255,255,255,.14); }
+.xd-self .xd-minis { min-height: 0; } .xd-self .xd-mini { display: none; }
+.xd-emotes { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.xd-to { grid-column: 1 / -1; font-size: .82rem; }
+.xd-emote { min-height: 48px; padding: 4px 2px; border-radius: 12px; border: 2px solid var(--ink); background: var(--cream); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.xd-emote span { font-size: 21px; line-height: 1.1; } .xd-emote small { font-size: .68rem; font-weight: 700; line-height: 1.1; }
+.xd-emote:active { transform: translateY(2px); }
+
+.xd-flash { position: absolute; left: 50%; top: 42%; z-index: 8; pointer-events: none; white-space: nowrap; font-size: clamp(2rem, 7vw, 3.4rem); font-weight: 900; color: var(--gold); -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; animation: xdFlash 1.9s ease-out both; }
+.xd-flash.bad { color: #ff7a66; }
+
+.xd-over { position: absolute; inset: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start; padding: 70px 12px 12px; background: rgba(15,58,37,.82); border-radius: 22px; }
+.xd-over-card { width: min(460px, 100%); max-height: 100%; overflow: auto; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 22px; padding: 16px; box-shadow: 0 6px 0 var(--ink); animation: xdPop .35s ease-out; }
+.xd-over-card h2 { margin: 0 0 10px; text-align: center; }
+.xd-over-card ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.xd-over-card li { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 12px; background: #fff; border: 2px solid #ecdcbc; }
+.xd-over-card li.me { border-color: var(--gold); background: #fff4d2; }
+.xd-place { font-weight: 900; width: 1.2em; }
+
+@keyframes xdDeal { from { opacity: 0; transform: translate(60px, -90px) rotate(30deg); } }
+@keyframes xdFlip { from { transform: scaleX(0); } }
+@keyframes xdPulse { to { transform: scale(1.06); } }
+@keyframes xdGlow { to { box-shadow: 0 0 0 4px var(--gold), 0 3px 0 var(--ink); } }
+@keyframes xdPop { from { transform: scale(.6); opacity: 0; } }
+@keyframes xdHit { 0% { transform: translate(-50%, 130px) scale(.4); opacity: 0; } 30% { transform: translate(-50%, -8px) scale(1.25); opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(-50%, -26px) scale(1); opacity: 0; } }
+@keyframes xdWind { 0%, 100% { transform: none; } 30% { transform: translateX(7px) rotate(4deg) skewX(-4deg); } 65% { transform: translateX(-5px) rotate(-3deg) skewX(3deg); } }
+@keyframes xdTug { 0%, 100% { transform: translate(-50%, 0); } 55% { transform: translate(-50%, -34px); } }
+@keyframes xdMix { from { transform: translateX(-15px) rotate(-5deg); } to { transform: translateX(15px) rotate(5deg); } }
+@keyframes xdCut { 45% { transform: translate(74px, -12px) rotate(9deg); } 100% { transform: translate(0, 14px); } }
+@keyframes xdFlash { 0% { transform: translate(-50%, -50%) scale(.3) rotate(-9deg); opacity: 0; } 18% { transform: translate(-50%, -50%) scale(1.15) rotate(-4deg); opacity: 1; } 80% { transform: translate(-50%, -50%) scale(1) rotate(-4deg); opacity: 1; } 100% { transform: translate(-50%, -70%) scale(1); opacity: 0; } }
+
+@media (max-width: 640px) {
+  .xd-root { padding: 8px; gap: 8px; border-radius: 20px; }
+  .xd-ring { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .xd-seat { padding: 5px 6px; gap: 3px; }
+  .xd-av { width: 28px; height: 28px; font-size: .85rem; }
+  .xd-mini { width: 36px; margin-right: -12px; } .xd-mini.xd-up { margin-right: -8px; }
+  .xd-minis { min-height: 50px; }
+  .xd-stage { min-height: 316px; gap: 8px; }
+  .xd-row { gap: 12px; }
+  .xd-row .xd-card { width: 62px; margin-left: -38px; } .xd-row .xd-card:first-child { margin-left: 0; }
+  .xd-big { width: 150px; } .xd-view { width: 88px; }
+  .xd-self { grid-template-columns: minmax(0, 1fr); }
+  .xd-emotes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .xd-phase-bet .xd-ring .xd-minis { min-height: 0; }
+  /* đông người: thu gọn để còn chỗ nặn bài */
+  .xd-ring.xd-many { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .xd-many .xd-seat { padding: 3px 5px; border-radius: 11px; }
+  .xd-many .xd-av, .xd-many .xd-robot { display: none; }
+  .xd-many .xd-who { position: relative; } .xd-many .xd-stake, .xd-many .xd-badge { position: absolute; right: -2px; top: -1px; }
+  .xd-many .xd-who { gap: 3px; } .xd-many .xd-id b { font-size: .76rem; padding-right: 22px; } .xd-many .xd-id small { font-size: .68rem; }
+  .xd-many .xd-badge, .xd-many .xd-stake { font-size: .62rem; padding: 1px 4px; border-width: 1px; }
+  .xd-many .xd-minis { min-height: 33px; } .xd-many .xd-mini { width: 23px; margin-right: -9px; } .xd-many .xd-mini.xd-up { margin-right: -8px; }
+  .xd-many .xd-foot { min-height: 18px; font-size: .68rem; flex-wrap: wrap; gap: 0 4px; line-height: 1.25; }
+  .xd-many .xd-val { padding: 0 5px; } .xd-many .xd-delta { font-size: .76rem; }
+  .xd-many .xd-check { left: 3px; right: 3px; bottom: 3px; padding: 3px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xd-root *, .xd-root { animation-duration: .01s !important; }
+}

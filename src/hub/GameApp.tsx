@@ -45,6 +45,7 @@ import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadlin
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import { BanBi, BanBiBoard, DEFAULT_TURNS, TURN_CHOICES, deadline as biDeadline, type BBiAction, type BBiState } from '../games/banbi'
+import { DEFAULT_ROUNDS as XD_ROUNDS, ROUND_CHOICES as XD_ROUND_CHOICES, XiDach, XiDachBoard, type XDAction, type XDState } from '../games/xidach'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -131,6 +132,29 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Có 20 giây kéo xu thả vào Bầu, Cua, Tôm, Cá, Gà, Nai. Hết giờ thì nhà cái kéo nắp mở bát; không có nhà cái thì người đặt nhiều nhất được mở.</li>
         <li>Con vật ra bao nhiêu mặt thì được trả bấy nhiêu lần tiền đặt. Con vật được lì xì ra thì trả gấp đôi.</li>
         <li>Thắng 3 ván liền được thưởng 50 xu. Hết xu thì được mừng tuổi 200 xu một lần. Lúc chờ thì thả cảm xúc trêu nhau cho vui.</li>
+      </ul>
+    ),
+  },
+  xidach: {
+    def: XiDach,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // bàn tự canh giờ (games/xidach/useTable)
+    ownBot: true,
+    defaults: { rounds: XD_ROUNDS, banker: 'rotate' },
+    rules: (
+      <ul>
+        <li>Chơi bằng xu ảo, mỗi người có 1.000 xu. Không dùng tiền thật.</li>
+        <li>Mỗi ván một người làm cái, những người khác là tay con và đặt 20 tới 200 xu. Mỗi người được chia 2 lá úp, chỉ mình thấy.</li>
+        <li>Nặn bài: kéo mép lá bài để hé dần. Kéo cạnh bên thì đếm được nút trên cạnh, thấy viền là J, Q, K. Kéo quá nửa rồi thả tay thì lật. Máy tính dùng được phím mũi tên và Enter.</li>
+        <li>J, Q, K tính 10. Át tính 1, 10 hoặc 11 khi có tới 3 lá, tính 1 khi có từ 4 lá.</li>
+        <li>Mọi tay con rút bài cùng lúc, tối đa 5 lá. Tay con phải đủ 16 điểm mới được dằn, nhà cái đủ 15. Quá 21 là quắc, nhưng cứ úp bài, chưa ai biết.</li>
+        <li>Nhà cái rút sau cùng. Đủ tuổi rồi thì được xét từng người, xong vẫn rút tiếp được để đấu với những người còn lại.</li>
+        <li>Xì bàng (2 Át) ăn 3 lần. Xì dách (Át với 10, J, Q, K) và ngũ linh (5 lá không quá 21) ăn 2 lần. Còn lại so điểm, ăn 1 lần. Bằng điểm hoặc cùng quắc thì hoà.</li>
+        <li>Dằn xong thì đoán xem nhà cái có quắc không, trúng được 20 xu. Lúc nào cũng thổi phù phù, chọc nhau, ném cà chua được.</li>
+        <li>Hết xu thì được vay 300 xu, cuối buổi trừ lại. Hết số ván, ai nhiều xu nhất thì thắng.</li>
+        <li>Mất kết nối thì bài giữ nguyên như lúc đó, tới lúc lật thì so như thường.</li>
       </ul>
     ),
   },
@@ -961,6 +985,11 @@ function GameRoomView({
   const onSignals = useCallback((cb: Parameters<GameConn['onSignals']>[0]) => conn.onSignals(cb), [conn])
   const sendSignal = useCallback((seat: number, m: Parameters<GameConn['sendSignal']>[1]) => conn.sendSignal(seat, m), [conn])
 
+  // xì dách: kho bài kín và động tác nặn
+  const vault = useCallback((rid: string) => conn.vault(rid), [conn])
+  const onNans = useCallback((cb: Parameters<GameConn['onNans']>[0]) => conn.onNans(cb), [conn])
+  const sendNan = useCallback((seat: number, m: Parameters<GameConn['sendNan']>[1]) => conn.sendNan(seat, m), [conn])
+
   // đặt bom: mỗi hiệp một đường riêng
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
@@ -1130,6 +1159,24 @@ function GameRoomView({
       board = <HoMotBoard state={state as HMState} seats={boardSeats} mySeat={mySeat} onAction={(a: HMAction) => act(mySeat, a)} />
     else if (kind === 'baucua')
       board = <BauCuaBoard state={state as BCState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: BCAction) => act(mySeat, a)} />
+    else if (kind === 'xidach')
+      board = (
+        <XiDachBoard
+          state={state as XDState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          myId={myId}
+          ids={seatIds}
+          driver={driver}
+          absent={absentSeats}
+          now={now}
+          getNow={getNow}
+          vault={vault}
+          onNans={onNans}
+          sendNan={sendNan}
+          act={act as (seat: number, a: XDAction) => void}
+        />
+      )
     else if (kind === 'masoi')
       board = <MaSoiBoard state={state as MSState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: MSAction) => act(mySeat, a)} />
     else if (kind === 'keoco')
@@ -1582,6 +1629,37 @@ function GameRoomView({
                     <option value="none">Không có, nhà chung trả</option>
                   </select>
                 </label>
+              </div>
+            )}
+            {kind === 'xidach' && (
+              <div className="gh-opts">
+                {(
+                  [
+                    ['Số ván', 'rounds', XD_ROUNDS, XD_ROUND_CHOICES.map((n) => [n, `${n} ván`])],
+                    ['Nhà cái', 'banker', 'rotate', [['rotate', 'Xoay vòng mỗi ván'], ['steal', 'Được xì dách thì giành cái']]],
+                  ] as [string, string, string | number, [string | number, string][]][]
+                ).map(([label, key, def, choices]) => (
+                  <label key={key}>
+                    {label}
+                    <select
+                      value={String(room.opts[key] ?? def)}
+                      disabled={!isHost}
+                      onChange={(e) => {
+                        const v = typeof def === 'number' ? Number(e.target.value) : e.target.value
+                        mutateLobby((r) => {
+                          r.opts = { ...r.opts, [key]: v }
+                          return r
+                        })
+                      }}
+                    >
+                      {choices.map(([v, text]) => (
+                        <option key={v} value={v}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
               </div>
             )}
             {kind === 'keoco' && (
