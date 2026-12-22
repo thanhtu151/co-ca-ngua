@@ -9,6 +9,7 @@ import {
   connectDatabaseEmulator,
   ref,
   runTransaction,
+  onChildAdded,
   onValue,
   onDisconnect,
   set,
@@ -22,7 +23,7 @@ import {
 } from 'firebase/database'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -198,6 +199,15 @@ export interface GPull {
   f: number
 }
 
+/** Gói tiếng đàn (chỉ game đoán bài hát): k = mốc đầu lượt, v = tiếng đàn, n = nốt MIDI, t = ms từ đầu lượt */
+export interface GNotes {
+  k: number
+  seat: number
+  v: number
+  n: number[]
+  t: number[]
+}
+
 export interface GameConn {
   kind: GameKind
   subscribe(cb: (room: GRoom | null) => void): () => void
@@ -215,6 +225,11 @@ export interface GameConn {
   // công kéo của từng ghế (chỉ game kéo co), nằm ngoài phòng để mỗi lần gửi chỉ vài chục byte
   onPulls(cb: (pulls: Record<number, GPull>) => void): () => void
   sendPull(seat: number, p: GPull): void
+  // tiếng đàn (chỉ game đoán bài hát)
+  onNotes(cb: (b: GNotes) => void): () => void
+  sendNotes(b: GNotes): void
+  /** Xoá tiếng đàn của lượt trước */
+  clearSounds(): void
   now(): number
   close(): void
 }
@@ -342,6 +357,26 @@ export function connectGame(kind: GameKind, code: string, myId: string): GameCon
     sendPull(seat, p) {
       // gói tới sau khi hiệp đã chốt bị luật từ chối, bỏ qua được
       set(ref(d, `gpull/${code}/${seat}`), p).catch(() => {})
+    },
+    onNotes(cb) {
+      return onChildAdded(
+        query(ref(d, 'gnotes/' + code), limitToLast(300)),
+        (c) => {
+          const v = c.val()
+          const n = Object.values(v?.n || {}).map(Number)
+          const t = Object.values(v?.t || {}).map(Number)
+          if (n.length && n.length === t.length) cb({ k: Number(v.k), seat: Number(v.seat), v: Number(v.v) || 0, n, t })
+        },
+        () => {},
+      )
+    },
+    sendNotes(b) {
+      // lượt có thể chưa kịp ghi xong ở máy chủ, nên thử lại một lần; vẫn hỏng thì bỏ qua vài nốt
+      const send = () => set(push(ref(d, 'gnotes/' + code)), b)
+      send().catch(() => setTimeout(() => send().catch(() => {}), 500))
+    },
+    clearSounds() {
+      remove(ref(d, 'gnotes/' + code)).catch(() => {})
     },
     now() {
       return Date.now() + b.offset

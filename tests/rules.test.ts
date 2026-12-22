@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, doAuto, newGame, serialize, type Room } from '../src/
 import { serializeGRoom, type GRoom, type GameKind } from '../src/net/groom'
 import { oanquan } from '../src/games/oanquan/engine'
 import { HoMot } from '../src/games/homot/logic'
+import { DoanNhac } from '../src/games/doannhac/logic'
 import { KeoCo } from '../src/games/keoco/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
@@ -217,6 +218,30 @@ d('database rules', () => {
     await assertFails(send('mallory', 2, {}))
     await assertFails(db('bob').ref('gpull/KEOCO/1').remove())
     await assertSucceeds(db('mallory').ref('gpull/KEOCO').once('value')) // người xem đọc được
+  })
+
+  it('đoán bài hát: chỉ nhạc công của lượt đang diễn gửi được tiếng đàn', async () => {
+    const r = () => 0.1
+    const lob = DoanNhac.newState([0, 1], r, { now: Date.now(), deck: 'tune' })
+    const g = DoanNhac.apply(lob, 0, { t: 'choose', i: 0, now: Date.now() }, r)!
+    const room: GRoom = { code: 'DNHAC', kind: 'doannhac', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { rounds: 1, deck: 'tune' }, g: lob }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/DNHAC').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/DNHAC').set(serializeGRoom(room)))
+    const send = (u: string, m: object = {}) => db(u).ref('gnotes/DNHAC').push({ k: g.t0, seat: 0, v: 1, n: [60, 62], t: [10, 300], ...m })
+    await assertFails(send('alice')) // còn đang chọn bài
+    await assertSucceeds(db('alice').ref('grooms/DNHAC').set(serializeGRoom({ ...room, g })))
+    await assertSucceeds(send('alice'))
+    await assertFails(send('bob'))
+    await assertFails(send('bob', { seat: 1 }))
+    await assertFails(send('mallory'))
+    await assertFails(send('alice', { k: g.t0 - 1 }))
+    await assertFails(send('alice', { n: [60, 900] }))
+    await assertFails(send('alice', { x: 1 }))
+    await assertSucceeds(db('bob').ref('gnotes/DNHAC').once('value'))
+    await assertFails(db('mallory').ref('gnotes/DNHAC').remove())
+    await assertSucceeds(db('bob').ref('gnotes/DNHAC').remove()) // người trong phòng dọn được để sang lượt
   })
 
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
