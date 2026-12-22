@@ -62,8 +62,33 @@ export const sfx = {
     tone(1540, 0.2, 'square', 0.025 * vol, 0.09)
     tone(1960, 0.16, 'triangle', 0.05 * vol, 0.17)
   },
+  /** Hai viên bi thuỷ tinh chạm nhau */
+  marble(vol = 1) {
+    tone(2350 + Math.random() * 500, 0.07, 'triangle', 0.12 * vol)
+    tone(4100, 0.04, 'sine', 0.05 * vol)
+  },
+  /** Cười khúc khích */
+  giggle(vol = 1) {
+    for (let i = 0; i < 4; i++) tone(i % 2 ? 980 : 1180, 0.07, 'triangle', 0.07 * vol, i * 0.1)
+  },
   whoosh() {
     for (let i = 0; i < 4; i++) tone(520 - i * 70, 0.06, 'sine', 0.05, i * 0.035)
+  },
+  /** Tiếng vợt chạm cầu, hard từ 0 tới 1 */
+  pock(hard = 0.4) {
+    tone(520 + hard * 260, 0.05, 'triangle', 0.1 + hard * 0.08)
+    tone(1500 + hard * 700, 0.03, 'square', 0.02 + hard * 0.03)
+    if (hard > 0.8) tone(140, 0.16, 'sawtooth', 0.09, 0.01)
+  },
+  /** Súng nước xịt */
+  spray() {
+    tone(1500 + Math.random() * 900, 0.07, 'sine', 0.022)
+    tone(700 + Math.random() * 300, 0.05, 'triangle', 0.016, 0.02)
+  },
+  /** Bóng nước vỡ */
+  gush() {
+    tone(170, 0.16, 'sine', 0.13)
+    for (let i = 0; i < 6; i++) tone(600 + Math.random() * 900, 0.06, 'sine', 0.04, 0.03 + i * 0.035)
   },
   win() {
     ;[523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.1, i * 0.13))

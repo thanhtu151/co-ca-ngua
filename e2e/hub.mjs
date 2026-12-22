@@ -771,6 +771,170 @@ async function playBombsDrop() {
   await B.context().close()
 }
 
+/** Bắn Bi: chuột, cảm ứng, phím; máy bắn; mở lại trang và chủ phòng rời đi giữa ván */
+const biNow = (P) => P.evaluate(() => window.__ccnBi?.())
+async function untilP(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const r = await f(P); if (r) return r; await sleep(60) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playMarbles() {
+  log('== Bắn Bi: 2 người + 2 máy ==')
+  const { A, others } = await setup('/ban-bi', 2, -1, 1)
+  const B = others[0] // điện thoại nhỏ cảm ứng
+  for (const i of [2, 3]) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await sleep(500)
+  assert((await groom(B)).opts.turns === 4, 'bi: chủ phòng đổi số lượt')
+  await A.screenshot({ path: `${OUT}/banbi-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.bi-field canvas')
+  await B.waitForSelector('.bi-field canvas')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.bi-field canvas', '.bi-act'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'bi: sân và hàng nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const seen = new Set()
+  const shots = new Map() // lượt → [cú bắn trên A, trên B]
+  const end = Date.now() + 6 * 60000
+  let aShots = 0
+  while (Date.now() < end) {
+    const r = await groom(A)
+    if (r.status === 'over') break
+    const [a, b] = await Promise.all([biNow(A), biNow(B)])
+    if (a?.canAim) {
+      const seq = r.g.seq
+      if (aShots++ % 2 === 0) {
+        if (!seen.has('mouse')) {
+          await A.locator('.bi-spot input').fill('30')
+          assert(await A.locator('.bi-spot input').inputValue() === '30', 'bi: chọn được chỗ đặt bi')
+        }
+        const c = await A.locator('.bi-field canvas').boundingBox()
+        await A.mouse.move(c.x + c.width / 2, c.y + c.height * 0.6)
+        await A.mouse.down()
+        await A.mouse.move(c.x + c.width / 2 - 40, c.y + c.height * 0.6 + 170, { steps: 6 })
+        await sleep(120)
+        if (!seen.has('watch')) {
+          seen.add('watch')
+          await untilP(B, async (P) => (await biNow(P)).signals[0]?.p > 0.3, 'B thấy A đang ngắm', 4000)
+          assert(true, 'bi: người chờ thấy người bắn đang ngắm')
+          await B.locator('.bi-act button >> nth=0').tap()
+          await untilP(A, async (P) => (await groom(P)).g.bets?.[1] === 1, 'phiếu đoán của B', 4000)
+          // máy có thể đã thổi bụi trước, khi đó nút của B bị khoá
+          await B.locator('.bi-act button >> nth=2').tap({ timeout: 1500 }).catch(() => {})
+          await untilP(A, async (P) => (await groom(P)).g.dust >= 0, 'bụi', 4000)
+          await B.locator('.bi-feel button >> nth=3').tap()
+          await untilP(A, async (P) => (await biNow(P)).flying.some((f) => f.seat === 1 && f.e === 3), 'cà chua của B', 4000)
+          assert((await biNow(A)).aim.pow > 0.3, 'bi: đang kéo mà bị đoán, thổi bụi, ném cà chua thì vẫn giữ được đường kéo')
+          await sleep(500)
+          await A.screenshot({ path: `${OUT}/banbi-dust.png` })
+          await B.screenshot({ path: `${OUT}/banbi-wait-phone.png` })
+        }
+        assertQuiet((await biNow(A)).aim.pow > 0.3, 'bi: kéo chuột ra lực')
+        if (!seen.has('mouse')) await A.screenshot({ path: `${OUT}/banbi-aim.png` })
+        await A.mouse.up()
+        seen.add('mouse')
+      } else {
+        const a0 = (await biNow(A)).aim.a
+        await A.keyboard.down('ArrowRight'); await sleep(200); await A.keyboard.up('ArrowRight')
+        assertQuiet((await biNow(A)).aim.a > a0 + 0.05, 'bi: phím xoay hướng')
+        await A.keyboard.press('Space')
+        seen.add('key')
+      }
+      await untilP(B, async (P) => (await groom(P)).g?.seq > seq, 'cú bắn của A tới máy B', 5000)
+    } else if (b?.canAim) {
+      const seq = r.g.seq
+      const c = await B.locator('.bi-field canvas').boundingBox()
+      const x = c.x + c.width / 2, y = c.y + c.height * 0.55
+      if (!seen.has('tap')) { // chạm nhẹ không được bắn
+        await touch('touchStart', [{ x, y, id: 1 }]); await touch('touchEnd', [])
+        await sleep(300)
+        assert((await biNow(B)).canAim && (await groom(B)).g.seq === seq, 'bi: chạm nhẹ thì không bắn')
+        seen.add('tap')
+      }
+      const y0 = await B.evaluate(() => scrollY)
+      await touch('touchStart', [{ x, y, id: 1 }])
+      for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: x + i * 3, y: y + i * 20, id: 1 }])
+      await sleep(120)
+      if (!seen.has('touch')) await B.screenshot({ path: `${OUT}/banbi-aim-phone.png` })
+      await touch('touchEnd', [])
+      assertQuiet((await B.evaluate(() => scrollY)) === y0, 'bi: kéo để ngắm không làm cuộn trang')
+      seen.add('touch')
+      await untilP(A, async (P) => (await groom(P)).g?.seq > seq, 'cú bắn của B tới máy A', 5000)
+    } else if (r.g?.last && !shots.has(r.g.seq)) {
+      // hai máy tự chiếu lại, bi dừng cùng chỗ với trạng thái phòng
+      const x = await Promise.all([A, B].map((P) => untilP(P, async (Q) => { const v = await biNow(Q); return v && !v.rolling && v.key.startsWith(r.g.seq + ',') ? v : null }, 'bi dừng')))
+      assertQuiet(x[0].key === x[1].key && JSON.stringify(x[0].balls) === JSON.stringify(x[1].balls), 'bi: hai máy chiếu ra cùng một sân')
+      shots.set(r.g.seq, r.g.last.seat)
+    }
+    if (!seen.has('roll') && a?.rolling) { seen.add('roll'); await A.screenshot({ path: `${OUT}/banbi-roll.png` }) }
+    await sleep(80)
+  }
+  for (const k of ['mouse', 'key', 'touch']) assert(seen.has(k), 'bi: bắn được bằng ' + k)
+  assert(shots.size > 5 && new Set(shots.values()).size === 4, `bi: ${shots.size} cú so được, hai máy khớp nhau, đủ cả người và máy`)
+  await sleep(4000)
+  const [ra, rb] = await Promise.all([groom(A), groom(B)])
+  assert(ra.status === 'over' && JSON.stringify(ra.g) === JSON.stringify(rb.g), 'bi: hết ván, hai máy cùng điểm ' + JSON.stringify(ra.g.pts))
+  assert(await A.locator('.bi-final li').count() === 4, 'bi: hiện bảng điểm')
+  await A.screenshot({ path: `${OUT}/banbi-over.png` })
+  await B.screenshot({ path: `${OUT}/banbi-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'bi: về phòng chờ')
+  for (const P of [A, B]) await P.context().close()
+}
+/** Bắn Bi: thả sỏi bằng cảm ứng, lau bụi */
+async function playMarblesPranks() {
+  log('== Bắn Bi: thả sỏi, lau bụi ==')
+  const { A, others } = await setup('/ban-bi', 2, -1, 1)
+  const B = others[0]
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  for (const P of [A, B]) await P.waitForSelector('.bi-field canvas')
+  const give = await A.evaluate(() => typeof window.__ccnBiPower)
+  assert(give === 'function', 'bi: có móc thử năng lượng')
+  await A.evaluate(() => window.__ccnBiPower(5))
+  await untilP(B, async (P) => (await groom(P)).g.power?.[1] === 5, 'năng lượng thử')
+  const [S, W] = await untilP(A, async () => ((await biNow(A)).canAim ? [A, B] : (await biNow(B)).canAim ? [B, A] : null), 'có người tới lượt')
+  const w = W === A ? 0 : 1
+  await W.click('.bi-act button >> nth=3')
+  const c = await W.locator('.bi-field canvas').boundingBox()
+  await W.mouse.click(c.x + c.width * 0.2, c.y + c.height * 0.12)
+  const g = await untilP(S, async (P) => { const g = (await groom(P)).g; return g.rocks ? g : null }, 'sỏi tới máy người bắn', 5000)
+  assert(g.power[w] === 2, 'bi: thả sỏi trừ 3 năng lượng')
+  await W.click('.bi-act button >> nth=2')
+  await S.waitForSelector('text=Lau bụi')
+  await sleep(300)
+  await W.screenshot({ path: `${OUT}/banbi-rock.png` })
+  await S.click('text=Lau bụi')
+  await untilP(W, async (P) => (await groom(P)).g.dust === -1, 'lau bụi', 4000)
+  assert((await biNow(S)).canAim, 'bi: lau bụi xong vẫn đang lượt mình')
+  for (const P of [A, B]) await P.context().close()
+}
+async function playMarblesDrop() {
+  log('== Bắn Bi: 6 ghế, mở lại trang, chủ phòng rời đi, hết giờ ==')
+  const { A, others } = await setup('/ban-bi', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 6; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  // không ai bắn: hết 20 giây máy bắn thay cả hai người
+  const played = (seats) => async (P) => { const g = (await groom(P))?.g; return g?.used && seats.every((i) => (g.used[i] || 0) >= 1) }
+  await untilP(B, played([0, 1, 2, 3, 4, 5]), 'ai cũng xong lượt đầu', 200000)
+  assert(true, 'bi: hết giờ thì máy bắn thay, sáu ghế đều xong lượt đầu')
+  await A.screenshot({ path: `${OUT}/banbi-six.png` })
+  await B.screenshot({ path: `${OUT}/banbi-six-phone.png` })
+  await B.reload()
+  await B.waitForSelector('.bi-field canvas', { timeout: 20000 })
+  assert((await groom(B)).status === 'playing', 'bi: mở lại trang vẫn vào đúng ván')
+  await A.context().close()
+  await untilP(B, async (P) => { const g = (await groom(P)).g; return g.cur === 0 && !g.chain && Date.now() >= g.t0 }, 'tới lượt chủ phòng', 200000)
+  const t0 = Date.now()
+  await untilP(B, async (P) => (await groom(P)).g.last?.seat === 0, 'bắn thay chủ phòng', 15000)
+  assert(Date.now() - t0 < 12000, 'bi: chủ phòng rời đi thì chỉ chờ ít giây rồi bắn thay')
+  await B.context().close()
+}
+
 /** Tạt Lon: chuột, phím, cảm ứng, máy; mở lại trang và chủ phòng rời đi giữa trận */
 const lonNow = (P) => P.evaluate(() => window.__ccnLon?.())
 async function lonUntil(P, f, m, ms = 15000) {
@@ -895,6 +1059,616 @@ async function playCansDrop() {
   while (Date.now() < end && (await groom(B)).status !== 'over') await sleep(300)
   const r = await groom(B)
   assert(r.status === 'over', 'lon: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await B.context().close()
+}
+
+/** Cầu Lông: bàn phím đấu với cảm ứng, rồi đánh đôi có máy; mở lại trang và chủ phòng rời đi giữa trận */
+const cauNow = (P) => P.evaluate(() => window.__ccnCau?.())
+async function cauUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await cauNow(P); if (b && f(b)) return b; await sleep(40) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playShuttle() {
+  log('== Cầu Lông: máy tính đấu điện thoại ==')
+  const { A, others } = await setup('/cau-long', 2, -1, 1)
+  const B = others[0]
+  await A.selectOption('.gh-opts select >> nth=1', '5')
+  await sleep(400)
+  await A.screenshot({ path: `${OUT}/caulong-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await cauUntil(A, (b) => b.t > -2500, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/caulong-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào trận thì phím vẫn chạy được
+  await cauUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.cl-pad', '.cl-strong', '.cl-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom), Math.round(r.right)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640 && r[3] <= 352), 'cầu: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const box = async (q) => { const r = await B.locator(q).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width } }
+  const [padB, strong, soft, jump] = [await box('.cl-pad'), await box('.cl-strong'), await box('.cl-soft'), await box('.cl-jump')]
+  // chạy bằng phím và nút trái phải, máy kia thấy theo
+  let b = await cauNow(A)
+  await A.keyboard.down('ArrowLeft')
+  await touch('touchStart', [{ x: padB.x + padB.w / 4, y: padB.y, id: 1 }])
+  await cauUntil(B, (x) => x.pos[0] < b.pos[0] - 0.6, 'A chạy bằng phím')
+  await cauUntil(A, (x) => x.pos[1] > b.pos[1] + 0.6, 'B chạy bằng nút')
+  await A.keyboard.up('ArrowLeft')
+  await touch('touchEnd', [])
+  assert(true, 'cầu: hai máy thấy nhau chạy')
+
+  // mỗi bên tự chạy tới chỗ cầu rồi đánh, bằng phím thật và chạm thật
+  const seen = new Set()
+  let stop = false
+  const drive = async (P, seat, go, hit) => {
+    const side = seat ? 1 : -1
+    let dir = 0, last = ''
+    while (!stop) {
+      const c = await cauNow(P).catch(() => null)
+      if (!c) { await sleep(50); continue }
+      const w = c.world, me = c.pos[seat]
+      let want = 0
+      if (!w.n && w.server === seat && c.t > w.start + 700) { await hit('strong'); await sleep(150); continue }
+      const f = w.flight
+      if (f && f.s !== seat && !w.done && c.ball) {
+        const d = f.land + side * 0.1 - me
+        want = Math.abs(d) < 0.25 ? 0 : Math.sign(d)
+        const key = w.k + ':' + w.n
+        if (key !== last && c.ball.x * side > 0 && Math.hypot(c.ball.x - me, c.ball.y - 1.35) < 1.15) { last = key; await hit(w.n % 3 === 2 ? 'soft' : w.n % 3 === 1 ? 'strong' : 'smash') }
+      }
+      if (want !== dir) { dir = want; await go(dir) }
+      await sleep(20)
+    }
+    await go(0)
+  }
+  const keyGo = async (d) => { await A.keyboard.up('ArrowLeft'); await A.keyboard.up('ArrowRight'); if (d) await A.keyboard.down(d < 0 ? 'ArrowLeft' : 'ArrowRight') }
+  const keyHit = async (k) => { seen.add('A' + k); if (k === 'smash') await A.keyboard.press('ArrowUp'); await A.keyboard.press(k === 'soft' ? 'KeyC' : 'Space') }
+  const held = new Map()
+  const touchGo = async (d) => { if (held.size) await touch('touchEnd', []); held.clear(); if (d) { held.set(1, { x: padB.x + (d * padB.w) / 4, y: padB.y, id: 1 }); await touch('touchStart', [...held.values()]) } }
+  const tap = async (q) => { await touch('touchStart', [...held.values(), { x: q.x, y: q.y, id: 2 }]); await touch('touchEnd', []); if (held.size) await touch('touchStart', [...held.values()]) }
+  const touchHit = async (k) => { seen.add('B' + k); if (k === 'smash') await tap(jump); await tap(k === 'soft' ? soft : strong) }
+  const runs = [drive(A, 0, keyGo, keyHit), drive(B, 1, touchGo, touchHit)]
+  const end = Date.now() + 240_000
+  let shots = 0
+  while (Date.now() < end && (await groom(A)).status !== 'over') {
+    const c = await cauNow(A)
+    if (c?.world.flight && c.world.n >= 2 && shots < 3) { shots++; await A.screenshot({ path: `${OUT}/caulong-play${shots}.png` }); await B.screenshot({ path: `${OUT}/caulong-play-phone${shots}.png` }); await sleep(2500) }
+    await sleep(150)
+  }
+  stop = true
+  await Promise.all(runs)
+  assert((await groom(A)).status === 'over', 'cầu: tới điểm thì chốt trận')
+  await sleep(1200)
+  const [ra, rb, wa, wb] = [await groom(A), await groom(B), await cauNow(A), await cauNow(B)]
+  assert(JSON.stringify(ra.g) === JSON.stringify(rb.g), 'cầu: hai máy cùng tỉ số ' + JSON.stringify(ra.g.score))
+  assert(JSON.stringify(wa.stats) === JSON.stringify(wb.stats) && JSON.stringify(wa.stats.score) === JSON.stringify(ra.g.score), 'cầu: hai máy dựng ra cùng một trận')
+  const by = (i) => wa.evs.filter((e) => e.s === i && e.n > 0).length
+  log('  cú đánh', wa.evs.length, 'đỡ được', by(0), by(1), 'dài nhất', ra.g.longest, 'kiểu', [...new Set(wa.evs.map((e) => e.c))].sort().join(), [...seen].join(' '))
+  assert(by(0) > 1 && by(1) > 1, 'cầu: cả phím lẫn cảm ứng đều đỡ được cầu')
+  await A.screenshot({ path: `${OUT}/caulong-over.png` })
+  await B.screenshot({ path: `${OUT}/caulong-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'cầu: về phòng chờ')
+  for (const P of [A, B]) await P.context().close()
+}
+
+/** Người chờ sân cổ vũ, ném cà chua, tặng hoa; hết trận thì vào thay người thua */
+async function playShuttleQueue() {
+  log('== Cầu Lông: 3 người thật và 1 máy xoay vòng sân đơn ==')
+  const { A, others } = await setup('/cau-long', 3, -1, 2)
+  const [B, C] = others
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', 'single')
+  await A.selectOption('.gh-opts select >> nth=1', '5')
+  await sleep(400)
+  assert((await A.locator('.gh-seat >> nth=2').textContent()).includes('chờ sân'), 'cầu: phòng chờ báo ai phải chờ sân')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await cauUntil(C, (b) => b.t > 300, 'vào trận')
+  let stop = false
+  // hai người trên sân chỉ giao cầu, không đỡ, nên trận xong nhanh
+  const serve = (async () => { while (!stop) { for (const P of [A, B]) await P.keyboard.press('Space').catch(() => {}); await sleep(900) } })()
+  await C.waitForSelector('.cl-fun')
+  const fits = await C.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, Math.round(document.querySelector('.cl-fun').getBoundingClientRect().bottom)])
+  assert(fits[0] && fits[1] <= 640, 'cầu: thanh cổ vũ nằm trọn trong điện thoại ' + fits[1])
+  await C.locator('.cl-cheer button >> nth=1').tap()
+  await sleep(900)
+  await C.locator('.cl-throw button >> nth=0').tap()
+  await cauUntil(A, (b) => b.funs.some((f) => f.s === 2 && f.f === 4 && f.to === 0), 'cà chua của C tới máy A')
+  await sleep(750)
+  await A.screenshot({ path: `${OUT}/caulong-tomato.png` })
+  await C.screenshot({ path: `${OUT}/caulong-fan-phone.png` })
+  await C.locator('.cl-throw button >> nth=3').tap()
+  await B.locator('.cl-emo button >> nth=2').click()
+  await cauUntil(C, (b) => b.funs.some((f) => f.s === 1 && f.f === 2) && b.funs.some((f) => f.f === 5), 'cảm xúc của B và hoa tới máy C')
+  await cauUntil(A, (b) => b.world.boost >= 0, 'khán giả tiếp lực', 40000)
+  assert(true, 'cầu: cổ vũ thành lực cho đội ở pha sau')
+  const end = Date.now() + 120_000
+  while (Date.now() < end && (await groom(A)).g.phase === 'play') await sleep(200)
+  await sleep(500)
+  assert((await A.evaluate(() => scrollY)) < 150, 'cầu: bấm dở phím cách lúc hết trận không làm trang tụt xuống')
+  await A.screenshot({ path: `${OUT}/caulong-rest.png` })
+  await C.screenshot({ path: `${OUT}/caulong-rest-phone.png` })
+  while (Date.now() < end && (await groom(A)).g.round !== 2) await sleep(200)
+  stop = true
+  await serve
+  const g = (await groom(C)).g
+  const lost = g.crown[0] ? 1 : 0
+  assert(g.round === 2 && g.players.includes(2) && !g.players.includes(lost), 'cầu: thắng ở lại, người chờ vào sân ' + JSON.stringify([g.players, g.queue, g.crown]))
+  await cauUntil(C, (b) => b.t > 300 && b.rid === g.rid, 'trận hai')
+  await sleep(400)
+  assert((await C.locator('.cl-pad').count()) === 1 && (await [A, B][lost].locator('.cl-cheer').count()) === 1, 'cầu: người vào sân có nút chơi, người ra có nút cổ vũ')
+  for (const P of [A, B, C]) await P.context().close()
+}
+
+async function playShuttleDouble() {
+  log('== Cầu Lông: đánh đôi với máy, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/cau-long', 2)
+  const B = others[0]
+  for (let i = 2; i < 4; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=1', '5')
+  await A.selectOption('.gh-opts select >> nth=2', '2')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await cauUntil(B, (b) => b.world.n >= 2 && b.t > 3000, 'có pha cầu', 40000)
+  await A.screenshot({ path: `${OUT}/caulong-double.png` })
+  await B.screenshot({ path: `${OUT}/caulong-double-phone.png` })
+  const before = await cauNow(B)
+  await B.reload()
+  const back = await cauUntil(B, (b) => b.t > before.t + 500 && b.evs.length >= before.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === before.rid, 'cầu: mở lại trang vẫn vào đúng trận')
+  await A.context().close()
+  const n = (await cauNow(B)).evs.length
+  await cauUntil(B, (b) => b.evs.length > n + 3, 'B chơi hộ các máy', 40000)
+  assert(true, 'cầu: chủ phòng rời đi, máy vẫn chơi tiếp')
+  const end = Date.now() + 240_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') await sleep(300)
+  const r = await groom(B)
+  assert(r.status === 'over', 'cầu: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await B.context().close()
+}
+/** Cướp Cờ: phím, cần gạt, nhử, hò reo, máy; mở lại trang và chủ phòng rời đi giữa trận */
+const coNow = (P) => P.evaluate(() => window.__ccnCo?.())
+async function coUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await coNow(P); if (b && f(b)) return b; await sleep(40) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playFlag() {
+  log('== Cướp Cờ: 3 người + 1 máy ==')
+  const { A, others } = await setup('/cuop-co', 3, -1, 1)
+  const [B, C] = others // B: điện thoại nhỏ cảm ứng, đội xanh; A và C đội đỏ
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', '5')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/cuopco-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await coUntil(A, (b) => b.t > -4000, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/cuopco-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  await coUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.cc-pad', '.cc-act', '.cc-feint', '.cc-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 360 && r[3] >= 0 && r[4] <= 640), 'cờ: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const mid = async (q) => { const r = await B.locator(q).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }
+  const [padAt, actAt, feintAt] = [await mid('.cc-pad'), await mid('.cc-act'), await mid('.cc-feint')]
+  const tap = async (at) => { await touch('touchStart', [{ ...at, id: 2 }]); await sleep(40); await touch('touchEnd', []) }
+
+  await A.keyboard.press('Digit1')
+  await touch('touchStart', [{ ...(await mid('.cc-says button >> nth=1')), id: 3 }]); await touch('touchEnd', [])
+  await coUntil(C, (b) => [0, 1].every((s) => b.world.fx.some((f) => f.type === 'say' && f.s === s)), 'câu trêu tới máy C')
+  await A.screenshot({ path: `${OUT}/cuopco-say.png` })
+  const seen = new Set(), shots = new Set()
+  const snap = async (P, n) => { if (!shots.has(n)) { shots.add(n); await P.screenshot({ path: `${OUT}/cuopco-${n}.png` }) } }
+  const end = Date.now() + 170_000
+  let held = new Set(), padDir = ''
+  const press = async (want) => {
+    for (const k of held) if (!want.includes(k)) { await A.keyboard.up(k); held.delete(k) }
+    for (const k of want) if (!held.has(k)) { await A.keyboard.down(k); held.add(k) }
+  }
+  const steer = async (dir) => {
+    if (dir === padDir) return
+    if (padDir) await touch('touchEnd', [])
+    padDir = dir
+    if (!dir) return
+    await touch('touchStart', [{ ...padAt, id: 1 }])
+    await touch('touchMove', [{ x: padAt.x + (dir === 'L' ? -48 : 48), y: padAt.y, id: 1 }])
+  }
+  while (Date.now() < end && (await groom(A)).status !== 'over') {
+    const b = await coNow(A)
+    const w = b.world
+    const hot = b.t > w.start + 60 && !w.over
+    if (hot && w.on.includes(0)) {
+      const p = b.pos[0]
+      if (w.holder === 0) { await press(['ArrowLeft']); await snap(A, 'holding') }
+      else {
+        const dx = 7 - p.x, dy = 4.7 - p.y
+        await press([...(Math.abs(dx) > 0.3 ? [dx > 0 ? 'ArrowRight' : 'ArrowLeft'] : []), ...(Math.abs(dy) > 0.25 ? [dy > 0 ? 'ArrowDown' : 'ArrowUp'] : [])])
+        if (Math.hypot(dx, dy) < 0.8) {
+          if (!seen.has('feint')) { await A.keyboard.press('KeyF'); seen.add('feint'); await sleep(120); await snap(A, 'feint') }
+          await A.keyboard.press('Space')
+          seen.add('grab')
+        }
+      }
+    } else {
+      await press([])
+      if (hot) { await A.keyboard.press('Space'); seen.add('cheer'); await snap(A, 'cheer') }
+    }
+    const y = await coNow(B)
+    const yhot = y.t > y.world.start + 60 && !y.world.over
+    if (yhot && y.world.on.includes(1)) {
+      if (y.world.holder === 1) await steer('R')
+      else if (Math.abs(y.pos[1].x - 7) > 0.5) await steer(y.pos[1].x > 7 ? 'L' : 'R')
+      else { await steer(''); if (!seen.has('tapFeint')) { await tap(feintAt); seen.add('tapFeint'); await snap(B, 'phone') } await tap(actAt); seen.add('tapAct') }
+    } else {
+      await steer('')
+      if (yhot) { await tap(actAt); seen.add('tapCheer') }
+    }
+    if (w.last && b.t < w.hush - 700) await snap(C, 'point')
+    if (w.bags.some((x) => b.t > x.t + 200 && b.t < x.land - 200)) await snap(C, 'bag')
+    if (w.fx.some((f) => f.type === 'dusty' && b.t - f.t < 500)) await snap(C, 'dusty')
+    if (w.nums.length > 1 && hot) await snap(C, 'double')
+    await sleep(60)
+  }
+  await press([])
+  for (const k of ['feint', 'grab', 'cheer', 'tapFeint', 'tapAct', 'tapCheer']) assert(seen.has(k), 'cờ: thao tác được ' + k)
+  assert((await groom(A)).status === 'over', 'cờ: đủ điểm thì chốt trận')
+  await sleep(1200)
+  const all = await Promise.all([A, B, C].map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(all[0].g)), 'cờ: ba máy cùng điểm ' + JSON.stringify(all[0].g.score))
+  const w = await Promise.all([A, B, C].map(coNow))
+  assert(w.every((x) => JSON.stringify(x.world) === JSON.stringify(w[0].world)), 'cờ: ba máy dựng ra cùng một sân')
+  const c = (t) => w[0].world.fx.filter((f) => f.type === t).length
+  log('  giật', c('grab'), 'đem về', c('home'), 'bắt', c('tag'), 'hết lượt', c('time'), 'hò reo', c('cheer'), 'ném bột', c('throw'), 'dính', c('dusty'), 'chuyền', c('pass'), 'trêu', c('say'), 'sự kiện', w[0].evs.length)
+  assert(w[0].evs.some((e) => e.s === 0 && e.e === 'g') && w[0].evs.some((e) => e.s === 0 && e.e === 'c'), 'cờ: giật cờ và hò reo bằng phím tới mọi máy')
+  assert(w[0].evs.some((e) => e.s === 1), 'cờ: thao tác trên điện thoại tới mọi máy')
+  assert(c('throw') > 0, 'cờ: hò đủ thì ném được bao bột')
+  assert(JSON.stringify(all[0].g.score) === JSON.stringify(w[0].world.score), 'cờ: điểm chốt đúng với diễn biến')
+  await A.screenshot({ path: `${OUT}/cuopco-over.png` })
+  await B.screenshot({ path: `${OUT}/cuopco-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'cờ: về phòng chờ')
+  for (const P of [A, B, C]) await P.context().close()
+}
+
+async function playFlagDrop() {
+  log('== Cướp Cờ: 8 ghế, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/cuop-co', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '5')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await coUntil(B, (b) => b.t > b.world.start + 900, 'gọi số')
+  await A.screenshot({ path: `${OUT}/cuopco-eight.png` })
+  await B.screenshot({ path: `${OUT}/cuopco-eight-phone.png` })
+  const before = await coNow(B)
+  await B.reload()
+  const back = await coUntil(B, (b) => b.t > before.t + 500 && b.evs.length >= before.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === before.rid, 'cờ: mở lại trang vẫn vào đúng trận')
+  await A.context().close()
+  const n = (await coNow(B)).evs.length
+  await coUntil(B, (b) => b.evs.filter((e) => e.s >= 2).length > 2 && b.evs.length > n + 4, 'B chơi hộ các máy', 40000)
+  assert(true, 'cờ: chủ phòng rời đi, máy vẫn chơi tiếp')
+  const end = Date.now() + 240_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') await sleep(300)
+  const r = await groom(B)
+  assert(r.status === 'over', 'cờ: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await B.context().close()
+}
+
+/** Bắn Súng Nước: chuột, phím, cảm ứng, máy; mở lại trang và chủ phòng rời đi giữa trận */
+const waterNow = (P) => P.evaluate(() => window.__ccnNuoc?.())
+async function waterUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await waterNow(P); if (b && f(b)) return b; await sleep(50) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playWater() {
+  log('== Bắn Súng Nước: 3 người + 1 máy ==')
+  const { A, others } = await setup('/ban-sung-nuoc', 3, -1, 1)
+  const [B, C] = others // B: điện thoại nhỏ cảm ứng
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=1', '2')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/sungnuoc-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await waterUntil(A, (b) => b.t > -2500, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/sungnuoc-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  await waterUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.sn-pad', '.sn-throw', '.sn-shoot', '.sn-moods', '.sn-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'nước: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const mid = async (q) => { const r = await B.locator(q).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
+  const [gx, gy] = await mid('.sn-pad'), [fx, fy] = await mid('.sn-shoot'), [tx, ty] = await mid('.sn-throw')
+
+  // chạy bằng phím và cần gạt, máy kia thấy theo
+  const s0 = (await waterNow(A)).pos
+  await A.keyboard.down('KeyS')
+  await touch('touchStart', [{ x: gx, y: gy, id: 1 }])
+  await touch('touchMove', [{ x: gx, y: gy + (s0[1].y > 9 ? -45 : 45), id: 1 }])
+  const moved = (i) => (x) => near(x.pos[i], s0[i], 0.7) === false || x.world.downs[i] > 0
+  await waterUntil(B, moved(0), 'A chạy bằng phím')
+  await waterUntil(A, moved(1), 'B chạy bằng cần gạt')
+  await sleep(250)
+  const [p, q] = await Promise.all([waterNow(A), waterNow(B)])
+  assert([0, 1, 2, 3].every((i) => p.world.downs[i] !== q.world.downs[i] || near(p.pos[i], q.pos[i], 1.4)), 'nước: hai máy thấy mọi người cùng chỗ')
+  await A.keyboard.up('KeyS')
+  // hai ngón cùng lúc: vừa chạy vừa bắn
+  await touch('touchStart', [{ x: gx, y: gy - 40, id: 1 }, { x: fx, y: fy, id: 2 }])
+  await touch('touchMove', [{ x: gx, y: gy - 40, id: 1 }, { x: fx + 40, y: fy, id: 2 }])
+  await waterUntil(A, (b) => b.look[1].fire || b.world.downs[1] > 0, 'A thấy B bắn', 5000)
+  assert(true, 'nước: điện thoại vừa chạy vừa bắn bằng hai cần')
+  await B.screenshot({ path: `${OUT}/sungnuoc-phone.png` })
+  await touch('touchEnd', [])
+
+  // khung vẽ không được dựng lại giữa trận (mỗi lần dựng là một khung hình trắng)
+  const top0 = await C.evaluate(() => scrollY)
+  const flash = await A.evaluate(() => new Promise((ok) => {
+    const cv = document.querySelector('.sn-field canvas')
+    const d = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')
+    let resets = 0
+    Object.defineProperty(cv, 'width', { configurable: true, get: () => d.get.call(cv), set: (v) => (resets++, d.set.call(cv, v)) })
+    setTimeout(() => (delete cv.width, ok(resets)), 1500)
+  }))
+  assert(!flash, 'nước: màn hình không bị nháy')
+
+  // A đuổi theo người gần nhất: chuột để ngắm, giữ để bắn; C bắn bằng phím cách; B chạm giữ để tự ngắm
+  const cv = await A.locator('.sn-field > canvas').boundingBox()
+  const seen = new Set()
+  const shots = {}
+  const poke = (type, pts) => touch(type, pts).catch(() => {}) // nhấc tay khi chưa chạm thì Chrome báo lỗi, bỏ qua
+  const end = Date.now() + 125_000
+  let held = '', n = 0
+  await C.keyboard.down('Space')
+  while (Date.now() < end && (await groom(A)).status !== 'over') {
+    const b = await waterNow(A)
+    n++
+    const me = b.pos[0]
+    const foe = [1, 2, 3].filter((i) => b.t > b.world.bornAt[i]).map((i) => ({ i, d: Math.hypot(b.pos[i].x - me.x, b.pos[i].y - me.y) })).sort((x, y) => x.d - y.d)[0]
+    const jar = [[13, 9], [1.6, 1.6], [24.4, 16.4], [24.4, 1.6], [1.6, 16.4]].map(([x, y]) => ({ x, y, d: Math.hypot(x - me.x, y - me.y) })).sort((x, y) => x.d - y.d)[0]
+    const dry = b.look[0].water < 20 || (seen.has('refilling') && b.look[0].water < 80)
+    if (dry) seen.add('refilling'); else seen.delete('refilling')
+    const to = dry ? jar : foe && b.pos[foe.i]
+    if (to) {
+      const f = dry ? to : { x: to.x, y: to.y - 0.42 }
+      await A.mouse.move(cv.x + Math.min(0.98, Math.max(0.02, (f.x - b.cam.x) / b.cam.w)) * cv.width, cv.y + Math.min(0.98, Math.max(0.02, (f.y - b.cam.y) / b.cam.h)) * cv.height)
+      const want = (dry ? jar.d > 1.2 : foe.d > 3) ? (n % 5 === 4 ? ['KeyW', 'KeyA', 'KeyS', 'KeyD'][n % 4] : Math.abs(to.x - me.x) > Math.abs(to.y - me.y) ? (to.x > me.x ? 'KeyD' : 'KeyA') : to.y > me.y ? 'KeyS' : 'KeyW') : ''
+      if (want !== held) { if (held) await A.keyboard.up(held); if (want) await A.keyboard.down(want); held = want }
+      if (!dry && foe.d < 5.5) { await A.mouse.down(); seen.add('mouse') } else await A.mouse.up()
+      if (!dry && foe.d < 5 && b.world.balloons[0] && n % 7 === 0) await A.keyboard.press('KeyE')
+    }
+    if (n % 12 === 3) await poke('touchStart', [{ x: fx, y: fy, id: 3 }])
+    if (n % 12 === 8) { await poke('touchEnd', []); await poke('touchStart', [{ x: tx, y: ty, id: 4 }]); await poke('touchEnd', []) }
+    if (n % 12 === 9) { await poke('touchStart', [{ x: gx, y: gy, id: 5 }]); await poke('touchMove', [{ x: gx + (n % 24 > 12 ? 40 : -40), y: gy + 20, id: 5 }]) }
+    if (n % 12 === 2) await poke('touchEnd', [])
+    if (n % 30 === 15) await A.keyboard.press('Digit' + (1 + (n % 6)))
+    if (n % 30 === 5) await B.locator('.sn-moods button').nth(n % 6).click({ timeout: 500 }).catch(() => {})
+    if (n % 10 === 0) { const k = ['KeyD', 'KeyS', 'KeyA', 'KeyW'][(n / 10) % 4]; await C.keyboard.down(k); setTimeout(() => C.keyboard.up(k).catch(() => {}), 900) }
+    if (n % 40 === 20) { await C.keyboard.up('Space'); await sleep(50) }
+    if (n % 40 === 30) await C.keyboard.down('Space')
+    for (const [k, ok] of [['fight', foe && foe.d < 4 && b.look[0].fire], ['down', b.t < b.world.bornAt[0] && b.world.downs[0]], ['balloon', b.world.shots.some((h) => b.t > h.t0 && b.t < h.t1 && Math.hypot(h.x - me.x, h.y - me.y) < 5)]])
+      if (ok && (shots[k] = (shots[k] || 0) + 1) <= 3) { await A.screenshot({ path: `${OUT}/sungnuoc-${k}${shots[k]}.png` }); await B.screenshot({ path: `${OUT}/sungnuoc-${k}${shots[k]}-phone.png` }) }
+    await sleep(60)
+  }
+  await C.keyboard.up('Space')
+  await A.mouse.up() // còn giữ chuột trên sân thì cú bấm sau vẫn thuộc về sân
+  assert(seen.has('mouse'), 'nước: bắn được bằng chuột')
+  const r = await groom(A)
+  assert(r.status === 'over', 'nước: hết giờ thì chốt trận')
+  await sleep(1200)
+  const all = await Promise.all([A, B, C].map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(all[0].g)), 'nước: ba máy cùng điểm ' + JSON.stringify(all[0].g.score))
+  const w = await Promise.all([A, B, C].map(waterNow))
+  assert(w.every((x) => JSON.stringify(x.world) === JSON.stringify(w[0].world)), 'nước: ba máy dựng ra cùng một trận')
+  const c = (e, i) => w[0].evs.filter((x) => x.e === e && (i === undefined || x.s === i)).length
+  log('  ướt sũng', c('u'), 'nhặt đồ', c('n'), 'ném bóng', c('q'), 'sự kiện', w[0].evs.length)
+  assert(c('u') > 0 && c('q', 1) > 0 && c('q', 0) > 0, 'nước: có người ướt sũng, ném được bóng bằng phím và nút')
+  assert(c('m', 0) > 0 && c('m', 1) > 0, 'nước: thả cảm xúc bằng phím và nút')
+  assert(JSON.stringify(all[0].g.score) === JSON.stringify(w[0].world.score), 'nước: điểm chốt đúng với diễn biến')
+  assert(!(await A.inputValue('.chat-form input')).trim() && (await C.evaluate(() => scrollY)) === top0, 'nước: phím chơi không lọt vào ô chat, không cuộn trang')
+  await A.screenshot({ path: `${OUT}/sungnuoc-over.png` })
+  await B.screenshot({ path: `${OUT}/sungnuoc-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  const t0 = Date.now()
+  await B.waitForFunction(() => window.__ccnGRoom?.status === 'lobby', null, { timeout: 5000 })
+  assert(true, `nước: về phòng chờ (${Date.now() - t0} ms)`)
+  for (const P of [A, B, C]) await P.context().close()
+}
+
+async function playWaterDrop() {
+  log('== Bắn Súng Nước: 8 ghế chia đội, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/ban-sung-nuoc', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', 'team')
+  await A.selectOption('.gh-opts select >> nth=1', '2')
+  await sleep(400)
+  assert((await A.textContent('.gh-seat >> nth=1')).includes('Đội Xanh'), 'nước: phòng chờ ghi rõ đội')
+  await A.screenshot({ path: `${OUT}/sungnuoc-team-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await waterUntil(B, (b) => b.t > 9000, 'vào trận')
+  await A.screenshot({ path: `${OUT}/sungnuoc-team.png` })
+  await B.screenshot({ path: `${OUT}/sungnuoc-team-phone.png` })
+  const before = await waterNow(B)
+  await B.reload()
+  const back = await waterUntil(B, (b) => b.t > before.t + 500 && b.evs.length >= before.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === before.rid && (back.world.downs[1] !== before.world.downs[1] || near(back.pos[1], before.pos[1], 1.2)), 'nước: mở lại trang vẫn vào đúng trận, đúng chỗ')
+  await A.context().close()
+  const n = (await waterNow(B)).evs.length
+  await waterUntil(B, (b) => b.evs.length > n + 6, 'B chơi hộ các máy', 40000)
+  assert(true, 'nước: chủ phòng rời đi, máy vẫn chơi tiếp')
+  const end = Date.now() + 130_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') await sleep(300)
+  const r = await groom(B)
+  assert(r.status === 'over', 'nước: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await sleep(600)
+  await B.screenshot({ path: `${OUT}/sungnuoc-team-over-phone.png`, fullPage: true })
+  await B.context().close()
+}
+
+/** Năm Mười: hai người chơi thật (máy tính, điện thoại cảm ứng) thay nhau đi tìm; rồi 8 ghế có máy, mở lại trang, chủ phòng rời đi */
+const hideNow = (P) => P.evaluate(() => window.__ccnHide?.())
+async function hideUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await hideNow(P); if (b && f(b)) return b; await sleep(50) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playHide() {
+  log('== Năm Mười: 2 người ==')
+  const { Paths, makeMap } = await import('../src/games/nammuoi/map.ts')
+  const { A, others } = await setup('/nam-muoi', 2, -1, 1)
+  const B = others[0] // điện thoại nhỏ cảm ứng
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/nammuoi-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await hideUntil(A, (b) => b.t > -2500, 'chuẩn bị')
+  await A.screenshot({ path: `${OUT}/nammuoi-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  let b = await hideUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.nm-pad', '.nm-act', '.nm-dash', '.nm-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'trốn: khung hình và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const box = await B.locator('.nm-pad').boundingBox()
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2]
+  let held = []
+  let down = false
+  const steer = async (i, d) => {
+    const n = d ? Math.hypot(d.x, d.y) : 1
+    const [x, y] = d ? [d.x / n, d.y / n] : [0, 0]
+    if (i === 0) {
+      const want = [x > 0.38 && 'ArrowRight', x < -0.38 && 'ArrowLeft', y > 0.38 && 'ArrowDown', y < -0.38 && 'ArrowUp'].filter(Boolean)
+      for (const k of held) if (!want.includes(k)) await A.keyboard.up(k)
+      for (const k of want) if (!held.includes(k)) await A.keyboard.down(k)
+      held = want
+    } else if (d) {
+      if (!down) await touch('touchStart', [{ x: cx, y: cy, id: 1 }])
+      down = true
+      await touch('touchMove', [{ x: cx + x * 45, y: cy + y * 45, id: 1 }])
+    } else if (down) { down = false; await touch('touchEnd', []) }
+  }
+  const act = async (i) => { if (i === 0) await A.keyboard.press('Space'); else await B.locator('.nm-act').tap() }
+  /** Đi bằng phím hoặc cần gạt thật tới gần p */
+  const go = async (i, map, p, near, stop = () => false, ms = 20000) => {
+    const paths = new Paths(map)
+    const end = Date.now() + ms
+    while (Date.now() < end) {
+      const x = await hideNow([A, B][i])
+      const q = x.pos[i]
+      if (Math.hypot(q.x - p.x, q.y - p.y) < near || stop(x)) { await steer(i, null); return x }
+      await steer(i, paths.step(q, p))
+      await sleep(30)
+    }
+    throw new Error('SAI: không đi tới được chỗ ' + JSON.stringify(p))
+  }
+  for (const round of [0, 1]) {
+    b = await hideUntil(A, (x) => x.world.k === round && x.stage === 'count', 'đếm lượt ' + round, 100000)
+    const map = makeMap(b.rid + '/' + round)
+    const S = b.world.seeker
+    const T = 1 - S
+    const [seek, hide] = S === 0 ? [A, B] : [B, A]
+    assert(JSON.stringify(map.props) === JSON.stringify(b.props), 'trốn: xóm sinh ra giống nhau')
+    await seek.locator('.nm-dark').waitFor({ timeout: 2000 })
+    assert(!(await hide.locator('.nm-dark').count()), `trốn: lượt ${round + 1}, chỉ người tìm bị che mắt`)
+    await seek.screenshot({ path: `${OUT}/nammuoi-count-${S ? 'phone' : 'pc'}.png` })
+    const paths = new Paths(map)
+    const spot = [...map.props].map((p) => ({ x: p.x, y: p.y + 0.6 })).filter((p) => Math.hypot(p.x - 12, p.y - 9) > 4 && paths.far({ x: 12, y: 11 }, p) > 5).sort((p, q) => paths.far({ x: 12, y: 11 }, p) - paths.far({ x: 12, y: 11 }, q))[0]
+    await go(T, map, spot, 0.35)
+    await act(T)
+    if (T === 0) await A.keyboard.press('3'); else await B.locator('.nm-pick button >> nth=2').tap()
+    b = await hideUntil(seek, (x) => x.form[T] === 3, 'máy kia thấy dáng giả', 4000)
+    assert(near(b.pos[T], (await hideNow(hide)).pos[T], 0.3), 'trốn: hai máy thấy cùng một chỗ trốn')
+    await hide.screenshot({ path: `${OUT}/nammuoi-hidden-${T ? 'phone' : 'pc'}.png` })
+    await hideUntil(seek, (x) => x.stage === 'seek', 'mở mắt', 15000)
+    await sleep(300)
+    await seek.screenshot({ path: `${OUT}/nammuoi-open-${S ? 'phone' : 'pc'}.png` })
+    const at = (await hideNow(seek)).pos[T]
+    b = await go(S, map, at, 1.1)
+    await sleep(200)
+    await seek.screenshot({ path: `${OUT}/nammuoi-seek-${S ? 'phone' : 'pc'}.png` })
+    // người tìm đứng sát mà vẫn trêu, rồi thả cảm xúc: máy kia thấy cả hai
+    if (T === 0) await A.keyboard.press('ShiftLeft'); else await B.locator('.nm-dash').tap()
+    b = await hideUntil(seek, (x) => x.world.taunts[T] === 1, 'tin trêu tới máy người tìm', 4000)
+    await seek.screenshot({ path: `${OUT}/nammuoi-taunt-${S ? 'phone' : 'pc'}.png` })
+    if (T === 0) await A.locator('.nm-emotes button >> nth=3').click()
+    else { await B.locator('.nm-smile').tap(); await B.screenshot({ path: `${OUT}/nammuoi-emotes-phone.png` }); await B.locator('.nm-emotes button >> nth=3').tap() }
+    await seek.locator('.nm-mote', { hasText: '😜' }).waitFor({ timeout: 4000 })
+    assert(true, `trốn: trêu và thả cảm xúc bằng ${T ? 'điện thoại' : 'máy tính'}, máy kia thấy ngay`)
+    // chỉ tới khi trúng: lần chỉ nhầm thì đứng ngẩn rồi chỉ món khác
+    for (let n = 0; n < 6 && b.world.status[T] === 'hide'; n++) {
+      if (S === 0 && n % 2 === 0) {
+        const c = await A.locator('.nm-field canvas').boundingBox()
+        const q = b.pos[0]
+        const view = [Math.min(10, Math.max(0, q.x - 7)), Math.min(6, Math.max(0, q.y - 6.4))]
+        await A.mouse.click(c.x + ((at.x - view[0]) / 14) * c.width, c.y + ((at.y - view[1]) / 12) * c.height)
+      } else await act(S)
+      await sleep(500)
+      b = await hideNow(seek)
+      if (b.world.stun > b.t) await sleep(b.world.stun - b.t + 100)
+      b = await hideNow(seek)
+    }
+    assert(b.world.status[T] === 'seen', `trốn: chỉ trúng mặt (${S ? 'điện thoại' : 'máy tính'}), chỉ nhầm ${b.world.checked.length} lần`)
+    await hideUntil(hide, (x) => x.form[T] === 0 && x.world.status[T] === 'seen', 'người trốn hiện hình')
+    await hide.screenshot({ path: `${OUT}/nammuoi-seen-${T ? 'phone' : 'pc'}.png` })
+    const done = (x) => x.world.k > round || x.world.over < 1e9
+    // lượt đầu người trốn chạy về trước, lượt sau người tìm chạy về trước
+    await go(round ? S : T, map, { x: 12, y: 9.9 }, 0.2, done)
+    b = await hideUntil(A, done, 'xong lượt')
+    assert(b.world.fx.some((f) => f.k === round && f.type === (round ? 'caught' : 'safe')), round ? 'trốn: người tìm về gốc trước, bắt được' : 'trốn: người trốn về gốc trước, thoát')
+    if (!round) { await sleep(700); await A.screenshot({ path: `${OUT}/nammuoi-break.png` }) }
+  }
+  const end = Date.now() + 15000
+  while (Date.now() < end && (await groom(A)).status !== 'over') await sleep(200)
+  await sleep(800)
+  const all = await Promise.all([A, B].map(groom))
+  assert(all[0].status === 'over' && JSON.stringify(all[0].g) === JSON.stringify(all[1].g), 'trốn: hết lượt thì chốt, hai máy cùng điểm ' + JSON.stringify(all[0].g.score))
+  assert(all[0].g.score.reduce((p, q) => p + q, 0) === 8, 'trốn: về gốc 3 điểm, bắt 1 điểm và thưởng 2 điểm, trêu 1 điểm mỗi lần')
+  await A.screenshot({ path: `${OUT}/nammuoi-over.png` })
+  await B.screenshot({ path: `${OUT}/nammuoi-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'trốn: về phòng chờ')
+  for (const P of [A, B]) await P.context().close()
+}
+
+async function playHideDrop() {
+  log('== Năm Mười: 8 ghế, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/nam-muoi', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await hideUntil(B, (b) => b.stage === 'count' && b.t > b.world.start + 9000, 'gần đếm xong')
+  await A.screenshot({ path: `${OUT}/nammuoi-eight.png` })
+  await B.screenshot({ path: `${OUT}/nammuoi-eight-phone.png` })
+  assert(Object.values((await hideNow(B)).form).filter(Boolean).length > 1, 'trốn: các máy đã giả dạng')
+  await hideUntil(B, (b) => b.stage === 'seek' && b.evs.length > 0, 'bắt đầu tìm', 70000)
+  const [p, q] = await Promise.all([hideNow(A), hideNow(B)])
+  assert([2, 3, 4, 5, 6, 7].every((i) => p.world.k !== q.world.k || near(p.pos[i], q.pos[i], 1.5)), 'trốn: hai máy thấy mọi người cùng chỗ')
+  await A.screenshot({ path: `${OUT}/nammuoi-eight-seek.png` })
+  await B.reload()
+  const back = await hideUntil(B, (b) => b.evs.length >= q.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === q.rid && (back.world.k !== q.world.k || back.world.status[1] !== q.world.status[1] || near(back.pos[1], q.pos[1], 0.6)), 'trốn: mở lại trang vẫn ở đúng trận, đúng chỗ')
+  await A.context().close()
+  const n = (await hideNow(B)).evs.length
+  await hideUntil(B, (b) => b.evs.length > n + 1 || b.world.k > 0, 'B chơi hộ các máy', 60000)
+  const shots = new Set()
+  const end = Date.now() + 200_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') {
+    const x = await hideNow(B)
+    for (const type of ['tomato', 'saved', 'taunt']) if (!shots.has(type) && x?.world.fx.some((f) => f.type === type && f.k === x.world.k && x.t - f.t < 900)) { shots.add(type); await B.screenshot({ path: `${OUT}/nammuoi-${type}.png` }) }
+    await sleep(250)
+  }
+  log('  chụp được', [...shots].join())
+  const r = await groom(B)
+  assert(r.status === 'over', 'trốn: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
   await B.context().close()
 }
 
@@ -1260,6 +2034,180 @@ async function playSpy(bots) {
   for (const P of pages) await P.context().close()
 }
 
+// Cờ Vua: An (chuột) đấu Bình (điện thoại cảm ứng), Chi ngồi xem
+async function playChess() {
+  log('== Cờ Vua ==')
+  const { A, others, code } = await setup('/co-vua', 3, -1, 1)
+  const [B, C] = others
+  const g = async (p = C) => (await groom(p)).g
+  const at = async (p, sq) => {
+    const b = await p.locator(`.cv-sq[data-sq="${sq}"]`).boundingBox()
+    return [b.x + b.width / 2, b.y + b.height / 2]
+  }
+  const tap = async (p, sq) => (p === B ? p.touchscreen.tap(...(await at(p, sq))) : p.mouse.click(...(await at(p, sq))))
+  const drag = async (p, a, b) => {
+    const [x, y] = await at(p, a), [u, v] = await at(p, b)
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.mouse.move((x + u) / 2, (y + v) / 2, { steps: 4 })
+    await p.mouse.move(u, v, { steps: 4 })
+    await p.mouse.up()
+  }
+  const until = async (n) => {
+    const end = Date.now() + 6000
+    let m = []
+    while (Date.now() < end) {
+      m = ((await g()).moves || '').split(' ').filter(Boolean)
+      if (m.length === n) return m
+      await sleep(80)
+    }
+    throw new Error(`SAI: cờ vua: đợi ${n} nước, đang có ${m.length}: ${m.join(' ')}`)
+  }
+  let r = await groom(A)
+  assert(r.seats.filter(Boolean).length === 3, 'cờ vua: 3 người vào phòng ' + code)
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', '5+3')
+  await A.selectOption('.gh-opts select >> nth=1', 'host')
+  await A.screenshot({ path: `${OUT}/covua-lobby.png` })
+  const begin = async () => {
+    await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+    for (const p of [A, B, C]) await p.waitForSelector('.cv-board', { timeout: 10000 })
+    await B.locator('.cv-board').scrollIntoViewIfNeeded()
+  }
+  await begin()
+  assert((await g()).clk[0] === 300000, 'cờ vua: đồng hồ 5 phút')
+  await tap(A, 'g1')
+  assert((await A.locator('.cv-sq.go').count()) === 2, 'cờ vua: chọn Mã thì sáng đúng 2 ô')
+  await A.screenshot({ path: `${OUT}/covua-start.png` })
+  await tap(C, 'e2'); await tap(C, 'e4')
+  await A.waitForSelector('.cv-stand button.done')
+  assert(!(await g()).moves, 'cờ vua: khán đài đoán nước, bàn cờ không đổi')
+  await C.click('.cv-cheer button >> nth=1')
+  await C.click('.cv-bar[data-side="w"] .cv-face')
+  await C.click('.cv-tray button >> nth=0')
+  await A.waitForSelector('.cv-toss')
+  await sleep(700)
+  await C.screenshot({ path: `${OUT}/covua-fan.png` })
+  await tap(A, 'e2'); await tap(A, 'e4'); await until(1)
+  assert((await g()).pts[2] === 3, 'cờ vua: đoán trúng được 3 điểm')
+  await tap(B, 'a7'); await tap(B, 'a6'); await until(2)
+  await drag(A, 'e4', 'e5'); await until(3)
+  await tap(B, 'd7'); await tap(B, 'd5'); await until(4)
+  // Đen đặt trước nước ăn lại
+  await tap(B, 'c7'); await tap(B, 'd6')
+  assert((await B.locator('.cv-sq.pre').count()) === 2, 'cờ vua: đặt trước nước đi khi chưa tới lượt')
+  await drag(A, 'e5', 'd6')
+  const m = await until(6)
+  assert(m[4] === 'e5d6' && m[5] === 'c7d6', 'cờ vua: bắt tốt qua đường, nước đặt trước tự đi')
+  let n = 6
+  for (const [w, b] of [['g1f3', 'h7h6'], ['f1e2', 'g7g5'], ['e1g1', 'g5g4'], ['f3d4', 'h6h5'], ['h2h3', 'g4h3'], ['b2b3', 'h3g2']]) {
+    await drag(A, w.slice(0, 2), w.slice(2)); await until(++n)
+    await tap(B, b.slice(0, 2)); await tap(B, b.slice(2)); await until(++n)
+  }
+  const sans = await C.locator('.cv-moves button').allTextContents()
+  assert(sans.some((x) => x.includes('O-O')), 'cờ vua: nhập thành')
+  await A.screenshot({ path: `${OUT}/covua-mid.png` })
+  await A.click('text=Hỏi khán đài')
+  await C.waitForSelector('text=đang hỏi khán đài')
+  await tap(C, 'a2'); await tap(C, 'a3')
+  await A.waitForFunction(() => document.querySelectorAll('.cv-arrows line').length === 2, null, { timeout: 6000 })
+  await A.screenshot({ path: `${OUT}/covua-help.png` })
+  assert(true, 'cờ vua: người và máy ở khán đài hiến kế bằng mũi tên')
+  await drag(A, 'a2', 'a3'); await until(++n)
+  await tap(B, 'g2'); await tap(B, 'f1')
+  await B.waitForSelector('.cv-promo')
+  await sleep(400)
+  await B.screenshot({ path: `${OUT}/covua-promo-phone.png` })
+  await B.tap('.cv-promo button[aria-label="Mã"]')
+  assert((await until(++n)).at(-1) === 'g2f1n', 'cờ vua: phong cấp thành Mã')
+  // xin hoà bị từ chối, xin đi lại được đồng ý
+  await A.click('text=Xin hoà')
+  await B.waitForSelector('.cv-ask')
+  await B.locator('.cv-ask').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/covua-ask-phone.png` })
+  await B.tap('.cv-ask >> text=Từ chối')
+  await A.waitForSelector('text=không đồng ý')
+  await B.locator('.cv-acts >> text=Đi lại').tap()
+  await A.click('.cv-ask >> text=Đồng ý')
+  await until(--n)
+  assert((await A.locator('.cv-man:not(.dead)').count()) === 28, 'cờ vua: đi lại thì quân bị ăn đứng lại bàn')
+  await A.click('.cv-emos button >> nth=5')
+  await B.waitForSelector('.cv-emo')
+  assert(true, 'cờ vua: thả cảm xúc sang máy khác')
+  await A.click('[aria-label="Về đầu ván"]')
+  assert((await A.locator('.cv-man').count()) === 32, 'cờ vua: xem lại từ đầu ván')
+  await A.click('[aria-label="Về thế hiện tại"]')
+  await A.click('text=Đầu hàng')
+  await A.click('text=Chắc chưa?')
+  await B.waitForSelector('.cv-end >> text=Bạn thắng!')
+  r = await groom(C)
+  assert(r.g.end === 'resign' && r.g.win === 1 && r.g.pts[2] >= 11, 'cờ vua: đầu hàng, cổ vũ đúng bên được 5 điểm')
+  // thắng ở lại: Chi vào thay An
+  await C.click('.cv-end >> text=Ván tiếp')
+  await A.waitForFunction(() => window.__ccnGRoom.g.round === 2)
+  r = await groom(A)
+  assert(r.g.white === 2 && r.g.black === 1 && r.g.queue.join() === '3,0', 'cờ vua: người thắng ở lại, khán đài vào thay')
+  await tap(C, 'd2'); await tap(C, 'd4'); await until(1)
+  await B.locator('.cv-stand').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/covua-stand-phone.png` })
+  await C.click('text=Đầu hàng')
+  await C.click('text=Chắc chưa?')
+  await A.waitForSelector('.cv-end')
+  // ván hai: chiếu hết nhanh, có bàn phím
+  await A.click('text=Kết thúc buổi chơi')
+  await A.waitForSelector('.gh-lobby')
+  await begin()
+  await A.focus('.cv-board')
+  for (const k of ['ArrowRight', 'Enter', 'ArrowUp', 'Enter']) await A.keyboard.press(k)
+  assert((await until(1))[0] === 'f2f3', 'cờ vua: đi bằng bàn phím')
+  await tap(B, 'e7'); await tap(B, 'e5'); await until(2)
+  await tap(A, 'g2'); await tap(A, 'g4'); await until(3)
+  await tap(B, 'd8'); await tap(B, 'h4')
+  await A.waitForSelector('.cv-end')
+  await sleep(700)
+  assert((await g()).end === 'mate', 'cờ vua: chiếu hết')
+  await A.screenshot({ path: `${OUT}/covua-mate.png` })
+  await B.locator('.cv-board').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/covua-mate-phone.png` })
+  // ván ba: hết giờ
+  await A.click('text=Kết thúc buổi chơi')
+  await A.waitForSelector('.gh-lobby')
+  await begin()
+  await A.evaluate(() => window.__ccnSetClock(2500))
+  await C.waitForSelector('.cv-end', { timeout: 9000 })
+  assert((await g()).end === 'time' && (await g()).win === 1, 'cờ vua: hết giờ thì thua')
+  for (const p of [A, B, C]) await p.context().close()
+}
+// một người đấu máy tới hết ván; máy đồng ý cho đi lại
+async function playChessBot() {
+  const { A } = await setup('/co-vua', 1)
+  await A.locator('.gh-seat >> nth=1 >> text=Thêm máy').click()
+  await A.waitForSelector('text=Mức của máy')
+  await A.selectOption('.gh-opts select >> nth=0', '3+2')
+  await A.selectOption('.gh-opts select >> nth=2', 'easy')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.cv-board')
+  const len = async () => ((await groom(A)).g.moves || '').split(' ').filter(Boolean).length
+  const end = Date.now() + 7 * 60000
+  let undone = false, r
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (r.g.end) break
+    if (!undone && (await len()) >= 6) {
+      await A.waitForFunction(() => { const s = window.__ccnGRoom.g; return s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b') })
+      const n = await len()
+      await A.click('.cv-acts >> text=Đi lại')
+      await A.waitForFunction((k) => window.__ccnGRoom.g.moves.split(' ').length === k, n - 2, { timeout: 6000 })
+      undone = true
+      assert(true, 'cờ vua: máy cho đi lại')
+    }
+    await A.evaluate(() => { const s = window.__ccnGRoom.g; if (s && s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b')) window.__ccnBotMove() }).catch(() => {})
+    await sleep(300)
+  }
+  assert(r.g.end, `cờ vua: đấu máy tới hết ván (${r.g.end}, ${await len()} nước)`)
+  await A.context().close()
+}
+
 /** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
 // Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
 async function playRich() {
@@ -1291,6 +2239,8 @@ async function playRich() {
   await A.click('.tp-guess button >> nth=2')
   await A.waitForFunction(() => document.querySelector('.tp-guess button.on'), null, { timeout: 3000 })
   await C.click('.tp-emos button >> nth=3')
+  if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   await A.waitForSelector('.tp-pl[data-seat="2"] .tp-emo', { timeout: 3000 })
   assert(true, 'tỉ phú: thả cảm xúc sang máy khác')
   // xây nhà bằng cách chạm
@@ -1385,6 +2335,290 @@ async function playRichFull() {
   await Promise.all(pages.map((p) => p.context().close()))
 }
 
+// ---- Bắn Cung: chuột, bàn phím, cảm ứng, thêm máy; ngắm bằng thao tác thật, đọc độ lệch qua __ccnAim
+async function bowShot(P, how) {
+  await P.locator('.bn-field > canvas').scrollIntoViewIfNeeded()
+  const b = await P.locator('.bn-field > canvas').boundingBox()
+  let x = b.x + b.width / 2, y = b.y + b.height * 0.7
+  const cdp = how === 'touch' ? await P.context().newCDPSession(P) : null
+  const touch = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  const held = new Set()
+  if (how === 'mouse') { await P.mouse.move(x, y); await P.mouse.down() } else if (how === 'touch') await touch('touchStart')
+  else await P.keyboard.down('Space')
+  let a = null
+  for (let i = 0; i < 160; i++) {
+    a = await P.evaluate(() => window.__ccnAim())
+    if (!a || (a.held > 850 && a.ring >= 9) || a.held > 4500) break
+    if (how === 'key') {
+      const want = new Set([a.dx > 8 ? 'ArrowRight' : a.dx < -8 ? 'ArrowLeft' : '', a.dy > 8 ? 'ArrowDown' : a.dy < -8 ? 'ArrowUp' : ''].filter(Boolean))
+      for (const k of held) if (!want.has(k)) { await P.keyboard.up(k); held.delete(k) }
+      for (const k of want) if (!held.has(k)) { await P.keyboard.down(k); held.add(k) }
+    } else {
+      x += a.dx * 0.8; y += a.dy * 0.8
+      if (how === 'mouse') await P.mouse.move(x, y)
+      else await touch('touchMove')
+    }
+    await sleep(16)
+  }
+  if (how === 'mouse') await P.mouse.up()
+  else if (how === 'touch') await touch('touchEnd')
+  else { await P.keyboard.up('Space'); for (const k of held) await P.keyboard.up(k) }
+  if (cdp) await cdp.detach()
+}
+async function playBows() {
+  log('== Bắn Cung ==')
+  const { A, others: [B, C] } = await setup('/ban-cung', 3, -1, 2)
+  const all = [[A, 'mouse', 0], [B, 'key', 1], [C, 'touch', 2]]
+  for (let i = 3; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(250) }
+  await A.selectOption('.gh-opts select >> nth=0', '3')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.bn-intro')
+  assert((await groom(A)).g.players.length === 8, 'bắn cung: 8 người, 3 người thật 5 máy')
+  await sleep(900)
+  await C.screenshot({ path: `${OUT}/bancung-intro-phone.png` })
+  let henned = false, shooed = false, reloaded = false
+  for (let round = 1; round <= 3; round++) {
+    await A.waitForFunction((n) => { const r = window.__ccnGRoom; return r.g.round === n && r.g.phase === 'shoot' && document.querySelector('canvas.bn-can') }, round, { timeout: 60000 })
+    // chạm nhẹ thì không mất tên
+    if (round === 1) {
+      await A.locator('.bn-field > canvas').click({ position: { x: 60, y: 60 } })
+      await sleep(400)
+      assert(!(await groom(A)).g.shots?.[0], 'bắn cung: chạm nhầm không mất tên')
+    }
+    await Promise.all(all.map(async ([P, how, seat]) => {
+      for (let n = 0; n < 3; n++) {
+        const count = (await groom(P)).g.shots?.[seat]?.length || 0
+        if (count >= 3 || (await groom(P)).g.phase !== 'shoot') break
+        if (round === 2 && n === 1 && seat === 0) await sleep(300)
+        const shot = bowShot(P, how)
+        if (n === 0) { await sleep(1000); await P.screenshot({ path: `${OUT}/bancung-r${round}-${how}.png` }) }
+        await shot
+        await P.waitForFunction(([s, c]) => (window.__ccnGRoom.g.shots?.[s]?.length || 0) > c || window.__ccnGRoom.g.phase !== 'shoot', [seat, count], { timeout: 6000 }).catch(() => {})
+        await sleep(600)
+        // có gà thì A thả vào B
+        const btn = P.locator('.bn-seat', { hasText: 'Bình' }).locator('.bn-hen')
+        if (seat === 0 && !henned && (await btn.count())) {
+          await btn.click({ timeout: 1500 }).then(() => (henned = true), () => {})
+          if (henned) {
+            await B.waitForSelector('.bn-hot', { timeout: 3000 })
+            await B.screenshot({ path: `${OUT}/bancung-hen.png` })
+            await B.keyboard.press('KeyX')
+            await B.waitForSelector('.bn-hot', { state: 'detached', timeout: 1500 })
+            shooed = Object.values((await groom(B)).g.hens || {}).some((h) => h.to === 1 && h.off > 0)
+          }
+        }
+      }
+    }))
+    if (round === 2 && !reloaded) {
+      reloaded = true
+      await C.reload()
+      await C.waitForSelector('.bn-seats', { timeout: 20000 })
+      assert((await groom(C)).g.round === 2, 'bắn cung: mở lại trang vẫn ở đúng vòng')
+    }
+    const g = (await groom(A)).g
+    log('  điểm sau vòng', round, JSON.stringify(g.total), 'phát:', JSON.stringify(all.map(([, , s]) => Object.values(g.shots?.[s] || []).map((q) => q.s))))
+    await A.waitForSelector('.bn-card', { timeout: 40000 })
+    if (round === 1) {
+      // An thách Bình, Bình nhận; Chi ném cà chua vào An
+      await A.locator('.bn-card li', { hasText: 'Bình' }).locator('.bn-dare button').click()
+      await B.waitForSelector('.bn-offer', { timeout: 4000 })
+      await B.screenshot({ path: `${OUT}/bancung-offer.png` })
+      await B.click('.bn-offer .btn.primary')
+      const fly = A.waitForSelector('.bn-fly', { timeout: 4000 })
+      await C.locator('.bn-seat', { hasText: 'An' }).first().locator('.bn-poke').tap()
+      await fly
+      await sleep(550)
+      await A.screenshot({ path: `${OUT}/bancung-toy.png` })
+      await A.waitForFunction(() => Object.values(window.__ccnGRoom.g.next || {}).some((d) => d.a === 0 && d.b === 1 && d.ok), null, { timeout: 3000 })
+      assert(true, 'bắn cung: thách đấu, nhận kèo, ném cà chua tới máy người khác')
+    }
+    if (round === 2) {
+      const d = Object.values((await groom(A)).g.duels || {}).find((q) => q.a === 0 && q.b === 1)
+      assert(d && d.w !== -1, `bắn cung: kèo tay đôi được chốt (${JSON.stringify(d)})`)
+    }
+    await A.screenshot({ path: `${OUT}/bancung-r${round}-card.png` })
+    await C.screenshot({ path: `${OUT}/bancung-r${round}-card-phone.png` })
+  }
+  await A.waitForFunction(() => window.__ccnGRoom.status === 'over', null, { timeout: 30000 })
+  await sleep(1200)
+  const [ga, gb, gc] = await Promise.all([A, B, C].map(async (P) => JSON.stringify((await groom(P)).g)))
+  assert(ga === gb && gb === gc, 'bắn cung: ba máy cùng trạng thái cuối')
+  const g = JSON.parse(ga)
+  for (const [, how, s] of all) assert(g.total[s] >= 40, `bắn cung: ngắm bằng ${how} bắn trúng thật (${g.total[s]} điểm)`)
+  assert(henned && shooed, 'bắn cung: thả gà và đuổi gà')
+  const wide = await C.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  assert(wide <= 0, 'bắn cung: điện thoại 360px không tràn ngang')
+  await A.screenshot({ path: `${OUT}/bancung-over.png` })
+  await C.screenshot({ path: `${OUT}/bancung-over-phone.png` })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'bắn cung: về phòng chờ')
+  for (const [P] of all) await P.context().close()
+}
+// Cờ Tướng: hai người đi thật bằng chạm và kéo, đủ xin đi lại, cầu hoà, chiếu, chiếu hết, xem lại; thêm một người ngồi xem
+const ctSpot = (P, i, flip) => P.evaluate(([i, flip]) => {
+  const svg = document.querySelector('.ct-svg'), j = flip ? 89 - i : i
+  const q = new DOMPoint((j % 9) * 60, Math.floor(j / 9) * 60).matrixTransform(svg.getScreenCTM())
+  return [q.x, q.y]
+}, [i, flip])
+async function ctMove(P, from, to, flip, drag) {
+  await P.evaluate(() => document.querySelector('.ct-stage').scrollIntoView({ block: 'center' }))
+  const a = await ctSpot(P, from, flip), b = await ctSpot(P, to, flip)
+  if (drag) {
+    await P.mouse.move(...a); await P.mouse.down(); await P.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 })
+    await P.mouse.move(...b, { steps: 4 }); await P.mouse.up()
+  } else {
+    await P.mouse.click(...a); await P.mouse.click(...b)
+  }
+  await sleep(500)
+}
+const CT_NEAR = {
+  moves: '826502228163072483670826564703136548293847380112382933422920191020112588898800031110121948370339372039407016405862535849883426081011040364372441111203041607190237010219',
+  board: '.C..kaeCr...Pa.....hH.e....p...p..Rp.....hp......r...PP.....P..R...E................AKAE..',
+  mate: [12, 13],
+}
+async function playXiangqi() {
+  log('== Cờ Tướng, hai người ==')
+  const { A, others, code } = await setup('/co-tuong', 3)
+  const [B, C] = others
+  const g = async (P = A) => (await groom(P)).g
+  const n = async (P) => ((await g(P)).moves || '').length / 4
+  assert((await groom(A)).seats.filter(Boolean).length === 2, 'cờ tướng: 2 ghế, người thứ ba vào xem ' + code)
+  await A.selectOption('.gh-opts select >> nth=1', 'host')
+  await A.screenshot({ path: `${OUT}/cotuong-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  for (const P of [A, B, C]) await P.waitForSelector('.ct-svg', { timeout: 10000 })
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/cotuong-start.png` })
+  await B.screenshot({ path: `${OUT}/cotuong-start-phone.png` })
+  await ctMove(B, 19, 22, true)
+  assert((await n()) === 0, 'cờ tướng: chưa tới lượt thì không đi được')
+  // khán đài: trò chuyện, chọn phe, đoán nước, mách nước, thả cảm xúc
+  await C.fill('.chat-form input', 'Khán đài đây')
+  await C.press('.chat-form input', 'Enter')
+  await A.waitForFunction(() => document.querySelector('.chat-list')?.textContent?.includes('Khán đài đây'), null, { timeout: 5000 })
+  assert(true, 'cờ tướng: người xem trò chuyện được')
+  await C.click('text=Cổ vũ An')
+  await ctMove(C, 64, 65, false)
+  assert((await n()) === 0, 'cờ tướng: người xem đoán chứ không đi được quân')
+  assert((await A.locator('.ct-arrow').count()) === 0, 'cờ tướng: chưa hỏi thì không thấy lời đoán')
+  await A.click('text=Hỏi khán đài')
+  await A.waitForSelector('.ct-arrow', { timeout: 4000 })
+  await A.evaluate(() => scrollTo(0, 0))
+  await A.screenshot({ path: `${OUT}/cotuong-help.png` })
+  assert(true, 'cờ tướng: hỏi khán đài thì hiện mũi tên')
+  await C.click('.ct-toss button >> nth=1')
+  await B.click('.ct-toss button >> nth=5')
+  await A.waitForFunction(() => document.querySelectorAll('.ct-fly').length >= 2, null, { timeout: 4000 })
+  await sleep(700)
+  await A.screenshot({ path: `${OUT}/cotuong-toss.png` })
+  await C.screenshot({ path: `${OUT}/cotuong-watch.png` })
+  assert(true, 'cờ tướng: cảm xúc bay sang máy khác')
+  await ctMove(A, 64, 65, false)
+  await C.waitForFunction(() => /3 điểm/.test(document.querySelector('.ct-stands ul')?.textContent || ''), null, { timeout: 4000 })
+  assert(true, 'cờ tướng: đoán trúng được 3 điểm')
+  assert((await n()) === 1, 'cờ tướng: chạm quân rồi chạm ô để đi')
+  await ctMove(B, 1, 20, true, true)
+  assert((await n(A)) === 2 && (await n(C)) === 2, 'cờ tướng: kéo thả để đi, bên Đen thấy bàn lật lại')
+  await ctMove(A, 65, 67, false)
+  const before = await n()
+  await B.click('text=Xin đi lại').catch(() => {})
+  await A.waitForSelector('.ct-ask-btns', { timeout: 4000 })
+  await A.screenshot({ path: `${OUT}/cotuong-ask.png` })
+  await A.click('.ct-ask-btns >> text=Đồng ý')
+  await sleep(500)
+  assert((await n(B)) === before - 2, 'cờ tướng: xin đi lại, bên kia đồng ý thì lùi 2 nước')
+  // nhảy tới một ván thật còn đúng một nước là Đỏ chiếu hết
+  await A.evaluate(([moves, board]) => window.__ccnPatch({ moves, board, cur: 0 }), [CT_NEAR.moves, CT_NEAR.board])
+  await sleep(700)
+  await A.screenshot({ path: `${OUT}/cotuong-mid.png` })
+  await A.evaluate(() => document.querySelector('.ct-stage').scrollIntoView({ block: 'center' }))
+  const [f, t] = CT_NEAR.mate
+  await A.mouse.click(...(await ctSpot(A, f, false)))
+  await sleep(300)
+  await A.screenshot({ path: `${OUT}/cotuong-pick.png` })
+  await A.mouse.click(...(await ctSpot(A, t, false)))
+  await sleep(450)
+  await A.screenshot({ path: `${OUT}/cotuong-mate-shout.png` })
+  await B.screenshot({ path: `${OUT}/cotuong-mate-shout-phone.png` })
+  const r = await groom(C)
+  assert(r.status === 'over' && r.g.why === 'mate' && r.g.winner === 0, 'cờ tướng: chiếu hết thì hết ván')
+  assert((await A.textContent('.ct-result')).includes('Bạn thắng') && (await B.textContent('.ct-result')).includes('An thắng'), 'cờ tướng: hai bên thấy đúng kết quả')
+  await sleep(1800)
+  await B.click('[aria-label="Lùi một nước"]')
+  await B.waitForSelector('text=Đang xem lại nước')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/cotuong-over.png` })
+  await B.screenshot({ path: `${OUT}/cotuong-over-phone.png`, fullPage: true })
+  assert(await B.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'cờ tướng: vừa bề ngang điện thoại')
+  await C.click('text=Xếp hàng đấu ván sau')
+  await A.waitForSelector('text=Chi vào đấu với An', { timeout: 4000 })
+  await A.screenshot({ path: `${OUT}/cotuong-next.png` })
+  await A.click('text=Chi vào đấu với An')
+  await C.waitForSelector('text=Hỏi khán đài', { timeout: 5000 })
+  const r2 = await groom(B)
+  assert(r2.status === 'playing' && r2.seats[1].name === 'Chi' && r2.g.players[0] === 1, 'cờ tướng: người xem vào thay người thua')
+  assert(await B.locator('text=Cổ vũ Chi').count(), 'cờ tướng: người thua lên khán đài')
+  await C.click('text=Xin thua')
+  await C.click('text=Bấm lần nữa để thua')
+  await A.click('text=Đấu lại, đổi bên')
+  await sleep(700)
+  assert((await groom(A)).g.players[0] === 0, 'cờ tướng: đấu lại thì đổi bên')
+  await A.click('text=Huỷ ván, về phòng chờ')
+  await A.click('text=Bấm lần nữa để huỷ ván')
+  await sleep(700)
+  // hết giờ
+  await A.selectOption('.gh-opts select >> nth=0', '5')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.ct-clock')
+  await A.evaluate(() => window.__ccnPatch({ clocks: [2500, 300000] }))
+  await A.waitForSelector('.ct-result', { timeout: 9000 })
+  assert((await g(B)).why === 'time' && (await g(B)).winner === 1, 'cờ tướng: hết giờ thì thua')
+  await Promise.all([A, B, C].map((p) => p.context().close()))
+}
+async function playXiangqiBot() {
+  log('== Cờ Tướng, với máy ==')
+  const { A } = await setup('/co-tuong', 1)
+  await A.locator('.gh-seat >> nth=1 >> text=Thêm máy').click()
+  await sleep(500)
+  await A.selectOption('.gh-opts select >> nth=0', '3')
+  await A.selectOption('.gh-opts select >> nth=1', 'host')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.ct-svg')
+  assert((await A.locator('.ct-clock').count()) === 0, 'cờ tướng: chơi với máy không có đồng hồ')
+  const len = () => A.evaluate(() => (window.__ccnGRoom.g.moves || '').length / 4)
+  const botDone = (k) => A.waitForFunction((k) => (window.__ccnGRoom.g.moves || '').length / 4 >= k, k, { timeout: 15000 })
+  await ctMove(A, 64, 67, false)
+  await botDone(2)
+  assert(true, 'cờ tướng: máy trả lời')
+  assert(A.workers().length <= 1, 'cờ tướng: máy nghĩ trên luồng nền')
+  await A.click('text=Đi lại')
+  await sleep(600)
+  assert((await len()) === 0, 'cờ tướng: đi lại với máy được ngay')
+  // đi lại lúc máy đang nghĩ thì máy phải bỏ nước cũ
+  await ctMove(A, 64, 67, false)
+  await A.click('text=Đi lại')
+  await sleep(4500)
+  assert((await len()) === 0, 'cờ tướng: đi lại lúc máy đang nghĩ')
+  for (let k = 0; k < 16; k++) {
+    if ((await groom(A)).status === 'over') break
+    await A.evaluate(() => window.__ccnBotMove())
+    await botDone(k * 2 + 2).catch(() => {})
+  }
+  assert((await len()) >= 30 || (await groom(A)).status === 'over', 'cờ tướng: đánh liền 16 nước với máy mức Khó')
+  await A.click('text=Đổi sang quân hình vẽ')
+  await sleep(600)
+  await A.screenshot({ path: `${OUT}/cotuong-hinh.png` })
+  if ((await groom(A)).status !== 'over') {
+    await A.click('text=Xin thua')
+    await A.click('text=Bấm lần nữa để thua')
+    await A.waitForSelector('.ct-result.lose')
+    assert(true, 'cờ tướng: xin thua')
+  }
+  await A.context().close()
+}
+
 async function playAdmin() {
   log('== Trang quản trị ==')
   const dbUrl = (p) => `http://127.0.0.1:9000/${p}.json?ns=demo-cacangua`
@@ -1458,6 +2692,7 @@ try {
     await playSacks(1, 1)
     await playSacks(5, 3)
   }
+  if (!process.env.ONLY || process.env.ONLY === 'bancung') await playBows()
   if (!process.env.ONLY || process.env.ONLY === 'noitu') await playWords()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
@@ -1465,7 +2700,12 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'caulong') await Promise.all([playShuttle(), playShuttleDouble(), playShuttleQueue()])
+  if (!process.env.ONLY || process.env.ONLY === 'cuopco') await Promise.all([playFlag(), playFlagDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesPranks().then(playMarblesDrop)])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
+  if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
+  if (!process.env.ONLY || process.env.ONLY === 'cotuong') await Promise.all([playXiangqi(), playXiangqiBot()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()
   // chạy cuối vì nạp luật thật cho cả emulator

@@ -13,9 +13,17 @@ import { NoiTu } from '../src/games/noitu/logic'
 import { KeoCo } from '../src/games/keoco/logic'
 import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
+import { SungNuoc } from '../src/games/sungnuoc/logic'
+import { NamMuoi } from '../src/games/nammuoi/logic'
 import { TatLon } from '../src/games/tatlon/logic'
+import { CauLong } from '../src/games/caulong/logic'
+import { CuopCo } from '../src/games/cuopco/logic'
 import { BaoBo } from '../src/games/baobo/logic'
+import { BanCung, SHOOT_MS } from '../src/games/bancung/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
+import { CoVua } from '../src/games/covua/logic'
+import { CoTuong } from '../src/games/cotuong/logic'
+import { BanBi } from '../src/games/banbi/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -311,6 +319,73 @@ describe('database rules', () => {
     await assertFails(db('mallory').ref('grooms/TIPHU').set(serializeGRoom(room)))
   })
 
+  it('cờ vua: người trong phòng ghi được, người ngoài không', async () => {
+    const now = Date.now()
+    const g = CoVua.newState([0, 1], Math.random, { host: 0, side: 'host', now })
+    const room: GRoom = { code: 'COVUA', kind: 'covua', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { time: '10+5', side: 'host', level: 'normal' }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/COVUA').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/COVUA').set(serializeGRoom(room)))
+    const next = { ...room, g: CoVua.apply(g, 0, { t: 'mv', m: 'e2e4', now }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/COVUA').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/COVUA').set(serializeGRoom(room)))
+  })
+  it('bắn cung: tạo phòng, bắt đầu và bắn được bằng luật thật, người ngoài thì không', async () => {
+    const g = BanCung.newState([0, 1], Math.random, { now: Date.now() - SHOOT_MS })
+    const room: GRoom = { code: 'BCUNG', kind: 'bancung', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { rounds: 5 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/BCUNG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/BCUNG').set(serializeGRoom(room)))
+    const next = { ...room, g: BanCung.apply(g, 1, { t: 'shoot', k: g.t0, n: 0, e: 2000, x: 0, y: 0, p: 1 }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/BCUNG').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/BCUNG').set(serializeGRoom(room)))
+  })
+  it('cờ tướng: tạo phòng, bắt đầu và đi được bằng luật thật', async () => {
+    const now = Date.now()
+    const g = CoTuong.newState([0, 1], Math.random, { now, host: 0, first: 'host', minutes: 10 })
+    const room: GRoom = { code: 'TUONG', kind: 'cotuong', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { minutes: 10, first: 'host', level: 2 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/TUONG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/TUONG').set(serializeGRoom(room)))
+    const next = { ...room, g: CoTuong.apply(g, 0, { t: 'move', from: 64, to: 67, now }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/TUONG').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/TUONG').set(serializeGRoom(room)))
+    // người ngồi xem: chỉ ghi mẩu tin của mình, có tên ở khán đài rồi mới được trò chuyện
+    const chat = (u: string, id: string) => db(u).ref().update({ [`gchat/TUONG/${id}`]: { uid: u, by: u, text: 'hay', t: TS }, [`chatlimit/${u}`]: TS })
+    await assertFails(chat('zoe', 'm1'))
+    const fan = { n: 'Zoe', s: 1, g: now, k: 1, f: 19, t: 22, p: 3, e: 5, x: now, v: 0, w: 0 }
+    await assertSucceeds(db('zoe').ref('gfan/TUONG/zoe').set(fan))
+    await assertSucceeds(chat('zoe', 'm1'))
+    await assertFails(db('mallory').ref('gfan/TUONG/zoe').set(fan))
+    await assertFails(db('zoe').ref('gfan/TUONG/zoe').set({ ...fan, f: 120 }))
+    await assertFails(db('zoe').ref('gfan/TUONG/zoe').set({ ...fan, z: 1 }))
+    await assertFails(db('zoe').ref('gfan/KHONG/zoe').set(fan))
+    await assertFails(db('zoe').ref('grooms/TUONG').set(serializeGRoom(room)))
+  })
+  it('bắn bi: tạo phòng, bắt đầu và bắn được bằng luật thật', async () => {
+    const now = Date.now()
+    const g = BanBi.newState([0, 1], Math.random, { now })
+    const room: GRoom = { code: 'BANBI', kind: 'banbi', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { turns: 6 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/BANBI').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/BANBI').set(serializeGRoom(room)))
+    const next = { ...room, g: BanBi.apply(g, g.cur, { t: 'shoot', vx: 0, vy: -120, x: 50, now: g.t0 }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/BANBI').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/BANBI').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BANBI/' + u).set(TS))
+    const sig = (u: string, seat: number, m: object = {}) => db(u).ref('gbi/BANBI/' + seat).set({ k: 1, a: -1.57, p: 0.5, x: 50, e: 3, n: 1, ...m })
+    await assertSucceeds(sig('bob', 1))
+    await assertFails(sig('bob', 0))
+    await assertFails(sig('mallory', 1))
+    await assertFails(sig('bob', 1, { e: 40 }))
+    await assertFails(sig('bob', 1, { z: 1 }))
+    await assertSucceeds(db('alice').ref('gbi/BANBI').once('value'))
+  })
+
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
     const g = DatBom.newState([0, 1, 2], Math.random, { now: Date.now() - 20_000, bots: [2] })
     const room: GRoom = { code: 'DATBM', kind: 'datbom', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'M', bot: true }, null, null, null, null, null], opts: { need: 2 }, g }
@@ -378,6 +453,140 @@ describe('database rules', () => {
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 's', x: 3 })
     await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 's', x: 3 })) // không sửa được
     await assertSucceeds(db('mallory').ref('glon/TATLN').once('value'))
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('cầu lông: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = CauLong.newState([0, 1, 2], Math.random, { now: Date.now() - 20_000, bots: [2] })
+    const bot = { id: 'bot2x', name: 'M', bot: true }
+    const room: GRoom = { code: 'CAULG', kind: 'caulong', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, bot, null, null, null, null, null], opts: { target: 11, level: 1 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/CAULG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/CAULG').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/CAULG/' + u).set(TS))
+    const base = 'gcau/CAULG/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 2.3, a: -1, j: -1, w: 800, h: 1, t: 900, k: 0, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, k: 0, n: 0, x: 1.9, y: 0.95, u: -11.8, v: 16.2, c: 0, q: 0, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 2)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 2))
+    await assertFails(mv('bob', 1, { x: 40 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, {}, 'gcau/CAULG/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('alice', { s: 2, c: 8 }))
+    await assertFails(ev('alice'))
+    await assertFails(ev('mallory'))
+    await assertFails(ev('bob', { u: -99 }))
+    await assertFails(ev('bob', { c: 9 }))
+    const fun = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, f: 4, to: 0, ...m })
+    await assertSucceeds(fun('bob'))
+    await assertFails(fun('alice'))
+    await assertFails(fun('mallory'))
+    await assertFails(fun('bob', { f: 7 }))
+    await assertFails(fun('bob', { to: 8 }))
+    const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, n: 0, x: 2, y: 1, u: 0, v: 0, c: 0, q: 0 })
+    await assertFails(mine.update({ t: 2 })) // không sửa được
+    await assertSucceeds(db('mallory').ref('gcau/CAULG').once('value'))
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+  it('cướp cờ: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = CuopCo.newState([0, 1, 7], Math.random, { now: Date.now() - 20_000, bots: [7] })
+    const bot = { id: 'bot7x', name: 'M', bot: true }
+    const room: GRoom = { code: 'CUPCO', kind: 'cuopco', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, bot], opts: { need: 7 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/CUPCO').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/CUPCO').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/CUPCO/' + u).set(TS))
+    const base = 'gflag/CUPCO/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 6.5, y: 4.1, a: 24, v: 8.19, t: 900, k: 0, c: 1, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, k: 0, e: 'b', x: 6.5, y: 8.6, o: 0, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 7)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 7))
+    await assertFails(mv('bob', 1, { x: 40 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, {}, 'gflag/CUPCO/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('alice', { s: 7, e: 'g' }))
+    await assertSucceeds(ev('bob', { e: 'm', i: 4 }))
+    await assertFails(ev('bob', { e: 'm', i: 40 }))
+    await assertFails(ev('alice'))
+    await assertFails(ev('bob', { e: 'z' }))
+    const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 'c' })
+    await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 'c' })) // không sửa được
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('súng nước: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = SungNuoc.newState([0, 1, 7], Math.random, { now: Date.now() - 20_000, bots: [7], mode: 'team' })
+    const bot = { id: 'bot7x', name: 'M', bot: true }
+    const room: GRoom = { code: 'NUOCC', kind: 'sungnuoc', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, bot], opts: { minutes: 3, mode: 'team' }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/NUOCC').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/NUOCC').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/NUOCC/' + u).set(TS))
+    const base = 'gwater/NUOCC/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 24.7, y: 17.2, a: 31, v: 4.1, f: 63, g: 1, h: 93, w: 40, k: 2, t: 900, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, k: 0, e: 'q', x: 6.5, y: 8.6, u: -5.4, v: 0.1, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 7)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 7))
+    await assertFails(mv('bob', 1, { x: 40 }))
+    await assertFails(mv('bob', 1, { v: 20 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, {}, 'gwater/NUOCC/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('bob', { e: 'u', by: 0, i: 7, u: null, v: null }))
+    await assertSucceeds(ev('alice', { s: 7, e: 'n', i: 7 }))
+    await assertSucceeds(ev('bob', { e: 'm', i: 5 }))
+    await assertFails(ev('alice')) // không khai hộ là Bình bị ướt
+    await assertFails(ev('mallory'))
+    await assertFails(ev('bob', { e: 'z' }))
+    await assertFails(ev('bob', { u: 99 }))
+    await assertSucceeds(db('mallory').ref('gwater/NUOCC').once('value'))
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('năm mười: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = NamMuoi.newState([0, 1, 7], Math.random, { now: Date.now() - 40_000, bots: [7] })
+    const bot = { id: 'bot7x', name: 'M', bot: true }
+    const room: GRoom = { code: 'NAMMU', kind: 'nammuoi', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, bot], opts: { rounds: 3 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/NAMMU').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/NAMMU').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/NAMMU/' + u).set(TS))
+    const base = 'ghide/NAMMU/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 23.7, y: 17.7, a: 24, v: 9.66, t: 900, k: 0, c: 5, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 13_000, k: 0, e: 'p', u: -1, i: 43, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 7)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 7))
+    await assertFails(mv('bob', 1, { c: 6 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, {}, 'ghide/NAMMU/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('alice', { s: 7, e: 'h', u: null, i: null }))
+    for (const e of ['u', 'c', 'm']) await assertSucceeds(ev('bob', { e, u: null, i: 2 }))
+    await assertFails(ev('alice'))
+    await assertFails(ev('mallory'))
+    await assertFails(ev('bob', { e: 'z' }))
+    await assertFails(ev('bob', { u: 8 }))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })

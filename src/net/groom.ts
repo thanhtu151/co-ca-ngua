@@ -32,7 +32,7 @@ import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyEr
 import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { keepPresence, watchPresent } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -216,7 +216,7 @@ export interface GPull {
 /** Nhảy bao bố: cú nhảy mới nhất của một ghế (xem games/baobo) */
 export type GRun = RunMsg
 
-/** Đặt bom, tạt lon: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon) */
+/** Đặt bom, tạt lon, cầu lông: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon, games/caulong) */
 export interface GArena<M, E> {
   onMoves(cb: (seat: number, m: M) => void): () => void
   onEvents(cb: (all: (E & { id: string })[]) => void): () => void
@@ -231,6 +231,16 @@ export interface GNotes {
   v: number
   n: number[]
   t: number[]
+}
+
+/** Bắn bi: hướng ngắm (cú k, góc a, lực p, chỗ đặt x) và cảm xúc e lần thứ n của một ghế */
+export interface GSignal {
+  k: number
+  a: number
+  p: number
+  x: number
+  e: number
+  n: number
 }
 
 export interface GameConn {
@@ -253,6 +263,9 @@ export interface GameConn {
   // cú nhảy của từng ghế (chỉ game nhảy bao bố)
   onRuns(cb: (runs: Record<number, GRun>) => void): () => void
   sendRun(seat: number, m: GRun): void
+  // hướng ngắm và cảm xúc (chỉ game bắn bi)
+  onSignals(cb: (all: Record<number, GSignal>) => void): () => void
+  sendSignal(seat: number, m: GSignal): void
   // tiếng đàn (chỉ game đoán bài hát)
   onNotes(cb: (b: GNotes) => void): () => void
   sendNotes(b: GNotes): void
@@ -262,6 +275,9 @@ export interface GameConn {
   arena<M extends object, E extends object>(rid: string): GArena<M, E>
   /** Đặt bom, tạt lon: xoá dữ liệu các hiệp đã mở, trừ hiệp keep */
   clearArenas(keep: string): void
+  /** Cờ tướng: mẩu tin của từng người trong phòng, kể cả người ngồi xem (xem games/cotuong/stands) */
+  onFans(cb: (raw: Record<string, unknown>) => void): () => void
+  sendFan(x: object): void
   now(): number
   close(): void
 }
@@ -277,7 +293,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
   const arenas = new Set<string>()
-  const arenaRoot = kind === 'tatlon' ? 'glon' : 'gbomb'
+  const arenaRoot = kind === 'tatlon' ? 'glon' : kind === 'caulong' ? 'gcau' : kind === 'cuopco' ? 'gflag' : kind === 'sungnuoc' ? 'gwater' : kind === 'nammuoi' ? 'ghide' : 'gbomb'
   const life = keepPresence(
     d,
     { room: 'grooms/' + code, presence: 'gpresence/' + code, seen: 'gseen/' + code },
@@ -411,6 +427,23 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
       // gói tới sau khi chặng đã chốt bị luật từ chối, bỏ qua được
       set(ref(d, `gsack/${code}/${seat}`), m).catch(() => {})
     },
+    onSignals(cb) {
+      return onValue(
+        ref(d, 'gbi/' + code),
+        (s) => {
+          const out: Record<number, GSignal> = {}
+          s.forEach((c) => {
+            const v = c.val() || {}
+            out[Number(c.key)] = { k: Number(v.k) || 0, a: Number(v.a) || 0, p: Number(v.p) || 0, x: Number(v.x) || 0, e: Number(v.e) || 0, n: Number(v.n) || 0 }
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    sendSignal(seat, m) {
+      set(ref(d, `gbi/${code}/${seat}`), m).catch(() => {})
+    },
     onNotes(cb) {
       return onChildAdded(
         query(ref(d, 'gnotes/' + code), limitToLast(300)),
@@ -457,6 +490,12 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
           set(push(ref(d, base + '/e')), e).catch(() => {})
         },
       }
+    },
+    onFans(cb) {
+      return onValue(ref(d, 'gfan/' + code), (s) => cb(s.val() || {}), () => {})
+    },
+    sendFan(x) {
+      set(ref(d, `gfan/${code}/${myId}`), x).catch(() => {})
     },
     clearArenas(keep) {
       for (const rid of arenas) {
