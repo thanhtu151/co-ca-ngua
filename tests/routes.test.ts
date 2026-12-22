@@ -23,8 +23,11 @@ describe('định tuyến sảnh', () => {
       expect(kind(routeFor('/co-ca-ngua/', '', h))).toBe('cangua')
       expect(kind(routeFor('/o-an-quan', '', h))).toBe('oanquan')
       expect(kind(routeFor(HOMOT_PATH, '', h))).toBe('homot')
-      expect(kind(routeFor('/ho-mot/', '?room=ABCD', h))).toBe('homot') // link cũ trước khi đổi tên
-      expect(kind(routeFor('/ho-mot', '', h))).toBe('homot')
+      // link cũ trước các lần đổi tên
+      for (const p of ['/ho-mot', '/chiec-la-cuoi-cung']) {
+        expect(kind(routeFor(p, '', h))).toBe('homot')
+        expect(kind(routeFor(p + '/', '?room=ABCD', h))).toBe('homot')
+      }
       expect(kind(routeFor('/bau-cua', '', h))).toBe('baucua')
       expect(kind(routeFor('/keo-co', '', h))).toBe('keoco')
       expect(kind(routeFor('/dat-bom', '', h))).toBe('datbom')

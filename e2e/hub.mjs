@@ -2671,8 +2671,10 @@ try {
   const H = await player('home')
   await H.goto(BASE + '/')
   assert(await H.locator('.gh-strip a[href="/o-an-quan"]').count(), 'trang cờ cá ngựa có link sang sảnh')
-  await H.goto(BASE + '/ho-mot')
-  assert((await H.textContent('h1')).includes(HOMOT.NAME), 'link cũ /ho-mot vẫn mở đúng game')
+  for (const p of ['/ho-mot', '/chiec-la-cuoi-cung']) {
+    await H.goto(BASE + p)
+    assert((await H.textContent('h1')).includes(HOMOT.NAME), `link cũ ${p} vẫn mở đúng game`)
+  }
   await H.goto(BASE + HOMOT.PATH)
   assert((await H.textContent('h1')).includes(HOMOT.NAME), `link riêng ${HOMOT.PATH} mở đúng game`)
   await H.screenshot({ path: `${OUT}/homot-home.png` })

@@ -183,7 +183,7 @@ export const CardBack = memo(function CardBack() {
       {[0, 1, 2, 3].map((i) => (
         <circle key={i} cx={i % 2 ? 48 : 12} cy={i < 2 ? 12 : 78} r={2.6} fill="#F6C23E" />
       ))}
-      <g transform="translate(30 39)" stroke={INK} strokeWidth={1.4}>
+      <g transform="translate(30 41)" stroke={INK} strokeWidth={1.4}>
         <circle r={17} fill="#F6C23E" />
         <circle r={13} fill="#C8352B" />
         {[0, 72, 144, 216, 288].map((a) => (
@@ -191,10 +191,7 @@ export const CardBack = memo(function CardBack() {
         ))}
         <circle r={3} fill="#F07F1A" />
       </g>
-      <text textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={6} fill="#FFE3A0">
-        <tspan x={30} y={66}>CHIẾC LÁ</tspan>
-        <tspan x={30} y={74}>CUỐI CÙNG</tspan>
-      </text>
+      <text x={30} y={71} textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={6.4} fill="#FFE3A0">LÁ BÀI CUỐI</text>
     </svg>
   )
 })
