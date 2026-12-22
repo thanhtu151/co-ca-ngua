@@ -637,6 +637,133 @@ async function playBombsDrop() {
   await B.context().close()
 }
 
+/** Tạt Lon: chuột, phím, cảm ứng, máy; mở lại trang và chủ phòng rời đi giữa trận */
+const lonNow = (P) => P.evaluate(() => window.__ccnLon?.())
+async function lonUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await lonNow(P); if (b && f(b)) return b; await sleep(50) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playCans() {
+  log('== Tạt Lon: 3 người + 1 máy ==')
+  const { A, others } = await setup('/tat-lon', 3, -1, 1)
+  const [B, C] = others // B: điện thoại nhỏ cảm ứng
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/tatlon-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await lonUntil(A, (b) => b.t > -2500, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/tatlon-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  await lonUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.tl-pad', '.tl-act', '.tl-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'lon: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const padBox = await B.locator('.tl-pad').boundingBox()
+  const act = await B.locator('.tl-act').boundingBox()
+  const cx = padBox.x + padBox.width / 2, cy = padBox.y + padBox.height / 2
+  const ax = act.x + act.width / 2, ay = act.y + act.height / 2
+
+  // chạy bằng phím và cần gạt, máy kia thấy theo
+  let b = await lonNow(A)
+  const s0 = b.pos
+  await A.keyboard.down('ArrowRight')
+  await touch('touchStart', [{ x: cx, y: cy, id: 1 }])
+  await touch('touchMove', [{ x: cx - 45, y: cy, id: 1 }])
+  const moved = (i, sign) => (x) => (x.pos[i].x - s0[i].x) * sign > 0.6 || x.world.k > 0
+  await lonUntil(B, moved(0, 1), 'A chạy bằng phím')
+  await lonUntil(A, moved(1, -1), 'B chạy bằng cần gạt')
+  await sleep(250)
+  const [p, q] = await Promise.all([lonNow(A), lonNow(B)])
+  assert(p.world.k !== q.world.k || [0, 1, 2, 3].every((i) => near(p.pos[i], q.pos[i], 1.4)), 'lon: hai máy thấy mọi người cùng chỗ')
+  await A.keyboard.up('ArrowRight')
+  await touch('touchEnd', [])
+
+  // ném: A bằng chuột hoặc phím cách, B bằng nút dép
+  const canThrow = (x, i) => x.world.keeper !== i && x.t > x.world.start && x.world.shoes[i].some((h) => !h.out) && x.pos[i].y >= 7.6
+  const threw = (i) => (x) => x.evs.some((e) => e.s === i && e.e === 'q')
+  const seen = new Set()
+  const cv = await A.locator('.tl-field canvas').boundingBox()
+  const at = (x, y) => [cv.x + ((x + 0.45) / 13.9) * cv.width, cv.y + ((y + 1.05) / 12.5) * cv.height]
+  const end = Date.now() + 125_000
+  let shot = false, keptShot = false, moves = 0, downShot = false
+  while (Date.now() < end && (await groom(A)).status !== 'over') {
+    b = await lonNow(A)
+    if (canThrow(b, 0) && b.world.can.up) {
+      if (seen.has('mouse')) {
+        await A.keyboard.down('Space'); await sleep(430); await A.keyboard.up('Space'); seen.add('space')
+      } else {
+        await A.mouse.move(...at(6.5, 2.6)); await A.mouse.down(); await sleep(430)
+        if (!shot) { shot = true; await A.screenshot({ path: `${OUT}/tatlon-aim.png` }) }
+        await A.mouse.up()
+        await lonUntil(C, threw(0), 'dép của A tới máy C', 4000)
+        seen.add('mouse')
+      }
+    }
+    const y = await lonNow(B)
+    if (canThrow(y, 1) && y.world.can.up) {
+      await touch('touchStart', [{ x: ax, y: ay, id: 2 }])
+      await touch('touchMove', [{ x: ax + (6.5 - y.pos[1].x) * 8, y: ay - (y.pos[1].y - 2.6) * 8, id: 2 }])
+      await sleep(400)
+      if (!seen.has('touch')) await B.screenshot({ path: `${OUT}/tatlon-aim-phone.png` })
+      await touch('touchEnd', [])
+      seen.add('touch')
+    }
+    if (b.world.keeper === 0 && !keptShot && b.t > b.world.start + 800) { keptShot = true; await A.screenshot({ path: `${OUT}/tatlon-keeper.png` }) }
+    if (!b.world.can.up && !downShot) { downShot = true; await C.screenshot({ path: `${OUT}/tatlon-down.png` }) }
+    // C cứ chạy lên chạy xuống để có người bị bắt
+    if (moves++ % 6 === 0) await C.keyboard.down('ArrowUp')
+    if (moves % 6 === 3) { await C.keyboard.up('ArrowUp'); await C.keyboard.down('ArrowDown'); await sleep(200); await C.keyboard.up('ArrowDown') }
+    await sleep(200)
+  }
+  for (const k of ['mouse', 'space', 'touch']) assert(seen.has(k), 'lon: ném được bằng ' + k)
+  const r = await groom(A)
+  assert(r.status === 'over', 'lon: hết giờ thì chốt trận')
+  await sleep(1200)
+  const all = await Promise.all([A, B, C].map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(all[0].g)), 'lon: ba máy cùng điểm ' + JSON.stringify(all[0].g.score))
+  const w = await Promise.all([A, B, C].map(lonNow))
+  assert(w.every((x) => JSON.stringify(x.world) === JSON.stringify(w[0].world)), 'lon: ba máy dựng ra cùng một sân')
+  const c = (t) => w[0].world.fx.filter((f) => f.type === t).length
+  log('  ném', c('throw'), 'trúng', c('hit'), 'đem dép về', c('back'), 'bắt', c('tag'), 'sự kiện', w[0].evs.length)
+  assert(c('hit') > 0 && w[0].evs.some((e) => e.s === 1 && e.e === 'q'), 'lon: có lần trúng lon, dép ném từ điện thoại tới mọi máy')
+  assert(JSON.stringify(all[0].g.score) === JSON.stringify(w[0].world.score), 'lon: điểm chốt đúng với diễn biến')
+  await A.screenshot({ path: `${OUT}/tatlon-over.png` })
+  await B.screenshot({ path: `${OUT}/tatlon-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'lon: về phòng chờ')
+  for (const P of [A, B, C]) await P.context().close()
+}
+
+async function playCansDrop() {
+  log('== Tạt Lon: 6 ghế, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/tat-lon', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 6; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await lonUntil(B, (b) => b.t > 6000, 'vào trận')
+  await A.screenshot({ path: `${OUT}/tatlon-six.png` })
+  await B.screenshot({ path: `${OUT}/tatlon-six-phone.png` })
+  const before = await lonNow(B)
+  await B.reload()
+  const back = await lonUntil(B, (b) => b.t > before.t + 500 && b.evs.length >= before.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === before.rid, 'lon: mở lại trang vẫn vào đúng trận')
+  await A.context().close()
+  const n = (await lonNow(B)).evs.length
+  await lonUntil(B, (b) => b.evs.filter((e) => e.s >= 2).length > 0 && b.evs.length > n + 6, 'B chơi hộ các máy', 30000)
+  assert(true, 'lon: chủ phòng rời đi, máy vẫn chơi tiếp')
+  const end = Date.now() + 130_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') await sleep(300)
+  const r = await groom(B)
+  assert(r.status === 'over', 'lon: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await B.context().close()
+}
+
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
 async function playSongsListen() {
   log('== Đoán Bài Hát: nghe và đoán ==')
@@ -1073,6 +1200,7 @@ try {
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()
   // chạy cuối vì nạp luật thật cho cả emulator

@@ -23,6 +23,8 @@ import {
 } from '../games/giandiep'
 import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
+import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
+import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -180,6 +182,25 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Sọt vỡ có thể rơi ra đồ: thêm bom, bắn xa hơn, dép chạy nhanh, nón lá đỡ một lần, đá được bom.</li>
         <li>Từ 3 người, ai bị loại sẽ thành hồn ma chạy quanh sân và ném bom vào.</li>
         <li>Sau 70 giây, gạch rơi dần từ ngoài vào trong, nên đừng núp mãi ở góc.</li>
+      </ul>
+    ),
+  },
+  tatlon: {
+    def: TatLon,
+    seats: 6,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // trận chạy theo đồng hồ riêng trên bàn chơi
+    defaults: { minutes: DEFAULT_MINUTES },
+    rules: (
+      <ul>
+        <li>Một người canh lon, những người còn lại đứng sau vạch, mỗi người một đôi dép để ném cho lon đổ.</li>
+        <li>Lon đổ thì chạy lên nhặt dép đem về sau vạch. Người canh phải nhặt lon, đem về vòng phấn dựng lại rồi mới được bắt.</li>
+        <li>Lon đang dựng mà bạn ở ngoài vạch thì có thể bị bắt. Bị bắt là tới lượt bạn canh. Canh quá 40 giây thì tự đổi người.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để chạy, giữ chuột hoặc phím cách để ngắm rồi thả ra để ném. Điện thoại: cần gạt bên trái, giữ nút dép bên phải, kéo để đổi hướng.</li>
+        <li>Lúc không ném được, nút đó là chạy vọt. Chạm vào lon đang nằm thì sút nó đi xa hơn, tối đa 2 lần mỗi lượt lon đổ.</li>
+        <li>Trúng lon 1 điểm, mỗi chiếc dép đem về 2 điểm, người canh bắt được 1 người 3 điểm. 30 giây cuối nhân đôi điểm.</li>
+        <li>Hết dép mà không dám lên nhặt thì chờ 12 giây để được mượn một chiếc.</li>
       </ul>
     ),
   },
@@ -587,6 +608,8 @@ function GameRoomView({
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
 
+  const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
+
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
   const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
@@ -782,6 +805,21 @@ function GameRoomView({
           arena={arena}
           clearArenas={clearArenas}
           onAction={(a: DBAction) => act(mySeat >= 0 ? mySeat : (state as DBState).players[0], a)}
+        />
+      )
+    else if (kind === 'tatlon')
+      board = (
+        <TatLonBoard
+          state={state as TLState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : []))}
+          arena={lonArena}
+          clearArenas={clearArenas}
+          onAction={(a: TLAction) => act(mySeat >= 0 ? mySeat : (state as TLState).players[0], a)}
         />
       )
     else if (kind === 'doannhac')
@@ -1178,6 +1216,29 @@ function GameRoomView({
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
                         thắng {n} hiệp
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'tatlon' && (
+              <div className="gh-opts">
+                <label>
+                  Thời gian trận
+                  <select
+                    value={Number(room.opts.minutes || DEFAULT_MINUTES)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, minutes: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {MINUTES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} phút
                       </option>
                     ))}
                   </select>

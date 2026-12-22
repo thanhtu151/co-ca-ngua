@@ -12,6 +12,7 @@ import { NoiTu } from '../src/games/noitu/logic'
 import { KeoCo } from '../src/games/keoco/logic'
 import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
+import { TatLon } from '../src/games/tatlon/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -300,6 +301,39 @@ d('database rules', () => {
     await db('bob').ref('gpresence/DATBM/bob').remove()
     await assertSucceeds(ev('alice', { y: 'd', by: 0 })) // Bình rớt mạng
     await assertSucceeds(db('mallory').ref('gbomb/DATBM').once('value'))
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('tạt lon: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = TatLon.newState([0, 1, 5], Math.random, { now: Date.now() - 20_000, bots: [5] })
+    const bot = { id: 'bot5x', name: 'M', bot: true }
+    const room: GRoom = { code: 'TATLN', kind: 'tatlon', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, bot, null, null], opts: { minutes: 3 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/TATLN').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/TATLN').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/TATLN/' + u).set(TS))
+    const base = 'glon/TATLN/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 6.5, y: 9.1, a: 24, v: 10.23, t: 900, k: 0, c: 1, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, k: 0, e: 'q', i: 1, x: 6.5, y: 8.6, u: -2.4, v: 0.1, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 5)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 5))
+    await assertFails(mv('bob', 1, { x: 40 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, {}, 'glon/TATLN/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('alice', { s: 5, e: 'b' }))
+    await assertFails(ev('alice'))
+    await assertFails(ev('mallory'))
+    await assertFails(ev('bob', { e: 'z' }))
+    await assertFails(ev('bob', { u: 99 }))
+    const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 's', x: 3 })
+    await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 's', x: 3 })) // không sửa được
+    await assertSucceeds(db('mallory').ref('glon/TATLN').once('value'))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })

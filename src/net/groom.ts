@@ -26,7 +26,7 @@ import {
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 import { keepPresence } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -223,7 +223,7 @@ export interface GPull {
   f: number
 }
 
-/** Đặt bom: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom) */
+/** Đặt bom, tạt lon: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon) */
 export interface GArena<M, E> {
   onMoves(cb: (seat: number, m: M) => void): () => void
   onEvents(cb: (all: (E & { id: string })[]) => void): () => void
@@ -262,9 +262,9 @@ export interface GameConn {
   sendNotes(b: GNotes): void
   /** Xoá tiếng đàn của lượt trước */
   clearSounds(): void
-  /** Đặt bom: đường riêng cho hiệp rid, nằm ngoài phòng để mỗi tin chỉ vài chục byte */
+  /** Đặt bom, tạt lon: đường riêng cho hiệp rid, nằm ngoài phòng để mỗi tin chỉ vài chục byte */
   arena<M extends object, E extends object>(rid: string): GArena<M, E>
-  /** Đặt bom: xoá dữ liệu các hiệp đã mở, trừ hiệp keep */
+  /** Đặt bom, tạt lon: xoá dữ liệu các hiệp đã mở, trừ hiệp keep */
   clearArenas(keep: string): void
   now(): number
   close(): void
@@ -278,6 +278,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
   const arenas = new Set<string>()
+  const arenaRoot = kind === 'tatlon' ? 'glon' : 'gbomb'
   const life = keepPresence(
     d,
     { room: 'grooms/' + code, presence: 'gpresence/' + code, seen: 'gseen/' + code },
@@ -414,7 +415,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
     },
     arena<M extends object, E extends object>(rid: string): GArena<M, E> {
       arenas.add(rid)
-      const base = `gbomb/${code}/${rid}`
+      const base = `${arenaRoot}/${code}/${rid}`
       return {
         onMoves(cb) {
           const hear = (c: DataSnapshot) => c.val() && cb(Number(c.key), c.val())
@@ -443,7 +444,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
       for (const rid of arenas) {
         if (rid === keep) continue
         arenas.delete(rid)
-        remove(ref(d, `gbomb/${code}/${rid}`)).catch(() => {})
+        remove(ref(d, `${arenaRoot}/${code}/${rid}`)).catch(() => {})
       }
     },
     now() {
