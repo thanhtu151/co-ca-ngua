@@ -57,6 +57,14 @@ export const sfx = {
     tone(70, 0.4, 'square', 0.08, 0.03)
     for (let i = 0; i < 4; i++) tone(500 + Math.random() * 700, 0.05, 'triangle', 0.04, 0.06 + i * 0.05)
   },
+  clank(vol = 1) {
+    for (const [f, d] of [[1870, 0.35], [2630, 0.22], [1240, 0.28]]) tone(f, d, 'triangle', 0.09 * vol)
+    tone(1540, 0.2, 'square', 0.025 * vol, 0.09)
+    tone(1960, 0.16, 'triangle', 0.05 * vol, 0.17)
+  },
+  whoosh() {
+    for (let i = 0; i < 4; i++) tone(520 - i * 70, 0.06, 'sine', 0.05, i * 0.035)
+  },
   win() {
     ;[523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.1, i * 0.13))
   },
