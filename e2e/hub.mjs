@@ -2054,6 +2054,8 @@ async function playChess() {
   const [B, C] = others
   const g = async (p = C) => (await groom(p)).g
   const at = async (p, sq) => {
+    // trang có thể đang cuộn xuống dưới: ô ngoài màn hình thì chuột bấm không trúng
+    await p.locator(`.cv-sq[data-sq="${sq}"]`).scrollIntoViewIfNeeded()
     const b = await p.locator(`.cv-sq[data-sq="${sq}"]`).boundingBox()
     return [b.x + b.width / 2, b.y + b.height / 2]
   }

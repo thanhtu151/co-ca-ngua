@@ -61,6 +61,9 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
 - Mật khẩu `/admin`: đặt secret `ADMIN_KEY` cho worker `xom-game` trong bảng điều khiển Cloudflare (từ 10 ký tự, nên đặt giống `adminKey`).
 - Bật cho web (biến môi trường lúc build): `VITE_CF_URL=https://xom-game.<tên miền phụ>.workers.dev`, rồi chọn nơi tạo phòng mới bằng `VITE_NET`:
   - để trống: theo danh sách `VITE_CF_GAMES`, như `keoco,noitu,cangua` hoặc `all` (web thật đang dùng cách này);
+    - Đang bật trên web: `cangua,tiphu,oanquan,homot,baucua,noitu,masoi,giandiep,vedoan`.
+    - Đã chơi thử tới hết ván trên máy chủ thử, thêm vào được: `covua,cotuong,xidach`.
+    - Các game thao tác nhanh còn lại: chưa bật, chờ đo độ khựng trên mạng thật.
   - `fb`: mọi game ở Firebase; `cf`: mọi game ở Cloudflare.
 - Quay lại Firebase:
   - Nhanh nhất, không cần deploy: `/admin` → Mức dùng máy chủ → **Đưa phòng mới về Firebase**. Người mở trang sau đó dùng Firebase ngay, trang đang mở sẵn thì trong khoảng 30 giây. Máy chủ Cloudflare không trả lời thì trang tự về Firebase.
