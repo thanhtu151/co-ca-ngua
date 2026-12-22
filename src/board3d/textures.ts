@@ -6,7 +6,7 @@ import { COLORS } from '../theme'
 export const FACE_MIN = -0.5
 export const FACE_SIZE = 18
 
-const FONT = '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif'
+export const FONT = '"Be Vietnam Pro", "Segoe UI", system-ui, sans-serif'
 
 export interface FaceOpts {
   names: string[]
@@ -15,12 +15,12 @@ export interface FaceOpts {
   textAngle: number
 }
 
-function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, r)
 }
 
-function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+export function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.beginPath()
   for (let i = 0; i < 10; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 5
@@ -30,7 +30,7 @@ function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.closePath()
 }
 
-function hexA(hex: string, a: number) {
+export function hexA(hex: string, a: number) {
   const n = parseInt(hex.slice(1), 16)
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
 }
