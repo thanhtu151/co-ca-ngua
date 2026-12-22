@@ -1,4 +1,4 @@
-// Máy chủ online của Xóm Game trên Cloudflare Workers (gói miễn phí). Web vẫn nằm ở Vercel.
+// Máy chủ online của Xóm Game trên Cloudflare Workers (gói miễn phí). Web nằm ở Vercel (và Cloudflare Pages).
 //   /r/<mã phòng>  phòng chơi        /admin  số liệu cho trang quản trị        /net  công tắc khẩn        /match?kind=<game>  phòng đang chờ ghép người
 import { Room } from './room'
 import { Registry } from './registry'
@@ -12,7 +12,7 @@ export interface Env {
   ADMIN_KEY?: string
 }
 
-const ORIGIN = /^(https:\/\/((co-ca-ngua|xom-game)(-[a-z0-9-]+)?)\.vercel\.app|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/
+const ORIGIN = /^(https:\/\/((co-ca-ngua|xom-game)(-[a-z0-9-]+)?)\.vercel\.app|https:\/\/([a-z0-9-]+\.)?xom-game\.pages\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/
 
 /** Công tắc khẩn, nhớ vài giây để không phải hỏi sổ chung mỗi lần có người mở trang */
 let net = { fb: false, at: 0 }

@@ -75,6 +75,16 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
 - Thử phòng ngủ rồi dậy, khởi động lại: `e2e/nap.mjs`. `worker/dev.ts` in từng dòng ghi (`ROW …`) để đo hạn mức.
 - Thử trên máy: `npm run cloud` (mọi game), `ONLY=keoco npm run cloud`, `E2E_SCRIPT=e2e/rooms.mjs npm run cloud`.
 
+### Đưa web lên Cloudflare Pages (chạy song song với Vercel)
+
+- Vercel vẫn là bản chính, hai link cũ giữ nguyên. Pages là bản thứ hai của cùng một web, dùng chung phòng chơi.
+- Cần cùng các biến môi trường lúc build như trên Vercel (`VITE_FIREBASE_*`, `VITE_CF_URL`, `VITE_CF_GAMES`). Thiếu thì web lên nhưng không chơi online được.
+- Lần đầu: `npx wrangler pages project create xom-game --production-branch main`. Sau đó mỗi lần: `npm run pages:deploy` (tự chạy `npm run build` rồi đưa thư mục `dist` lên).
+- Tên `xom-game.pages.dev` phải khớp `ORIGIN` trong `worker/index.ts`; Cloudflare cấp tên khác thì sửa ở đó rồi deploy worker trước.
+- Không có `public/_redirects`: Cloudflare báo luật `/* /index.html 200` là vòng lặp và bỏ qua. Pages tự mở `index.html` cho mọi đường dẫn, miễn là không có file `404.html`.
+- Không cho nhớ lâu `/assets/*` như Vercel: file không còn thì Pages trả về `index.html`, trình duyệt sẽ nhớ nhầm.
+- Gỡ: xoá dự án Pages, Vercel không bị ảnh hưởng.
+
 ## Phát triển
 
 ```bash
