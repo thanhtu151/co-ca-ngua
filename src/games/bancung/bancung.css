@@ -38,7 +38,7 @@
 .bn-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bn-seat > b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .bn-row { grid-column: 2 / -1; display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
-.bn-marks { display: flex; gap: 4px; }
+.bn-marks { display: flex; flex: none; gap: 3px; }
 .bn-marks i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: .78rem; border: 2px dashed #d8c39a; }
 .bn-marks i[class^='r'] { border: 2px solid #3a2412; }
 .bn-marks .r0 { background: #e9dfcc; }
@@ -47,7 +47,7 @@
 .bn-marks .r3 { background: #8cc8f2; }
 .bn-marks .r4 { background: #ff9d92; }
 .bn-marks .r5 { background: #ffd23f; }
-.bn-hen { min-height: 36px; padding: 0 10px; border-radius: 12px; border: 2px solid #3a2412; background: #ffd84d; color: #3a2412; font: inherit; font-weight: 800; font-size: .85rem; cursor: pointer; }
+.bn-hen { flex: none; white-space: nowrap; min-height: 36px; padding: 0 5px; border-radius: 12px; border: 2px solid #3a2412; background: #ffd84d; color: #3a2412; font: inherit; font-weight: 800; font-size: .85rem; cursor: pointer; }
 .bn-hen:hover { background: #ffe585; }
 @media (max-width: 520px) {
   .bn-top { gap: 8px; padding: 6px 10px; font-size: .86rem; }
