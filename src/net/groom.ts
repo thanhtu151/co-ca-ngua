@@ -25,6 +25,7 @@ import {
   type Database,
   type DataSnapshot,
 } from './rtdb'
+import { countPlay } from './plays'
 import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyError, type ChatMsg } from './store'
 import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
@@ -303,15 +304,19 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
       return onValue(roomRef, (s) => cb(normalizeGRoom(s.val())), err)
     },
     async mutate(fn) {
+      let begins = false
       try {
-        await runTransaction(roomRef, (cur) => {
+        const res = await runTransaction(roomRef, (cur) => {
+          begins = false
           if (cur === null) return null
           const r = normalizeGRoom(cur)
           if (!r) return
           const out = fn(clone(r))
           if (!out) return
+          begins = r.status !== 'playing' && out.status === 'playing'
           return serializeGRoom(out)
         })
+        if (begins && res.committed && !cloud) countPlay(d, kind, code, myId, now())
       } catch (e) {
         err(e)
       }

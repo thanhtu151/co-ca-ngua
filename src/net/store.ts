@@ -1,6 +1,7 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, connectAuthEmulator, type Auth } from 'firebase/auth'
 import { CLOUD_CODE, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
+import { countPlay } from './plays'
 import {
   cloudDb,
   cloudNow,
@@ -227,15 +228,19 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
       )
     },
     async mutate(fn) {
+      let begins = false
       try {
-        await runTransaction(roomRef, (cur) => {
+        const res = await runTransaction(roomRef, (cur) => {
+          begins = false
           if (cur === null) return null
           const r = normalizeRoom(cur)
           if (!r) return
           const out = fn(clone(r))
           if (!out) return // huỷ
+          begins = r.status !== 'playing' && out.status === 'playing'
           return serialize(out)
         })
+        if (begins && res.committed && !cloud) countPlay(d, 'cangua', code, myId, now())
       } catch (e) {
         const m = friendlyError(e)
         errSubs.forEach((cb) => cb(m))
