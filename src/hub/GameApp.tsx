@@ -26,6 +26,9 @@ import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBStat
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
+import { DEFAULT_MINUTES as SN_MINUTES, MINUTES as SN_CHOICES, SungNuoc, SungNuocBoard, type SNAction, type SNState } from '../games/sungnuoc'
+import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungnuoc/look'
+import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import './hub.css'
@@ -223,6 +226,28 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc không ném được, nút đó là chạy vọt. Chạm vào lon đang nằm thì sút nó đi xa hơn, tối đa 2 lần mỗi lượt lon đổ.</li>
         <li>Trúng lon 1 điểm, mỗi chiếc dép đem về 2 điểm, người canh bắt được 1 người 3 điểm. 30 giây cuối nhân đôi điểm.</li>
         <li>Hết dép mà không dám lên nhặt thì chờ 12 giây để được mượn một chiếc.</li>
+      </ul>
+    ),
+  },
+  sungnuoc: {
+    def: SungNuoc,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // trận chạy theo đồng hồ riêng trên bàn chơi
+    defaults: { minutes: SN_MINUTES, mode: 'solo' },
+    rules: (
+      <ul>
+        <li>Chạy quanh xóm bắn nước vào người khác. Ai ướt sũng thì phải về thay áo 3 giây, người bắn được 1 điểm.</li>
+        <li>Hạ người đội vương miện (đang dẫn đầu) được thêm 1 điểm. Hạ lại người vừa làm mình ướt sũng là trả thù, cũng thêm 1 điểm.</li>
+        <li>Tia nước đẩy lùi người bị trúng. Hết giờ, ai nhiều điểm nhất thì thắng.</li>
+        <li>Súng bắn liên tục khoảng 6 giây là cạn. Đứng cạnh lu nước và thả cò để múc đầy lại.</li>
+        <li>Không bị bắn trúng vài giây thì áo khô dần. Núp trong bụi cây thì ở xa không ai thấy, trừ khi bạn bắn.</li>
+        <li>Nhặt bóng nước để ném qua tường, nhặt áo mưa thì chỉ ướt một nửa.</li>
+        <li>Máy tính: W A S D hoặc phím mũi tên để chạy, chuột để ngắm, giữ chuột trái để bắn, chuột phải hoặc E để ném bóng. Không có chuột thì giữ phím cách để bắn.</li>
+        <li>Điện thoại: cần trái để chạy, cần phải để ngắm và bắn, nút giữa để ném bóng.</li>
+        <li>Chơi theo đội: Đội Đỏ và Đội Xanh cộng điểm chung. Bắn vào đồng đội đang cạn nước là tiếp nước cho họ.</li>
+        <li>Bấm mặt cười hoặc phím 1 tới 6 để trêu nhau, lúc đang thay áo vẫn trêu được.</li>
       </ul>
     ),
   },
@@ -659,6 +684,7 @@ function GameRoomView({
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
 
+  const waterArena = useCallback((rid: string) => conn.arena<WaterMove, WaterEv>(rid), [conn])
   const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
 
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
@@ -770,6 +796,7 @@ function GameRoomView({
   const seatTotal = seatCount(kind, room.opts)
   const seatsShown = room.seats.slice(0, seatTotal)
   const solo = kind === 'keoco' && room.opts.mode === 'solo'
+  const waterTeams = kind === 'sungnuoc' && room.opts.mode === 'team'
   const filled = seatsShown.filter(Boolean).length
   const lobby = room.status === 'lobby'
   const boardSeats = room.seats.map((s) => (s ? { name: s.name, bot: s.bot } : null))
@@ -895,6 +922,21 @@ function GameRoomView({
           onAction={(a: TLAction) => act(mySeat >= 0 ? mySeat : (state as TLState).players[0], a)}
         />
       )
+    else if (kind === 'sungnuoc')
+      board = (
+        <SungNuocBoard
+          state={state as SNState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={waterArena}
+          clearArenas={clearArenas}
+          onAction={(a: SNAction) => act(mySeat >= 0 ? mySeat : (state as SNState).players[0], a)}
+        />
+      )
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
@@ -974,7 +1016,7 @@ function GameRoomView({
             </p>
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
-                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: kind === 'keoco' ? SIDE_COLORS[solo ? i : i % 2] : SEAT_COLORS[i] }}>
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: kind === 'keoco' ? SIDE_COLORS[solo ? i : i % 2] : waterTeams ? SN_TEAM_COLORS[i % 2] : SEAT_COLORS[i] }}>
                   <span className="gh-dot" />
                   {s ? (
                     <span className="gh-seat-name">
@@ -984,13 +1026,14 @@ function GameRoomView({
                       </b>
                       <small>
                         {kind === 'keoco' && !solo && TEAM_NAMES[i % 2] + ' '}
+                        {waterTeams && SN_TEAMS[i % 2] + ' '}
                         {s.id === room.hostId && 'chủ phòng'}
                         {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
                         {!s.bot && !present.has(s.id) && ' · mất kết nối'}
                       </small>
                     </span>
                   ) : (
-                    <span className="muted">Ghế trống{kind === 'keoco' && !solo && ' · ' + TEAM_NAMES[i % 2]}</span>
+                    <span className="muted">Ghế trống{kind === 'keoco' && !solo && ' · ' + TEAM_NAMES[i % 2]}{waterTeams && ' · ' + SN_TEAMS[i % 2]}</span>
                   )}
                   <span className="gh-seat-act">
                     {!s && mySeat < 0 && (
@@ -1343,6 +1386,47 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'sungnuoc' && (
+              <div className="gh-opts">
+                <label>
+                  Kiểu chơi
+                  <select
+                    value={waterTeams ? 'team' : 'solo'}
+                    disabled={!isHost}
+                    onChange={(e) => {
+                      const mode = e.target.value
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, mode }
+                        return r
+                      })
+                    }}
+                  >
+                    <option value="solo">Mạnh ai nấy bắn</option>
+                    <option value="team">Chia hai đội</option>
+                  </select>
+                </label>
+                <label>
+                  Thời gian trận
+                  <select
+                    value={Number(room.opts.minutes || SN_MINUTES)}
+                    disabled={!isHost}
+                    onChange={(e) => {
+                      const minutes = Number(e.target.value)
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, minutes }
+                        return r
+                      })
+                    }}
+                  >
+                    {SN_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} phút
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             {kind === 'tatlon' && (
               <div className="gh-opts">
                 <label>
@@ -1463,7 +1547,7 @@ function GameRoomView({
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
-                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : SEAT_COLORS[i] }}>
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : waterTeams ? SN_TEAM_COLORS[Math.max(0, (state as SNState | null)?.team[i] ?? i % 2)] : SEAT_COLORS[i] }}>
                     ● <span>{s.name}</span>
                   </span>
                 ) : null,

@@ -65,6 +65,16 @@ export const sfx = {
   whoosh() {
     for (let i = 0; i < 4; i++) tone(520 - i * 70, 0.06, 'sine', 0.05, i * 0.035)
   },
+  /** Súng nước xịt */
+  spray() {
+    tone(1500 + Math.random() * 900, 0.07, 'sine', 0.022)
+    tone(700 + Math.random() * 300, 0.05, 'triangle', 0.016, 0.02)
+  },
+  /** Bóng nước vỡ */
+  gush() {
+    tone(170, 0.16, 'sine', 0.13)
+    for (let i = 0; i < 6; i++) tone(600 + Math.random() * 900, 0.06, 'sine', 0.04, 0.03 + i * 0.035)
+  },
   win() {
     ;[523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.1, i * 0.13))
   },
