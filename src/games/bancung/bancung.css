@@ -54,7 +54,7 @@
   .bn-top { gap: 8px; padding: 6px 10px; font-size: .86rem; }
   .bn-wind { padding: 2px 8px; }
   .bn-time { min-width: 3.6em; }
-  .bn-field > canvas { height: clamp(320px, 54vh, 460px); }
+  .bn-field > canvas { height: clamp(364px, 54vh, 460px); }
   .bn-seats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 8px 10px; }
   .bn-seat { grid-template-columns: 28px minmax(0, 1fr) auto; padding: 5px 7px; }
   .bn-face { width: 28px; height: 28px; }
@@ -93,5 +93,6 @@
   .bn-card ol { gap: 3px; }
   .bn-card h2 { margin-bottom: 4px; font-size: 1.05rem; }
   .bn-dare button { min-height: 30px; }
-  .bn-toys { font-size: .8rem; flex-wrap: nowrap; white-space: nowrap; padding-inline: 8px; }
+  .bn-toys button { width: 40px; flex: none; }
+  .bn-toys { font-size: .8rem; flex-wrap: nowrap; white-space: nowrap; padding-inline: 8px; gap: 5px; }
 }
