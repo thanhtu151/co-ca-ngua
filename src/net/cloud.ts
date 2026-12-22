@@ -39,6 +39,11 @@ interface Pending {
   done: () => void
   fail: (e: Error) => void
 }
+interface TxJob extends Pending {
+  /** `out` tính từ `base` */
+  base?: Node
+  out?: unknown
+}
 interface Listener {
   path: string[]
   fire: () => void
@@ -265,9 +270,9 @@ export class CloudRoom {
     })
   }
 
-  private settle(p: Pending) {
+  private settle(p: Pending, path?: string[]) {
     this.pending = this.pending.filter((x) => x !== p)
-    this.refresh(p.writes.map(([path]) => path))
+    this.refresh(path ? [path] : p.writes.map(([q]) => q))
     clearTimeout(this.nudge)
     this.nudge = setTimeout(() => this.send({ t: 'f' }), NUDGE_MS)
   }
@@ -307,14 +312,27 @@ export class CloudRoom {
     })
   }
 
-  /** Sửa phòng dựa trên bản mới nhất; người khác vừa sửa trước thì chạy lại trên bản mới. Lần lượt từng việc một. */
+  /**
+   * Sửa phòng dựa trên bản mới nhất; người khác vừa sửa trước thì chạy lại trên bản mới. Lần lượt từng việc một.
+   * `fn` chạy ngay khi gọi (như Firebase): màn hình có nơi đọc giá trị ô chọn bên trong `fn`, để lát sau mới đọc là sai.
+   */
   transact(path: string, fn: (cur: Node) => unknown, applyLocally: boolean): Promise<{ committed: boolean }> {
-    const job = this.txQueue.then(() => this.runTx(path, fn, applyLocally))
-    this.txQueue = job.catch(() => {})
-    return job
+    const p = split(path)
+    const job: TxJob = { id: 0, writes: [], done() {}, fail() {} }
+    if (this.ready(p)) {
+      job.base = this.value(p)
+      job.out = fn(job.base)
+      if (job.out === undefined) return Promise.resolve({ committed: false })
+      if (applyLocally) job.writes = [[p, clean(job.out, this.now())]]
+      this.pending.push(job)
+      this.refresh([p])
+    }
+    const run = this.txQueue.then(() => this.runTx(path, fn, applyLocally, job)).finally(() => this.settle(job, p))
+    this.txQueue = run.catch(() => {})
+    return run
   }
 
-  private async runTx(p: string, fn: (cur: Node) => unknown, applyLocally: boolean): Promise<{ committed: boolean }> {
+  private async runTx(p: string, fn: (cur: Node) => unknown, applyLocally: boolean, job: TxJob): Promise<{ committed: boolean }> {
     const path = split(p)
     let fresh = this.ready(path)
     for (let i = 0; i < 25; i++) {
@@ -324,21 +342,22 @@ export class CloudRoom {
         if (r.t === 'gone') continue
         if (r.t === 'no') throw denied()
         this.take(path, r)
-        this.refresh([path])
         fresh = true
       }
-      const out = fn(getAt(this.srv, path))
-      if (out === undefined) return { committed: false }
-      const job: Pending = { id: ++this.id, writes: applyLocally ? [[path, clean(out, this.now())]] : [], done() {}, fail() {} }
-      this.pending.push(job)
+      const cur = getAt(this.srv, path)
+      if (job.out === undefined || !same(cur, job.base!)) {
+        job.base = cur
+        job.out = fn(cur)
+        if (job.out === undefined) return { committed: false }
+        job.writes = applyLocally ? [[path, clean(job.out, this.now())]] : []
+        if (!this.pending.includes(job)) this.pending.push(job)
+      }
       this.refresh([path])
-      const r = await this.ask({ t: 'tx', p, r: this.rev, v: out }, job.id)
-      if (r.t === 'val') this.take(path, r)
-      if (r.t === 'gone') fresh = false
-      this.settle(job)
+      const r = await this.ask({ t: 'tx', p, r: this.rev, v: job.out })
       if (r.t === 'ok') return { committed: true }
       if (r.t === 'no') throw denied()
-      this.refresh([path])
+      if (r.t === 'val') this.take(path, r)
+      else fresh = false
     }
     throw new Error('too-many-retries')
   }
