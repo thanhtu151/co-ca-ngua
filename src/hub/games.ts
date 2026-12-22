@@ -28,7 +28,7 @@ export const GAMES: GameInfo[] = [
   { kind: 'sungnuoc', path: '/ban-sung-nuoc', name: 'Bắn Súng Nước', tagline: 'Chạy quanh xóm bắn ướt nhau, núp bụi, ném bóng nước, cạn thì về lu múc', players: '2–8 người', emoji: '🔫', color: '#2A94C9' },
   { kind: 'datbom', path: '/dat-bom', name: 'Bom Dưa Hấu', tagline: 'Đặt bom phá sọt, bẫy nhau trong mê cung, thua rồi vẫn ném được', players: '2–4 người', emoji: '🍉', color: '#3E9B4F' },
   { kind: 'tatlon', path: '/tat-lon', name: 'Tạt Lon', tagline: 'Ném dép cho lon đổ, chạy lên nhặt dép kẻo bị người canh tóm', players: '2–6 người', emoji: '🥫', color: '#C2622D' },
-  { kind: 'bancung', path: '/ban-cung', name: 'Bắn Cung', tagline: 'Kéo cung, canh gió, bắn trúng hồng tâm thì được thả gà phá bạn', players: '2–8 người', emoji: '🏹', color: '#4A7FB5' },
+  { kind: 'bancung', path: '/ban-cung', name: 'Bắn Cung', tagline: 'Bắn nổ bóng của nhau, né tên bay tới, thả gà phá người đang ngắm', players: '2–8 người', emoji: '🏹', color: '#4A7FB5' },
   { kind: 'caulong', path: '/cau-long', name: 'Cầu Lông', tagline: 'Đập lửa giành ngôi Vua sân, ai chờ thì cổ vũ và ném cà chua', players: '2–8 người', emoji: '🏸', color: '#3A9D5D' },
   { kind: 'cuopco', path: '/cuop-co', name: 'Cướp Cờ', tagline: 'Nghe gọi đúng số thì lao lên, rình nhau, nhử nhau rồi giật cờ chạy về', players: '2–8 người', emoji: '🚩', color: '#D9731A' },
   { kind: 'banbi', path: '/ban-bi', name: 'Bắn Bi', tagline: 'Kéo lùi, ngắm chuẩn, bắn văng bi khỏi vòng là được lấy', players: '2–6 người', emoji: '🔮', color: '#3B7DD8' },

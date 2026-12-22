@@ -1,13 +1,15 @@
 // Giao diện "Bắn Cung": nhìn từ sau cây cung. Nhấn giữ để kéo dây, rê để ngắm, thả ra để bắn.
 // Vòng lặp vẽ chỉ chạy một lần khi mở bàn và đọc mọi thứ qua ref, nên phòng cập nhật không làm nháy khung hình.
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
 import type { BoardProps } from '../types'
 import { sfx } from '../../sound'
 import { head } from '../baobo/art'
-import { SEAT_COLORS, bow, flag, flying, hen, scenery, sight, stuck, target } from './art'
+import { INK, SEAT_COLORS, bow, flag, flying, hen, scenery, sight, stuck, target } from './art'
+import { drawArena, drawMine } from './arena'
+import { STEP_GAP, aimAt, balloonsAt, battlePoints, canStep, crownOf, foeOf, replay, slideAt, spotOf, POP_LOSS } from './battle'
 import {
-  ARROWS, DRAW_MS, DUEL_STAKE, HEN_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS, TOYS, TOY_MS,
-  duelOf, hash, henOn, impact, openDuels, perfectAim, pointsOf, ringOf, roundPoints, stageOf, standings, sway, targetAt, windAt,
+  DRAW_MS, DUEL_STAKE, HEN_MS, SHOW_MS, SPLIT_BONUS, STEADY_END, TOYS, TOY_MS,
+  arrowsOf, duelOf, hash, henOn, impact, openDuels, perfectAim, pointsOf, ringOf, roundPoints, shootMs, stageOf, standings, sway, targetAt, windAt,
   type BNAction, type BNState, type Shot,
 } from './logic'
 import './bancung.css'
@@ -20,6 +22,8 @@ const GAIN = 0.75
 const TAP_MS = 220
 /** Giữ quá lâu thì tay tự buông */
 const HOLD_MAX = 6_500
+/** Tên tới nơi rồi chờ thêm chừng này mới báo trúng, để tin né của người kia kịp tới */
+const LATE = 90
 const FACE: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] }
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
@@ -54,13 +58,16 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   const st = stageOf(s)
   const el = now - s.t0
   const mine = me >= 0 ? s.shots[me] : []
+  const ARROWS = arrowsOf(st)
+  const SHOOT_MS = shootMs(st)
   const left = ARROWS - mine.length
+  const evs = useMemo(() => (stageOf(s).battle ? replay(s) : []), [s])
   const canShoot = me >= 0 && s.phase === 'shoot' && el >= 0 && el < SHOOT_MS && left > 0
   const name = (p: number) => (p === me ? 'Bạn' : seats[p]?.name || `Người chơi ${p + 1}`)
 
-  const live = useRef({ s, me, getNow, onAction, names: [] as string[] })
+  const live = useRef({ s, me, getNow, onAction, evs, names: [] as string[] })
   useEffect(() => {
-    live.current = { s, me, getNow, onAction, names: seats.map((q) => q?.name || '') }
+    live.current = { s, me, getNow, onAction, evs, names: seats.map((q) => q?.name || '') }
   })
 
   const cv = useRef<HTMLCanvasElement>(null)
@@ -75,6 +82,8 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   const keys = useRef(new Set<string>())
   const view = useRef({ W: 1, H: 1, u: 1, cy: 0 })
   const henBox = useRef<{ x: number; y: number; r: number } | null>(null)
+  const lastStep = useRef(0)
+  const told = useRef(new Set<string>()) // chuyện trong vòng đấu bóng đã diễn
   const [, redraw] = useState(0)
 
   /** Con gà đang quấy mình, null nếu không có hoặc đã đuổi */
@@ -95,7 +104,7 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   const aimNow = useCallback(
     (d: Draw, t: number) => {
       const e = t - d.k
-      const w = sway(t - d.at, hash(d.k, d.n + 9) * 6.28, !!pest(e))
+      const w = sway(t - d.at, hash(d.k, d.n + 9) * 6.28, !!pest(e), stageOf(live.current.s).hard)
       return { x: d.x + w.x, y: d.y + w.y }
     },
     [pest],
@@ -104,9 +113,9 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   const begin = useCallback((id: number | 'key', px: number, py: number) => {
     const { s: q, me: m, getNow: clock } = live.current
     const t = clock()
-    if (draw.current || m < 0 || q.phase !== 'shoot' || t < q.t0 || t >= q.t0 + SHOOT_MS) return
+    if (draw.current || m < 0 || q.phase !== 'shoot' || t < q.t0 || t >= q.t0 + shootMs(stageOf(q))) return
     const n = q.shots[m].length
-    if (n >= ARROWS || (sent.current.key === shotKey(q.t0, m, n) && performance.now() - sent.current.at < 2500)) return
+    if (n >= arrowsOf(stageOf(q)) || (sent.current.key === shotKey(q.t0, m, n) && performance.now() - sent.current.at < 2500)) return
     // mỗi mũi bắt đầu ngắm từ một chỗ khác, nên lần nào cũng phải tự rê
     const seed = q.seed + m * 31 + n * 7
     draw.current = { id, k: q.t0, n, at: t, px, py, x: (hash(seed, 5) - 0.5) * 2.4, y: 0.9 + hash(seed, 6) * 0.7 }
@@ -119,7 +128,7 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
     draw.current = null
     redraw((v) => v + 1)
     const { s: q, me: m, getNow: clock, onAction: act } = live.current
-    const t = Math.min(clock(), q.t0 + SHOOT_MS)
+    const t = Math.min(clock(), q.t0 + shootMs(stageOf(q)))
     const held = t - d.at
     if (q.t0 !== d.k || q.phase !== 'shoot' || held < TAP_MS) return
     const a = aimNow(d, t)
@@ -132,6 +141,21 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
     draw.current = null
     redraw((v) => v + 1)
   }, [])
+
+  /** Né sang bên trong vòng đấu bóng; đang kéo cung thì phải buông bỏ mũi đó */
+  const dodge = useCallback(
+    (d: number) => {
+      const { s: q, me: m, getNow: clock, onAction: act } = live.current
+      const e = clock() - q.t0
+      if (m < 0 || q.phase !== 'shoot' || !stageOf(q).battle || e < 0 || e > shootMs(stageOf(q)) || !canStep(q, m, d, e)) return
+      if (performance.now() - lastStep.current < 400) return
+      lastStep.current = performance.now()
+      cancel()
+      sfx.whoosh()
+      act({ t: 'step', k: q.t0, d, e })
+    },
+    [cancel],
+  )
 
   // ---- chuột và ngón tay
   const down = (ev: RPointerEvent<HTMLCanvasElement>) => {
@@ -168,6 +192,14 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
       if (e.code === 'Escape') return cancel()
       if (e.code === 'KeyX') return void shoo()
+      if (stageOf(live.current.s).battle && !e.repeat) {
+        // Q, E né bất cứ lúc nào; mũi tên và A, D chỉ né khi không kéo cung
+        const d = e.code === 'KeyQ' ? -1 : e.code === 'KeyE' ? 1 : !draw.current ? (FACE[e.code]?.[0] ?? 0) : 0
+        if (d) {
+          e.preventDefault()
+          return dodge(d)
+        }
+      }
       if (e.code === 'Space' && !onButton(e)) {
         e.preventDefault()
         if (!e.repeat) begin('key', 0, 0)
@@ -195,7 +227,7 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       window.removeEventListener('keyup', ku)
       window.removeEventListener('blur', off)
     }
-  }, [me, begin, loose, cancel, shoo])
+  }, [me, begin, loose, cancel, shoo, dodge])
 
   // ---- vẽ
   useEffect(() => {
@@ -211,7 +243,7 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       raf = requestAnimationFrame(frame)
       const dt = Math.min(0.1, Math.max(0, (pt - prev) / 1000))
       prev = pt
-      const { s: q, me: m, getNow: clock, names } = live.current
+      const { s: q, me: m, getNow: clock, names, evs: events } = live.current
       const stage = stageOf(q)
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       const W = canvas.clientWidth
@@ -229,14 +261,14 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       const cx = W / 2
       const gy = cy + u * 0.75
       view.current = { W, H, u, cy }
-      const bk = `${cw}x${ch}:${stage.id}`
+      const bk = `${cw}x${ch}:${stage.name}`
       if (bk !== backKey) {
         backKey = bk
         back.width = cw
         back.height = ch
         const b = back.getContext('2d')!
         b.setTransform(dpr, 0, 0, dpr, 0, 0)
-        scenery(b, W, H, gy, stage.id)
+        scenery(b, W, H, gy, stage.battle && stage.mult > 1 ? 'lantern' : stage.id)
       }
       c.setTransform(1, 0, 0, 1, 0, 0)
       c.drawImage(back, 0, 0)
@@ -249,17 +281,20 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       const calmT = calm ? 0 : pt
       const legs = gy + u * 0.72
       flag(c, cx - Math.min(W * 0.36, u * 3.1), legs, u / 78, wind, calmT)
+      const f0 = { c, s: q, evs: events, me: m, e, cx, cy, u, W, H, names, t: pt }
+      if (stage.battle) drawArena(f0)
       const tp = targetAt(stage, q.seed, e)
       const tx = cx + tp.x * u
       const ty = cy + tp.y * u
       const R = stage.r * u
-      target(c, stage.id, tx, ty, R, legs, W, calmT)
+      if (!stage.battle) target(c, stage.id, tx, ty, R, legs, W, calmT)
 
       // ---- mũi tên của cả phòng
       const air: (() => void)[] = []
       const ground: (() => void)[] = []
       const order = q.players.filter((p) => p !== m).concat(m >= 0 ? [m] : [])
-      for (const p of order) {
+      if (stage.battle) tell(f0)
+      else for (const p of order) {
         q.shots[p].forEach((shot, n) => {
           const key = shotKey(q.t0, p, n)
           let v = seen.current.get(key)
@@ -337,11 +372,13 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       if (m >= 0 && q.phase === 'shoot') {
         const n = q.shots[m].length
         const waiting = sent.current.key === shotKey(q.t0, m, n) && pt - sent.current.at < 2500
-        const bx = cx + (now2 ? aim.x * u * 0.3 : 0)
+        const lean = stage.battle ? slideAt(q, m, e) * u * 0.75 : 0
+        const bx = cx + lean + (now2 ? aim.x * u * 0.3 : 0)
         const by = H * 0.83
-        bow(c, bx, by, now2 ? Math.atan2(ax - bx, by - ay) : 0, now2 ? Math.min(1, held / DRAW_MS) : 0, Math.min(1, (u / 78) * 0.9), SEAT_COLORS[m], n < ARROWS && !waiting)
-        if (now2) sight(c, ax, ay, u, Math.min(1, held / DRAW_MS), held >= DRAW_MS && held < 2_800, held > 4_000)
-        if (now2 && (held > HOLD_MAX || t >= q.t0 + SHOOT_MS)) loose()
+        bow(c, bx, by, now2 ? Math.atan2(ax - bx, by - ay) : 0, now2 ? Math.min(1, held / DRAW_MS) : 0, Math.min(1, (u / 78) * 0.9), SEAT_COLORS[m], n < arrowsOf(stage) && !waiting)
+        if (stage.battle) drawMine(f0, cx + lean)
+        if (now2) sight(c, ax, ay, u, Math.min(1, held / DRAW_MS), held >= DRAW_MS && held < (stage.hard ? STEADY_END : 2_800), held > (stage.hard ? 2_600 : 4_000))
+        if (now2 && (held > HOLD_MAX || t >= q.t0 + shootMs(stage))) loose()
       }
 
       // ---- gà quấy rối
@@ -365,10 +402,10 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       for (const o of pops.current) {
         const f = (pt - o.at) / 1500
         c.globalAlpha = Math.min(1, (1 - f) * 2.5)
-        c.font = `800 ${o.big ? 26 : 15}px "Baloo 2", system-ui, sans-serif`
+        c.font = `800 ${o.big ? (stage.battle ? 21 : 26) : 15}px "Baloo 2", system-ui, sans-serif`
         const half = c.measureText(o.text).width / 2 + 6
-        const x = Math.max(half, Math.min(W - half, tx + o.x * u))
-        const y = Math.max(20, ty + o.y * u - 22 - f * 34)
+        const x = Math.max(half, Math.min(W - half, (stage.battle ? cx : tx) + o.x * u))
+        const y = Math.max(20, (stage.battle ? cy : ty) + o.y * u - 22 - f * 34)
         c.lineWidth = o.big ? 7 : 5
         c.strokeStyle = o.big ? '#3a2412' : '#fff'
         c.strokeText(o.text, x, y)
@@ -376,6 +413,43 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
         c.fillText(o.text, x, y)
       }
       c.globalAlpha = 1
+    }
+    /** Diễn một lần những chuyện vừa xảy ra trong vòng đấu bóng: chữ điểm, tiếng nổ, rung màn hình */
+    const tell = ({ s: q, evs: events, me: m, e, names }: Parameters<typeof drawArena>[0]) => {
+      for (const v of events) {
+        if (e < v.at + LATE) break
+        const key = `${q.t0}:${v.by}:${v.n}`
+        if (told.current.has(key)) continue
+        told.current.add(key)
+        if (e > v.at + 2500) continue
+        const mult = stageOf(q).mult
+        const pt = performance.now()
+        const say = (text: string, x: number, y: number, big: boolean, color = SEAT_COLORS[v.by]) => pops.current.push({ text, color, x, y, at: pt, big })
+        const p = v.to >= 0 && v.to !== m ? spotOf(q, m, v.to, v.at) : null
+        const hit = q.shots[v.by][v.n]
+        if (v.kind === 'pop') {
+          if (v.by === m && p) {
+            say(`${v.revenge ? 'Trả đũa! ' : v.crown ? 'Hạ vua! ' : 'Bùm! '}+${v.pts * mult}`, hit.x, hit.y, true)
+            sfx.home()
+          } else if (v.to === m) {
+            say(`Mất bóng! −${POP_LOSS * mult}`, 0, 1.9, true)
+            sfx.kick()
+            if (!calm) canvas.animate([{ transform: 'none' }, { transform: 'translate(-6px, 3px)' }, { transform: 'translate(5px, -3px)' }, { transform: 'none' }], 220)
+          } else if (p) {
+            say(`${names[v.by]} +${v.pts * mult}`, p.x, p.y - 1.9 * p.k, false)
+            sfx.plop()
+          }
+        } else if (v.kind === 'dodge') {
+          if (v.to === m) {
+            say(`Né đẹp! +${v.pts * mult}`, 0, 1.9, true)
+            sfx.turn()
+          } else if (p) say(v.by === m ? `${names[v.to]} né được!` : 'Né!', p.x, p.y - 1.9 * p.k, false, SEAT_COLORS[v.to])
+        } else if (v.by === m) {
+          say('Trượt', hit.x, hit.y, false, INK)
+          sfx.step()
+        }
+        redraw((x) => x + 1)
+      }
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
@@ -393,6 +467,8 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   useEffect(() => {
     // vòng mới: quên mũi tên của vòng trước
     for (const k of seen.current.keys()) if (!k.startsWith(s.t0 + ':')) seen.current.delete(k)
+    told.current.clear()
+    pops.current = []
     draw.current = null
   }, [s.t0])
   // sắp bắn: rời ô chat để phím cách không gõ vào đó
@@ -421,9 +497,18 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       const t = clock()
       const stage = stageOf(q)
       const a = aimNow(d, t)
+      const k = view.current.u / GAIN
+      if (stage.battle) {
+        // quả bóng gần điểm ngắm nhất
+        const best = q.players
+          .filter((p) => p !== live.current.me)
+          .flatMap((p) => aimAt(q, live.current.evs, live.current.me, p, t - q.t0) ?? [])
+          .sort((g, h) => Math.hypot(g.x - a.x, g.y - a.y) - Math.hypot(h.x - a.x, h.y - a.y))[0]
+        if (!best) return { held: t - d.at, dx: 0, dy: 0, ring: 0 }
+        return { held: t - d.at, dx: (best.x - a.x) * k, dy: (best.y - a.y) * k, ring: Math.hypot(best.x - a.x, best.y - a.y) < 0.13 ? 10 : 0 }
+      }
       const p = perfectAim(stage, q.seed, t - q.t0)
       const hit = impact(stage, q.seed, t - q.t0, a.x, a.y, (t - d.at) / DRAW_MS)
-      const k = view.current.u / GAIN
       return { held: t - d.at, dx: (p.x - a.x) * k, dy: (p.y - a.y) * k, ring: ringOf(hit.x, hit.y) }
     }
     return () => {
@@ -439,20 +524,23 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
     return !d || d.w < 0 ? 0 : d.w === p ? d.d : -d.d
   }
   const gain = (p: number) => roundPoints(s, p) + paid(p)
-  const hidden = (p: number) => s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? 0 : pointsOf(st, q)), 0) + (s.phase === 'show' && now <= s.end + 400 ? paid(p) : 0)
+  /** Điểm vòng đấu bóng chỉ vào tổng lúc chốt, nên trong lúc bắn phải tự cộng cho người xem thấy */
+  const fresh = (p: number) => (st.battle && s.phase === 'shoot' ? battlePoints(evs, p, el - LATE) * st.mult : 0)
+  const hidden = (p: number) => (st.battle ? 0 : s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? 0 : pointsOf(st, q)), 0)) + (s.phase === 'show' && now <= s.end + 400 ? paid(p) : 0)
   const ranks = standings(s)
   const wind = windAt(st, s.seed, Math.max(0, Math.min(el, SHOOT_MS)))
-  const w1 = Math.round(Math.abs(wind) * 10) / 10
+  // luật mới chỉ cho biết gió cỡ nào, còn lại phải tự ước
+  const w1 = s.x ? Math.round(Math.abs(wind)) : Math.round(Math.abs(wind) * 10) / 10
   const showCard = s.phase === 'show' && now > s.end + 900
   // gà vừa kiếm được chỉ hiện sau khi mũi tên cắm vào bia
-  const stock = me >= 0 && mine.every((_, n) => landed(me, n)) ? s.stock[me] : 0
+  const stock = me >= 0 && (st.battle || mine.every((_, n) => landed(me, n))) ? s.stock[me] : 0
   const shooting = s.phase === 'shoot' && el >= 0
   const chick = pestNow
 
   // ---- kèo tay đôi
   const vs = me >= 0 ? duelOf(s.duels, me) : null
   const foe = vs ? (vs.a === me ? vs.b : vs.a) : -1
-  const seenPoints = (p: number) => s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? pointsOf(st, q) : 0), 0)
+  const seenPoints = (p: number) => st.battle ? battlePoints(evs, p, s.phase === 'shoot' ? el - LATE : Infinity) * st.mult : s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? pointsOf(st, q) : 0), 0)
   const offer = me >= 0 && (s.phase === 'show' || (s.phase === 'shoot' && el < 0)) ? s[openDuels(s)].find((d) => d.b === me && !d.ok) : undefined
   const canDare = (p: number) =>
     me >= 0 && p !== me && s.phase === 'show' && s.round < s.rounds && !duelOf(s.next, me) && !duelOf(s.next, p) && !s.next.some((d) => d.a === me || (d.a === p && d.b === me))
@@ -510,11 +598,28 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
     }
   }, [s.fx, me])
 
+  // ---- vòng đấu bóng
+  const fighting = !!st.battle && shooting
+  /** Có mũi tên đang bay trúng mình: phải né ngay */
+  const danger = fighting && me >= 0 && evs.some((v) => v.kind === 'pop' && v.to === me && el >= v.e && el < v.at)
+  useEffect(() => {
+    if (danger) sfx.clank()
+  }, [danger])
+  const grudge = fighting && me >= 0 ? foeOf(evs, me, el - LATE) : -1
+  const crown = st.battle ? crownOf(s) : -1
+  const news = fighting ? evs.filter((v) => v.kind !== 'miss' && el >= v.at + LATE && el < v.at + 6000).slice(-3) : []
+  const stepWait = fighting && me >= 0 ? Math.max(0, (s.steps[me].at(-1)?.e ?? -STEP_GAP) + STEP_GAP - el) : 0
+
   let hint: string
   if (over) hint = 'Hết trận.'
   else if (s.phase === 'show') hint = s.round < s.rounds ? `Vòng kế tiếp bắt đầu sau ${Math.max(0, Math.ceil((s.end + SHOW_MS - now) / 1000))} giây` : 'Đang tổng kết…'
   else if (me < 0) hint = 'Bạn đang xem trận này.'
   else if (el < 0) hint = st.tip
+  else if (danger) hint = 'Tên bay tới! Né sang bên!'
+  else if (fighting && balloonsAt(evs, me, el).back) hint = 'Bạn hết bóng, không ai bắn được bạn. Sắp có bóng mới!'
+  else if (fighting && left <= 0) hint = 'Hết tên rồi, giờ chỉ còn né để giữ bóng!'
+  else if (fighting && grudge >= 0) hint = `${name(grudge)} vừa bắn bóng bạn. Bắn trả được thưởng thêm!`
+  else if (fighting) hint = 'Ngắm vào bóng của người khác. Thấy tên bay tới thì bấm Né (phím Q, E)'
   else if (chick) hint = `${name(pestNow.by)} ${pestNow.n ? 'ném trả gà cho' : 'thả gà vào'} bạn! Chạm vào gà thật nhanh để ném trả`
   else if (left <= 0) hint = stock ? 'Bạn bắn xong rồi. Còn gà thì thả vào người đang bắn đi!' : 'Bạn bắn xong rồi, chọn đồ rồi chạm vào tên ai đó để trêu đi!'
   else if (draw.current) hint = 'Rê để ngắm, thả ra lúc vòng ngắm chuyển xanh'
@@ -522,7 +627,7 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   else hint = st.wind[1] ? st.tip : 'Nhấn giữ vào sân để kéo cung, rê để ngắm, thả ra để bắn'
 
   return (
-    <div className="bn" ref={root}>
+    <div className={'bn' + (danger ? ' bn-danger' : '')} ref={root}>
       <div className="bn-top">
         <b>
           Vòng {s.round}/{s.rounds}
@@ -555,7 +660,28 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
             <em>{count}</em>
           </div>
         )}
-        {canShoot && (
+        {news.length > 0 && (
+          <ul className="bn-news" aria-hidden>
+            {news.map((v) => (
+              <li key={`${v.by}:${v.n}`}>
+                <b style={{ color: `color-mix(in srgb, ${SEAT_COLORS[v.kind === 'pop' ? v.by : v.to]} 62%, #2b1a0c)` }}>{name(v.kind === 'pop' ? v.by : v.to)}</b>
+                {v.kind === 'pop' ? ' 💥 ' : ' né tên của '}
+                <b style={{ color: `color-mix(in srgb, ${SEAT_COLORS[v.kind === 'pop' ? v.to : v.by]} 62%, #2b1a0c)` }}>{name(v.kind === 'pop' ? v.to : v.by)}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+        {fighting && me >= 0 && (
+          <div className="bn-steps">
+            {[-1, 1].map((d) => (
+              <button key={d} className={danger ? 'hot' : ''} disabled={stepWait > 0 || !canStep(s, me, d, el)} onPointerDown={() => dodge(d)} onClick={(e) => e.detail === 0 && dodge(d)} aria-label={d < 0 ? 'Né sang trái' : 'Né sang phải'}>
+                {d < 0 ? '◀ Né' : 'Né ▶'}
+              </button>
+            ))}
+          </div>
+        )}
+        {canShoot && st.battle && <div className="bn-ammo">🏹 {left}</div>}
+        {canShoot && !st.battle && (
           <div className="bn-quiver" aria-label={`Còn ${left} mũi tên`}>
             {Array.from({ length: ARROWS }, (_, i) => (
               <i key={i} className={i < left ? 'on' : ''} style={{ ['--sc' as string]: SEAT_COLORS[me] }} />
@@ -629,19 +755,21 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       )}
       <div className="bn-seats">
         {s.players.map((p) => {
-          const target = shooting && stock > 0 && p !== me && s.shots[p].length < ARROWS && !henOn(s, p, el)
+          const target = shooting && !st.battle && stock > 0 && p !== me && s.shots[p].length < ARROWS && !henOn(s, p, el)
           return (
             <div key={p} data-seat={p} className={'bn-seat' + (p === me ? ' bn-me' : '')} style={{ '--sc': SEAT_COLORS[p] } as CSSProperties}>
               {me >= 0 && p !== me && !over && <button className="bn-poke" onClick={() => throwToy(p)} aria-label={`Ném ${TOYS[toy]} vào ${name(p)}`} />}
               <Face seat={p} mood={henOn(s, p, el) && shooting ? 'dizzy' : 'ok'} />
               <span className="bn-name">
                 {duelOf(s.duels, p) && s.phase === 'shoot' ? '⚔️ ' : ''}
+                {p === crown && '👑 '}
                 {name(p)}
               </span>
-              <b>{s.total[p] - hidden(p)}</b>
+              <b>{s.total[p] - hidden(p) + fresh(p)}</b>
               <div className="bn-row">
                 <span className="bn-marks">
-                  {Array.from({ length: ARROWS }, (_, n) => {
+                  {st.battle && balloonsAt(evs, p, s.phase === 'shoot' ? el - LATE : Infinity).up.map((u, n) => <i key={n} className={u ? 'bn-up' : 'bn-gone'} />)}
+                  {st.battle ? null : Array.from({ length: ARROWS }, (_, n) => {
                     const q = s.shots[p][n]
                     const show = q && landed(p, n)
                     return (

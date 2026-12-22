@@ -2351,7 +2351,7 @@ async function bowShot(P, how) {
   let a = null
   for (let i = 0; i < 160; i++) {
     a = await P.evaluate(() => window.__ccnAim())
-    if (!a || (a.held > 850 && a.ring >= 9) || a.held > 4500) break
+    if (!a || (a.held > 850 && a.ring >= 9) || a.held > 3500) break
     if (how === 'key') {
       const want = new Set([a.dx > 8 ? 'ArrowRight' : a.dx < -8 ? 'ArrowLeft' : '', a.dy > 8 ? 'ArrowDown' : a.dy < -8 ? 'ArrowUp' : ''].filter(Boolean))
       for (const k of held) if (!want.has(k)) { await P.keyboard.up(k); held.delete(k) }
@@ -2377,10 +2377,11 @@ async function playBows() {
   await sleep(300)
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await A.waitForSelector('.bn-intro')
-  assert((await groom(A)).g.players.length === 8, 'bắn cung: 8 người, 3 người thật 5 máy')
+  assert((await groom(A)).g.players.length === 8 && (await groom(A)).g.x === 1, 'bắn cung: 8 người, 3 người thật 5 máy, luật mới')
   await sleep(900)
   await C.screenshot({ path: `${OUT}/bancung-intro-phone.png` })
-  let henned = false, shooed = false, reloaded = false
+  let henned = false, shooed = false
+  const fought = []
   for (let round = 1; round <= 3; round++) {
     await A.waitForFunction((n) => { const r = window.__ccnGRoom; return r.g.round === n && r.g.phase === 'shoot' && document.querySelector('canvas.bn-can') }, round, { timeout: 60000 })
     // chạm nhẹ thì không mất tên
@@ -2389,11 +2390,39 @@ async function playBows() {
       await sleep(400)
       assert(!(await groom(A)).g.shots?.[0], 'bắn cung: chạm nhầm không mất tên')
     }
-    await Promise.all(all.map(async ([P, how, seat]) => {
+    if (round > 1) {
+      // vòng đấu bóng: vừa bắn vừa né bằng nút (chuột, chạm) và phím
+      await Promise.all(all.map(async ([P, how, seat]) => {
+        const mine = async () => { const g = (await groom(P)).g; return { on: g.round === round && g.phase === 'shoot', shots: g.shots?.[seat]?.length || 0, steps: g.steps?.[seat]?.length || 0 } }
+        for (let n = 0; n < 8; n++) {
+          if (!(await mine()).on) break
+          if (n === 2) {
+            const was = (await mine()).steps
+            const btn = P.locator('.bn-steps button >> nth=0')
+            if (how === 'key') await P.keyboard.press('KeyE')
+            else if (how === 'touch') await btn.tap({ timeout: 3000 })
+            else await btn.click({ timeout: 3000 })
+            await sleep(500)
+            assert((await mine()).steps === was + 1, `bắn cung: né bằng ${how}`)
+          }
+          const shot = bowShot(P, how)
+          if (n === 1 || n === 4) { await sleep(900); await P.screenshot({ path: `${OUT}/bancung-r${round}-${how}-${n}.png` }) }
+          await shot
+          await sleep(how === 'key' ? 650 : 800)
+          if (n === 5) await P.screenshot({ path: `${OUT}/bancung-r${round}-${how}-${n}.png` })
+          if (round === 2 && n === 5 && seat === 2) {
+            await P.reload()
+            await P.waitForSelector('.bn-steps', { timeout: 20000 })
+            assert((await groom(P)).g.round === 2, 'bắn cung: mở lại trang vẫn ở đúng vòng')
+          }
+        }
+        fought[seat] = Math.max(fought[seat] || 0, (await mine()).shots)
+      }))
+      await A.waitForSelector('.bn-danger', { timeout: 15000 }).then(() => A.screenshot({ path: `${OUT}/bancung-r${round}-danger.png` }), () => {})
+    } else await Promise.all(all.map(async ([P, how, seat]) => {
       for (let n = 0; n < 3; n++) {
         const count = (await groom(P)).g.shots?.[seat]?.length || 0
         if (count >= 3 || (await groom(P)).g.phase !== 'shoot') break
-        if (round === 2 && n === 1 && seat === 0) await sleep(300)
         const shot = bowShot(P, how)
         if (n === 0) { await sleep(1000); await P.screenshot({ path: `${OUT}/bancung-r${round}-${how}.png` }) }
         await shot
@@ -2413,12 +2442,6 @@ async function playBows() {
         }
       }
     }))
-    if (round === 2 && !reloaded) {
-      reloaded = true
-      await C.reload()
-      await C.waitForSelector('.bn-seats', { timeout: 20000 })
-      assert((await groom(C)).g.round === 2, 'bắn cung: mở lại trang vẫn ở đúng vòng')
-    }
     const g = (await groom(A)).g
     log('  điểm sau vòng', round, JSON.stringify(g.total), 'phát:', JSON.stringify(all.map(([, , s]) => Object.values(g.shots?.[s] || []).map((q) => q.s))))
     await A.waitForSelector('.bn-card', { timeout: 40000 })
@@ -2448,7 +2471,7 @@ async function playBows() {
   const [ga, gb, gc] = await Promise.all([A, B, C].map(async (P) => JSON.stringify((await groom(P)).g)))
   assert(ga === gb && gb === gc, 'bắn cung: ba máy cùng trạng thái cuối')
   const g = JSON.parse(ga)
-  for (const [, how, s] of all) assert(g.total[s] >= 40, `bắn cung: ngắm bằng ${how} bắn trúng thật (${g.total[s]} điểm)`)
+  for (const [, how, s] of all) assert(g.total[s] >= 25 && fought[s] >= 5, `bắn cung: ngắm bằng ${how} bắn trúng thật (${g.total[s]} điểm, ${fought[s]} mũi ở vòng đấu bóng)`)
   assert(henned && shooed, 'bắn cung: thả gà và đuổi gà')
   const wide = await C.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   assert(wide <= 0, 'bắn cung: điện thoại 360px không tràn ngang')
