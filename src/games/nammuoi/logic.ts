@@ -1,6 +1,7 @@
 // Luật trận "Năm Mười". Trạng thái chung trong phòng chỉ đổi khi bắt đầu và kết thúc trận;
 // diễn biến trong trận nằm ở nhật ký sự kiện (world.ts).
 import type { GameDef } from '../types'
+import { NEW_MAPS } from './map'
 import { COUNT_MS, SEATS, type Match } from './world'
 
 export const READY_MS = 4_000
@@ -48,7 +49,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     rounds: roundsOf(options?.rounds),
     first: players[Math.floor(rnd() * players.length)] ?? 0,
     t0: (Number(options?.now) || Date.now()) + READY_MS,
-    rid: 'r' + Math.floor(rnd() * 36 ** 8).toString(36),
+    rid: (options?.newMaps === true ? NEW_MAPS : 'r') + Math.floor(rnd() * 36 ** 8).toString(36),
     score: zeros(),
     homes: zeros(),
     catches: zeros(),
@@ -73,6 +74,24 @@ export function normalize(raw: unknown): NMState {
     catches: dense(o.catches),
     seq: num(o.seq),
   }
+}
+
+/** Trang này vẽ được bản đồ mới: mỗi người trong phòng ghi dấu vào phần cài đặt của phòng */
+export const mapMark = (id: string) => 'map' + id.slice(0, 20)
+
+/** Người chỉ ngồi xem không ghi dấu được (luật database), nên tới 6 giờ sáng 26/12 giờ VN cứ coi họ là trang cũ.
+ *  Sau đó không tính họ nữa, để phòng có người xem vẫn được chơi bản đồ mới. */
+export const VIEWERS_UNTIL = 1798239600000
+
+/** Chơi bản đồ mới khi mọi người (ghế người, chủ phòng, người đang xem) đều có dấu; còn trang cũ thì cả phòng dùng bản đồ cũ */
+export const allNewMaps = (r: { hostId: string; seats: ({ id: string; bot?: boolean } | null)[]; opts: Record<string, unknown> }, present: Iterable<string>, now: number) =>
+  [r.hostId, ...r.seats.flatMap((s) => (s && !s.bot ? [s.id] : [])), ...(now < VIEWERS_UNTIL ? present : [])].every((id) => r.opts[mapMark(id)] === true)
+
+/** Ghi dấu của mình, bỏ dấu của người đã rời ghế. null khi không có gì đổi */
+export function markMaps(r: { hostId: string; seats: ({ id: string } | null)[]; opts: Record<string, number | boolean | string> }, me: string) {
+  if (r.opts[mapMark(me)] === true) return null
+  const keep = new Set([r.hostId, ...r.seats.flatMap((s) => (s ? [s.id] : []))].map(mapMark))
+  return { ...Object.fromEntries(Object.entries(r.opts).filter(([k]) => !/^map.{20}$/.test(k) || keep.has(k))), [mapMark(me)]: true }
 }
 
 export const matchOf = (s: NMState): Match => ({ players: s.players, first: s.first, rounds: s.rounds, seed: s.rid })

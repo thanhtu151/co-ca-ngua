@@ -73,7 +73,59 @@ function shuffle<T>(list: readonly T[], rnd: () => number): T[] {
 const LANE = 1.3
 const PROPS = 44
 
-export function makeMap(seed: string, round = 0): VMap {
+/** Trận có tên bắt đầu bằng dấu này chơi trên bản đồ kiểu mới. Trang mở từ trước bản đồ mới chỉ biết kiểu cũ. */
+export const NEW_MAPS = 'v2'
+
+/** Bản đồ lượt `round` của trận `seed`. Mọi máy chọn kiểu theo tên trận nên luôn dựng ra cùng một nơi. */
+export const makeMap = (seed: string, round = 0): VMap => (seed.startsWith(NEW_MAPS) ? newMap(seed, round) : oldMap(seed + '/' + round))
+
+const YARDS = [[4, 3], [12, 2.6], [20, 3], [3.6, 9], [20.4, 9], [4, 15], [12, 15.4], [20, 15]]
+const FENCES = [[8, 5.8], [16, 5.8], [7.6, 12.2], [16.4, 12.2]]
+
+/** Xóm kiểu cũ, gốc cây luôn ở giữa. Phải giữ y nguyên từng phép tính: phòng có trang cũ vẫn chơi trên bản đồ này. */
+export function oldMap(seed: string): VMap {
+  const rnd = seeded(seed)
+  const post = { x: 12, y: 9 }
+  const blocks: Block[] = []
+  const order = YARDS.map((c) => ({ c, r: rnd() })).sort((a, b) => a.r - b.r)
+  order.forEach(({ c }, i) => {
+    if (i > 5) return // hai chỗ để làm sân trống
+    const pond = i === 5
+    const w = pond ? 3 : 3 + rnd() * 0.8
+    const h = pond ? 1.9 : 2.4 + rnd() * 0.4
+    const x = c[0] + (rnd() - 0.5) * 0.8
+    const y = c[1] + (rnd() - 0.5) * 0.6
+    blocks.push({ x: x - w / 2, y: y - h / 2, w, h, type: pond ? 'pond' : 'house', look: Math.floor(rnd() * 4) })
+  })
+  for (const [x, y] of FENCES) {
+    const flat = rnd() < 0.5
+    const w = flat ? 2.6 : 0.6
+    const h = flat ? 0.6 : 2.4
+    blocks.push({ x: x - w / 2, y: y - h / 2, w, h, type: 'hedge', look: Math.floor(rnd() * 4) })
+  }
+  const props: Prop[] = []
+  scatter(props, blocks, post, rnd, 900)
+  const roads = [[-1, 7.6, 5, 5.4, 8, 10.4], [W + 1, 11.2, 19, 11.6, 16, 7.6], [9.4, -1, 9.6, 4, 11.6, 6], [14.8, H + 1, 15, 14, 12.4, 12.4]]
+  return { scene: 0, post, roads, blocks, kinds: [0, 1, 2, 3, 4], props }
+}
+
+const roomFor = (p: Pt, props: Prop[], blocks: Block[], post: Pt) =>
+  p.x > 0.7 && p.x < W - 0.7 && p.y > 1.1 && p.y < H - 0.6 && dist(p, post) > NEAR + 0.2 && blocks.every((b) => gap(b, p) > 0.5) && props.every((q) => dist(p, q) > 0.95)
+
+/** Rải đồ thành từng cụm vài món đứng gần nhau, để có chỗ chen vào */
+function scatter(props: Prop[], blocks: Block[], post: Pt, rnd: () => number, tries: number) {
+  for (let guard = 0; props.length < PROPS && guard < tries; guard++) {
+    const c = { x: rnd() * W, y: rnd() * H }
+    const mix = [1 + Math.floor(rnd() * KINDS), 1 + Math.floor(rnd() * KINDS)]
+    const n = 1 + Math.floor(rnd() * 4)
+    for (let i = 0; i < n && props.length < PROPS; i++) {
+      const p = { x: r2(c.x + (rnd() - 0.5) * 2.6), y: r2(c.y + (rnd() - 0.5) * 2.2), kind: mix[rnd() < 0.7 ? 0 : 1] }
+      if (roomFor(p, props, blocks, post)) props.push(p)
+    }
+  }
+}
+
+export function newMap(seed: string, round: number): VMap {
   // các lượt liền nhau trong một trận luôn khác bối cảnh
   const scene = shuffle(SCENES.map((_, i) => i), seeded(seed))[round % SCENES.length]
   const rnd = seeded(seed + '/' + round)
@@ -106,23 +158,12 @@ export function makeMap(seed: string, round = 0): VMap {
 
   const kinds = shuffle(SCENES[scene].things, rnd).slice(0, KINDS)
   const props: Prop[] = []
-  const free = (p: Pt) =>
-    p.x > 0.7 && p.x < W - 0.7 && p.y > 1.1 && p.y < H - 0.6 && dist(p, post) > NEAR + 0.2 && blocks.every((b) => gap(b, p) > 0.5) && props.every((q) => dist(p, q) > 0.95)
   // món nào cũng có ít nhất hai cái để người giả dạng còn lẫn vào được
   for (let guard = 0; props.length < KINDS * 2 && guard < 4_000; guard++) {
     const p = { x: r2(rnd() * W), y: r2(rnd() * H), kind: 1 + (props.length % KINDS) }
-    if (free(p)) props.push(p)
+    if (roomFor(p, props, blocks, post)) props.push(p)
   }
-  for (let guard = 0; props.length < PROPS && guard < 2_000; guard++) {
-    // từng cụm vài món đứng gần nhau, để có chỗ chen vào
-    const c = { x: rnd() * W, y: rnd() * H }
-    const mix = [1 + Math.floor(rnd() * KINDS), 1 + Math.floor(rnd() * KINDS)]
-    const n = 1 + Math.floor(rnd() * 4)
-    for (let i = 0; i < n && props.length < PROPS; i++) {
-      const p = { x: r2(c.x + (rnd() - 0.5) * 2.6), y: r2(c.y + (rnd() - 0.5) * 2.2), kind: mix[rnd() < 0.7 ? 0 : 1] }
-      if (free(p)) props.push(p)
-    }
-  }
+  scatter(props, blocks, post, rnd, 2_000)
   return { scene, post, roads, blocks, kinds, props }
 }
 /** Tên món đồ ứng với dáng 1..KINDS */

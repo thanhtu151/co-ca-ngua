@@ -1531,6 +1531,7 @@ async function playHide() {
   await A.screenshot({ path: `${OUT}/nammuoi-ready.png` })
   await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
   let b = await hideUntil(A, (b) => b.t > 200, 'vào trận')
+  assert(b.rid.startsWith('v2'), 'trốn: cả hai trang đều mới thì chơi trên bản đồ mới')
   const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.nm-pad', '.nm-act', '.nm-dash', '.nm-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
   assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'trốn: khung hình và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
   const cdp = await B.context().newCDPSession(B)
