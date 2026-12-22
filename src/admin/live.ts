@@ -73,6 +73,8 @@ export interface LiveState {
   plays: Plays
   /** số kết nối theo từng Firebase project, mỗi project có giới hạn riêng */
   projects: { name: string; connections: number; locked: boolean }[]
+  /** công tắc khẩn đưa phòng mới về Firebase; null nếu trang này chưa mở được Cloudflare */
+  fallback: boolean | null
   error?: string
 }
 
@@ -91,6 +93,7 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
   const cloud = { access: (cloudUrl ? 'checking' : 'locked') as Access, connected: !cloudUrl }
   // phòng trên Cloudflare: máy chủ gom sẵn, đổi về cùng dạng với hai nhánh của Firebase
   let cloudPlays: Plays = {}
+  let fallback: boolean | null = null
   const cloudSource: Source = { prefix: 'cloudflare/', project: CLOUD_NAME, presence: {}, meta: {} }
   if (cloudUrl)
     stops.push(
@@ -98,6 +101,7 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
         cloud.access = s.access
         cloud.connected = s.connected || s.access === 'locked'
         cloudPlays = s.access === 'open' ? s.plays : {}
+        fallback = s.access === 'open' && s.connected ? s.fb : null
         const rooms = s.access === 'open' ? Object.entries(s.rooms) : []
         cloudSource.presence = Object.fromEntries(rooms.map(([code, r]) => [code, r.people]))
         cloudSource.meta = Object.fromEntries(rooms.map(([code, r]) => [code, r as RoomMeta]))
@@ -118,6 +122,7 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
         ...(cloudUrl ? [{ name: CLOUD_NAME, connections: summarize([cloudSource]).connections, locked: cloud.access === 'locked' }] : []),
       ],
       plays: mergePlays([...items.map((i) => i.plays), cloudPlays]),
+      fallback,
       error,
     })
   }

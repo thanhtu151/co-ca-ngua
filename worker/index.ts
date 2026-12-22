@@ -1,5 +1,5 @@
 // Máy chủ online của Xóm Game trên Cloudflare Workers (gói miễn phí). Web vẫn nằm ở Vercel.
-//   /r/<mã phòng>  phòng chơi        /admin  số liệu cho trang quản trị        /match?kind=<game>  phòng đang chờ ghép người
+//   /r/<mã phòng>  phòng chơi        /admin  số liệu cho trang quản trị        /net  công tắc khẩn        /match?kind=<game>  phòng đang chờ ghép người
 import { Room } from './room'
 import { Registry } from './registry'
 
@@ -14,10 +14,18 @@ export interface Env {
 
 const ORIGIN = /^(https:\/\/((co-ca-ngua|xom-game)(-[a-z0-9-]+)?)\.vercel\.app|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/
 
+/** Công tắc khẩn, nhớ vài giây để không phải hỏi sổ chung mỗi lần có người mở trang */
+let net = { fb: false, at: 0 }
+const NET_MS = 3000
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
     if (url.pathname === '/') return new Response('Xóm Game: máy chủ đang chạy.', { headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    if (url.pathname === '/net') {
+      if (Date.now() - net.at > NET_MS) net = { fb: await env.REGISTRY.get(env.REGISTRY.idFromName('all'), { locationHint: 'apac' }).fallback(), at: Date.now() }
+      return Response.json({ fb: net.fb }, { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } })
+    }
     if (url.pathname === '/match') {
       const origin = req.headers.get('Origin') || ''
       if (!ORIGIN.test(origin)) return new Response('Forbidden', { status: 403 })

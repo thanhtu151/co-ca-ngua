@@ -31,7 +31,7 @@ import {
 import { countPlay } from './plays'
 import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyError, type ChatMsg } from './store'
-import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
+import { checkNet, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { keepPresence, leaveRoom, watchPresent } from './life'
 
 export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi' | 'xidach'
@@ -162,7 +162,8 @@ export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db:
 export const gameDb = (kind: GameKind) => backend(kind).db
 
 /** Không có mã phòng = sắp tạo phòng mới */
-export function ensureGameAuth(kind: GameKind, code?: string): Promise<string> {
+export async function ensureGameAuth(kind: GameKind, code?: string): Promise<string> {
+  if (!code) await checkNet()
   if (code ? isCloudCode(code) : cloudHosts(kind)) return cloudUid()
   return backend(kind).auth
 }

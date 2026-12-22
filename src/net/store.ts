@@ -1,6 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, connectAuthEmulator, type Auth } from 'firebase/auth'
-import { CLOUD_CODE, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
+import { CLOUD_CODE, checkNet, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { countPlay } from './plays'
 import {
   cloudDb,
@@ -135,7 +135,8 @@ export function watchConnected(cb: (c: boolean) => void): () => void {
 
 let authPromise: Promise<string> | null = null
 /** Đăng nhập ẩn danh (mỗi trình duyệt một mã cố định); trả về uid. Không có mã phòng = sắp tạo phòng mới. */
-export function ensureAuth(code?: string): Promise<string> {
+export async function ensureAuth(code?: string): Promise<string> {
+  if (!code) await checkNet()
   if (code ? isCloudCode(code) : cloudHosts('cangua')) return cloudUid()
   if (!authPromise) {
     if (!auth) {

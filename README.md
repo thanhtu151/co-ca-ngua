@@ -59,7 +59,14 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
 - Trình duyệt dùng `src/net/rtdb.ts` thay cho `firebase/database` (cùng tên hàm). Code mới đừng import thẳng `firebase/database`.
 - Deploy máy chủ: `npm run cloud:deploy` (máy đã `wrangler login`). Địa chỉ web được phép kết nối nằm ở `ORIGIN` trong `worker/index.ts`.
 - Mật khẩu `/admin`: đặt secret `ADMIN_KEY` cho worker `xom-game` trong bảng điều khiển Cloudflare (từ 10 ký tự, nên đặt giống `adminKey`).
-- Bật cho web (biến môi trường lúc build): `VITE_CF_URL=https://xom-game.<tên miền phụ>.workers.dev` và `VITE_CF_GAMES=all`, hoặc liệt kê từng game như `keoco,noitu,cangua`. Muốn quay lại Firebase thì bỏ game khỏi `VITE_CF_GAMES`, giữ nguyên `VITE_CF_URL` để phòng đang mở chơi nốt.
+- Bật cho web (biến môi trường lúc build): `VITE_CF_URL=https://xom-game.<tên miền phụ>.workers.dev`, rồi chọn nơi tạo phòng mới bằng `VITE_NET`:
+  - để trống: theo danh sách `VITE_CF_GAMES`, như `keoco,noitu,cangua` hoặc `all` (web thật đang dùng cách này);
+  - `fb`: mọi game ở Firebase; `cf`: mọi game ở Cloudflare.
+- Quay lại Firebase:
+  - Nhanh nhất, không cần deploy: `/admin` → Mức dùng máy chủ → **Đưa phòng mới về Firebase**. Người mở trang sau đó dùng Firebase ngay, trang đang mở sẵn thì trong khoảng 30 giây. Máy chủ Cloudflare không trả lời thì trang tự về Firebase.
+  - Lâu dài: đặt `VITE_NET=fb` rồi build lại. Giữ nguyên `VITE_CF_URL` để phòng đang mở chơi nốt.
+  - Cả hai cách chỉ đổi chỗ của phòng mới, phòng đang chơi ở đâu thì ở nguyên đó. Firebase miễn phí chỉ chịu 100 kết nối cùng lúc.
+- Bản web có `/net` cần worker mới: **deploy worker trước**, nếu không trang tưởng máy chủ hỏng và tạo phòng ở Firebase.
 - Hạn mức miễn phí mỗi ngày: 100.000 yêu cầu (20 tin nhắn tính là 1), 100.000 dòng ghi ổ, làm mới lúc 7 giờ sáng giờ Việt Nam. Gói trả phí: 50 triệu dòng, 1 triệu yêu cầu, 400.000 GB-giây mỗi tháng, vượt thì tính thêm tiền. Mỗi phòng đang chơi ghi khoảng 1 dòng mỗi phút, cộng vài dòng khi có người vào ra hay ván đổi trạng thái; giữa hai lần ghi, bản chụp phòng nằm trong phần đính kèm của kết nối (xem `worker/room.ts`). Máy chủ khởi động lại đột ngột thì ván lùi về tối đa khoảng 1 phút.
 - Thử phòng ngủ rồi dậy, khởi động lại: `e2e/nap.mjs`. `worker/dev.ts` in từng dòng ghi (`ROW …`) để đo hạn mức.
 - Thử trên máy: `npm run cloud` (mọi game), `ONLY=keoco npm run cloud`, `E2E_SCRIPT=e2e/rooms.mjs npm run cloud`.

@@ -53,11 +53,10 @@ export interface Matcher {
 
 export function matcher(kind: string, seatCount: (opts: Opts) => number, firebase: () => Database): Matcher {
   const branch = kind === 'cangua' ? 'rooms' : 'grooms'
-  const cloud = cloudHosts(kind)
   const spot = (code: string) => ref(firebase(), `open/${kind}/${code}`)
 
   async function find(): Promise<OpenRoom[]> {
-    if (cloud) {
+    if (cloudHosts(kind)) {
       const res = await fetch(`${cloudUrl}/match?kind=${kind}`)
       return res.ok ? res.json() : []
     }
@@ -69,6 +68,7 @@ export function matcher(kind: string, seatCount: (opts: Opts) => number, firebas
   }
 
   async function take(code: string, me: LifeSeat): Promise<boolean> {
+    const cloud = isCloudCode(code)
     const room = ref(cloud ? cloudDb(code) : firebase(), `${branch}/${code}`)
     let off = () => {}
     let sat = false
@@ -100,12 +100,12 @@ export function matcher(kind: string, seatCount: (opts: Opts) => number, firebas
     },
     // phòng Cloudflare thì máy chủ tự biết phòng nào đang chờ
     post(o, uid) {
-      if (cloud || isCloudCode(o.code)) return
+      if (isCloudCode(o.code)) return
       onDisconnect(spot(o.code)).remove().catch(() => {})
       set(spot(o.code), { by: uid, n: o.n, at: o.at, t: serverTimestamp() }).catch(() => {})
     },
     unpost(code, gone) {
-      if (cloud || isCloudCode(code)) return
+      if (isCloudCode(code)) return
       onDisconnect(spot(code)).cancel().catch(() => {})
       if (gone) remove(spot(code)).catch(() => {})
     },

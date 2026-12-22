@@ -34,6 +34,7 @@ export class Registry extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'))
     this.put('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
     this.put('CREATE TABLE IF NOT EXISTS plays (day INTEGER, kind TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, kind)) WITHOUT ROWID')
+    this.put('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID')
   }
 
   /** Hết hạn mức ghi thì bỏ qua: vẫn cho tạo phòng, trang quản trị đang mở vẫn nhận tin */
@@ -43,6 +44,11 @@ export class Registry extends DurableObject<Env> {
     } catch (e) {
       console.error('không ghi được sổ', e)
     }
+  }
+
+  /** Công tắc khẩn đang bật: phòng mới tạm về Firebase */
+  fallback(): boolean {
+    return this.ctx.storage.sql.exec("SELECT v FROM flags WHERE k = 'fb'").toArray()[0]?.v === '1'
   }
 
   /** Mỗi người 3 phòng trong 24 giây; mỗi địa chỉ mạng 60 phòng trong 10 phút (cả công ty chung một địa chỉ) */
@@ -122,12 +128,13 @@ export class Registry extends DurableObject<Env> {
     for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) rooms[r.code] = JSON.parse(r.info)
     const plays: Record<string, Record<string, number>> = {}
     for (const r of this.ctx.storage.sql.exec<{ day: number; kind: string; n: number }>('SELECT day, kind, n FROM plays')) (plays[r.kind] ||= {})[r.day] = r.n
-    ws.send(JSON.stringify({ t: 'in', token, rooms, plays }))
+    ws.send(JSON.stringify({ t: 'in', token, rooms, plays, fb: this.fallback() }))
   }
 
   /** Người ở ngoài cửa gửi mật khẩu; đúng thì nhận mã nhớ máy rồi nối lại bằng mã đó */
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
-    if (typeof raw !== 'string' || raw.length > 500 || !this.ctx.getTags(ws).includes('door')) return
+    if (typeof raw !== 'string' || raw.length > 500) return
+    if (this.ctx.getTags(ws).includes('in')) return this.command(raw)
     const ip = String(ws.deserializeAttachment())
     const key = this.env.ADMIN_KEY || ''
     const right = key.length >= 10 && (await sign(raw)) === (await sign(key))
@@ -135,6 +142,19 @@ export class Registry extends DurableObject<Env> {
     if (!right) return ws.send(JSON.stringify({ t: 'wrong', unset: key.length < 10 }))
     this.fails.delete(ip)
     ws.send(JSON.stringify({ t: 'token', token: await sign(key) }))
+  }
+
+  /** Lệnh từ trang quản trị đã mở khoá */
+  private command(raw: string) {
+    let m: { t?: string; fb?: unknown }
+    try {
+      m = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (m.t !== 'net' || typeof m.fb !== 'boolean') return
+    this.put("INSERT OR REPLACE INTO flags VALUES ('fb', ?)", m.fb ? '1' : '0')
+    this.tell(JSON.stringify({ t: 'net', fb: this.fallback() }))
   }
 
   webSocketClose(ws: WebSocket) {

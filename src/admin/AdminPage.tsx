@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { GAMES, HUB_PATH } from '../hub/games'
 import { friendlyError, onlineEnabled } from '../net/store'
 import { CLOUD_NAME, lock, unlock, watchLive, type LiveState } from './live'
+import { setFallback } from '../net/cloud'
 import { whyDenied, type GameCount, type LiveRoom } from './stats'
 import { PlaysCard } from './PlaysCard'
 import './admin.css'
@@ -130,7 +131,7 @@ export function AdminPage() {
               <div key={p.name} className="ad-quota">
                 <p>
                   <b>Cloudflare: </b>
-                  {p.locked ? 'chưa mở được. Bấm “Khoá máy này” rồi nhập lại mật khẩu ADMIN_KEY đã đặt trên Cloudflare.' : <><b>{p.connections}</b> kết nối. Hạn mức miễn phí tính theo lượt dùng mỗi ngày, xem trong bảng điều khiển Cloudflare.</>}
+                  {p.locked ? 'chưa mở được. Bấm “Khoá máy này” rồi nhập lại mật khẩu ADMIN_KEY đã đặt trên Cloudflare.' : <><b>{p.connections}</b> kết nối. Mức dùng và chi phí xem trong bảng điều khiển Cloudflare.</>}
                 </p>
               </div>
             )
@@ -145,9 +146,35 @@ export function AdminPage() {
             </div>
           )
         })}
+        {live.fallback !== null && <Fallback on={live.fallback} />}
         <p className="muted">Chỉ đếm người đã vào phòng online. Người mới mở trang chủ của game và người chơi một máy với bot không nằm trong các số này.</p>
       </section>
     </main>
+  )
+}
+
+/** Công tắc khẩn: Cloudflare trục trặc thì cho phòng mới về Firebase, không cần deploy */
+function Fallback({ on }: { on: boolean }) {
+  const [asking, setAsking] = useState(false)
+  const flip = () => {
+    setFallback(!on)
+    setAsking(false)
+  }
+  return (
+    <div className="ad-quota" data-testid="fallback">
+      <p role="status">
+        <b>Phòng mới: </b>
+        {on ? '⚠️ mọi game đang tạo phòng ở Firebase, tối đa 100 kết nối cùng lúc.' : 'tạo ở Cloudflare với các game đã chuyển.'}
+      </p>
+      {asking ? (
+        <p>
+          {on ? 'Cho các game đã chuyển tạo phòng ở Cloudflare trở lại?' : 'Cho mọi phòng mới về Firebase? Phòng đang chơi không bị ảnh hưởng.'}{' '}
+          <button className="btn sm primary" onClick={flip}>Đồng ý</button> <button className="btn sm" onClick={() => setAsking(false)}>Thôi</button>
+        </p>
+      ) : (
+        <button className="btn sm" onClick={() => setAsking(true)}>{on ? 'Dùng lại Cloudflare' : 'Đưa phòng mới về Firebase'}</button>
+      )}
+    </div>
   )
 }
 
