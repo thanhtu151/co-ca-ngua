@@ -20,6 +20,8 @@ import {
   CLUE_CHOICES, DEFAULT_CLUE, DEFAULT_TALK, GianDiep, GianDiepBoard, TALK_CHOICES, TOPICS, deadline as gdDeadline, mentions, rememberPair, spyCount, wordOf,
   type GDAction, type GDState,
 } from '../games/giandiep'
+import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
+import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -139,6 +141,24 @@ const KINDS: Record<GameKind, KindCfg> = {
           Từ điển dựa trên <a href="https://informatik.uni-leipzig.de/~duc/software/misc/wordlist.html" target="_blank" rel="noreferrer">danh sách từ của Hồ Ngọc Đức</a>, theo{' '}
           <a href="/tu-dien/GIAY-PHEP.txt" target="_blank" rel="noreferrer">giấy phép GPL</a>.
         </li>
+      </ul>
+    ),
+  },
+  datbom: {
+    def: DatBom,
+    seats: 4,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => dbDeadline(s as DBState),
+    defaults: { need: 2 },
+    rules: (
+      <ul>
+        <li>Chạy trong mê cung, đặt bom dưa hấu phá sọt tre và bẫy người khác. Ai còn lại cuối cùng thì thắng hiệp.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để chạy, phím cách để đặt bom. Điện thoại: cần gạt bên trái, nút bom bên phải.</li>
+        <li>Bom nổ sau hơn 2 giây, nước dưa bắn theo bốn hướng, trúng quả khác thì nổ dây chuyền. Bom của mình cũng làm mình thua.</li>
+        <li>Sọt vỡ có thể rơi ra đồ: thêm bom, bắn xa hơn, dép chạy nhanh, nón lá đỡ một lần, đá được bom.</li>
+        <li>Từ 3 người, ai bị loại sẽ thành hồn ma chạy quanh sân và ném bom vào.</li>
+        <li>Sau 70 giây, gạch rơi dần từ ngoài vào trong, nên đừng núp mãi ở góc.</li>
       </ul>
     ),
   },
@@ -531,6 +551,10 @@ function GameRoomView({
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
 
+  // đặt bom: mỗi hiệp một đường riêng
+  const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
+  const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
+
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
   const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
@@ -685,7 +709,22 @@ function GameRoomView({
           onAction={(a: GDAction) => act(mySeat, a)}
         />
       )
-    } else if (kind === 'doannhac')
+    } else if (kind === 'datbom')
+      board = (
+        <DatBomBoard
+          state={state as DBState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : []))}
+          arena={arena}
+          clearArenas={clearArenas}
+          onAction={(a: DBAction) => act(mySeat >= 0 ? mySeat : (state as DBState).players[0], a)}
+        />
+      )
+    else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
           state={state as DNState}
@@ -1055,6 +1094,29 @@ function GameRoomView({
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
                         {n} tim
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'datbom' && (
+              <div className="gh-opts">
+                <label>
+                  Thắng trận khi
+                  <select
+                    value={Number(room.opts.need || 2)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, need: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        thắng {n} hiệp
                       </option>
                     ))}
                   </select>

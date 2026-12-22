@@ -444,6 +444,133 @@ async function playWords() {
   for (const P of pages) await P.context().close()
 }
 
+/** Bom Dưa Hấu: phím + cần gạt cảm ứng + máy; rớt mạng, mở lại trang; hồn ma ném bom */
+const bomNow = (P) => P.evaluate(() => { const b = window.__ccnBom?.(); return b && { t: b.t, rid: b.rid, evs: b.evs, pos: b.pos, stats: b.world.stats.map((s) => ({ ...s, dead: s.dead === Infinity ? null : s.dead })) } })
+async function bomUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await bomNow(P); if (b && f(b)) return b; await sleep(60) }
+  throw new Error('SAI: chờ ' + m)
+}
+const near = (a, b, d = 0.6) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= d
+
+async function playBombs() {
+  log('== Bom Dưa Hấu: 3 người + 1 máy ==')
+  const { A, others } = await setup('/dat-bom', 3, -1, 1)
+  const [B, C] = others // B: điện thoại nhỏ cảm ứng
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', '1')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/datbom-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await bomUntil(A, (b) => b.t > -2500, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/datbom-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  await bomUntil(A, (b) => b.t > 200, 'vào hiệp')
+  const start = (await bomNow(A)).pos
+  // B gạt cần sang trái (góc dưới phải), thả rồi đặt bom
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.db-pad', '.db-bomb', '.db-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'bom: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const padBox = await B.locator('.db-pad').boundingBox()
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const cx = padBox.x + padBox.width / 2, cy = padBox.y + padBox.height / 2
+  await touch('touchStart', [{ x: cx, y: cy, id: 1 }])
+  await touch('touchMove', [{ x: cx - 45, y: cy, id: 1 }])
+  await A.keyboard.down('ArrowRight')
+  await bomUntil(A, (b) => b.pos[0].x > start[0].x + 0.4 || b.stats[0].dead, 'A chạy bằng phím')
+  assert(true, 'bom: phím mũi tên chạy được dù đang ở ô chat')
+  await A.keyboard.press('Space')
+  await bomUntil(B, (b) => b.evs.some((e) => e.s === 0 && e.y === 'b'), 'bom của A tới máy B')
+  assert(true, 'bom: máy B thấy bom của A')
+  await bomUntil(B, (b) => b.pos[1].x < start[1].x - 0.4, 'B chạy bằng cần gạt')
+  // vừa giữ cần vừa bấm nút bom bằng ngón thứ hai
+  const bb = await B.locator('.db-bomb').boundingBox()
+  await touch('touchStart', [{ x: cx - 45, y: cy, id: 1 }, { x: bb.x + 60, y: bb.y + 60, id: 2 }])
+  await touch('touchEnd', [{ x: cx - 45, y: cy, id: 1 }])
+  await bomUntil(A, (b) => b.evs.some((e) => e.s === 1 && e.y === 'b'), 'bom của B tới máy A')
+  assert(true, 'bom: vừa gạt vừa bấm bom bằng hai ngón')
+  await sleep(500)
+  let [x, y] = await Promise.all([bomNow(A), bomNow(B)])
+  assert([0, 1, 2, 3].every((p) => near(x.pos[p], y.pos[p], 1.1)), 'bom: hai máy thấy mọi người cùng chỗ ' + JSON.stringify([x.pos, y.pos]))
+  await A.screenshot({ path: `${OUT}/datbom-play.png` })
+  await B.screenshot({ path: `${OUT}/datbom-play-phone.png` })
+  await A.keyboard.up('ArrowRight')
+  await touch('touchEnd', [])
+  // A đứng cạnh bom của mình tới khi dính
+  await bomUntil(A, (b) => b.evs.some((e) => e.s === 3 && e.y === 'b'), 'máy đặt bom', 20000)
+  assert(true, 'bom: máy tự đặt bom')
+  for (let i = 0; i < 8 && !(await bomNow(A)).stats[0].dead; i++) { await A.keyboard.press('Space'); await sleep(1200) }
+  await bomUntil(B, (b) => b.stats[0].dead, 'A bị loại', 20000)
+  await sleep(1300)
+  await A.keyboard.down('ArrowRight')
+  await sleep(700)
+  await A.keyboard.up('ArrowRight')
+  x = await bomNow(A)
+  const over = async () => (await groom(A)).status === 'over'
+  if (!(await over())) {
+    const g = x.pos[0]
+    assert(g.x < 0 || g.y < 0 || g.x > 12 || g.y > 10, 'bom: bị loại thì thành hồn ma chạy quanh sân')
+    await sleep(2500)
+    for (let i = 0; i < 5; i++) { await A.keyboard.press('Space'); await sleep(300) }
+    await bomUntil(B, (b) => b.evs.some((e) => e.s === 0 && e.g === 1), 'hồn ma ném bom')
+    assert(true, 'bom: hồn ma ném được bom')
+    await A.screenshot({ path: `${OUT}/datbom-ghost.png` })
+  }
+  const end = Date.now() + 300_000
+  let shot = false, seen = ''
+  const told = new Set()
+  while (Date.now() < end && !(await over())) {
+    const b = await bomNow(A)
+    if (process.env.TRACE && b.rid !== seen) { seen = b.rid; log('hiệp mới', b.rid) }
+    if (process.env.TRACE) for (const e of b.evs) if (e.y === 'd' && !told.has(e.id)) { told.add(e.id); log('loại', e.s, 'bởi', e.by, 'lúc', e.t) }
+    if (!shot && b.t > 80_000) { shot = true; await A.screenshot({ path: `${OUT}/datbom-closing.png` }) }
+    await sleep(300)
+  }
+  x = await groom(A)
+  assert(x.status === 'over', 'bom: trận kết thúc sau ' + x.g.round + ' hiệp')
+  await sleep(1200)
+  const all = await Promise.all([A, B, C].map(groom))
+  assert(all.every((r) => JSON.stringify(r.g) === JSON.stringify(all[0].g)), 'bom: ba máy cùng kết quả ' + JSON.stringify(all[0].g.wins))
+  const w = await Promise.all([A, B, C].map((P) => P.evaluate(() => JSON.stringify(window.__ccnBom().world.stats))))
+  assert(w.every((v) => v === w[0]), 'bom: ba máy dựng ra cùng một sân')
+  x = await bomNow(A)
+  assert(x.evs.length > 5 && x.stats.filter((v) => v.dead && v.dead < x.t).length >= 3, 'bom: hết trận sân vẫn giữ nguyên diễn biến')
+  await A.screenshot({ path: `${OUT}/datbom-over.png` })
+  await B.screenshot({ path: `${OUT}/datbom-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'bom: về phòng chờ')
+  for (const P of [A, B, C]) await P.context().close()
+}
+
+async function playBombsDrop() {
+  log('== Bom Dưa Hấu: mở lại trang, rớt mạng ==')
+  const { A, others } = await setup('/dat-bom', 2, -1)
+  const B = others[0]
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await bomUntil(B, (b) => b.t > 200, 'vào hiệp')
+  await B.keyboard.down('ArrowLeft')
+  await bomUntil(B, (b) => b.pos[1].x <= 11.3, 'B chạy')
+  await B.keyboard.up('ArrowLeft')
+  await sleep(600)
+  const before = await bomNow(B)
+  await B.reload()
+  const back = await bomUntil(B, (b) => b.t > before.t + 500, 'B mở lại trang', 20000)
+  await sleep(2000)
+  const after = await bomNow(B)
+  assert(near(before.pos[1], after.pos[1], 0.1) && back.rid === before.rid, 'bom: mở lại trang vẫn đứng đúng chỗ cũ ' + JSON.stringify([before.pos[1], after.pos[1]]))
+  // chủ phòng rời đi: B thành máy điều khiển, gạch rơi loại ghế vắng, hiệp vẫn chốt được
+  await A.context().close()
+  await bomUntil(B, (b) => b.t > 60_000, 'gần hết giờ', 80_000)
+  await bomUntil(B, (b) => b.t > 73_500 || b.stats.some((v) => v.dead), 'gạch rơi', 20_000)
+  await B.screenshot({ path: `${OUT}/datbom-closing.png` })
+  const end = Date.now() + 60_000
+  let r
+  while (Date.now() < end) { r = await groom(B); if (r.g?.phase !== 'play' || r.g.round > 1) break; await sleep(200) }
+  assert(r.g.phase !== 'play' || r.g.round > 1, 'bom: chủ phòng rớt mạng, hiệp vẫn chốt được ' + JSON.stringify(r.g.wins))
+  await B.context().close()
+}
+
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
 async function playSongsListen() {
   log('== Đoán Bài Hát: nghe và đoán ==')
@@ -879,6 +1006,7 @@ try {
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
+  if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   // chạy cuối vì nạp luật thật cho cả emulator
   if (!process.env.ONLY || process.env.ONLY === 'admin') await playAdmin()
