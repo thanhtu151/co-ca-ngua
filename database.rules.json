@@ -453,6 +453,36 @@
         }
       }
     },
+    "gbi": {
+      "$code": {
+        ".read": "auth != null",
+        "$seat": {
+          ".write": "auth != null && newData.exists() && (root.child('grooms/' + $code + '/seats/' + $seat + '/id').val() === auth.uid || (root.child('grooms/' + $code + '/seats/' + $seat + '/id').val() !== null && !root.child('gpresence/' + $code + '/' + root.child('grooms/' + $code + '/seats/' + $seat + '/id').val()).exists() && (root.child('grooms/' + $code).child('hostId').val() === auth.uid || root.child('grooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/5/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/6/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/7/id').val() === auth.uid)))",
+          ".validate": "$seat.matches(/^[0-5]$/) && newData.hasChildren(['k', 'a', 'p', 'x', 'e', 'n']) && root.child('grooms/' + $code + '/kind').val() === 'banbi'",
+          "k": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9999"
+          },
+          "a": {
+            ".validate": "newData.isNumber() && newData.val() >= -7 && newData.val() <= 7"
+          },
+          "p": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+          },
+          "x": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+          },
+          "e": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9"
+          },
+          "n": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999"
+          },
+          "$o": {
+            ".validate": false
+          }
+        }
+      }
+    },
     "gnotes": {
       "$code": {
         ".read": "auth != null",

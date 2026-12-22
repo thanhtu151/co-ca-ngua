@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AIM_MS, AWAY_MS, BanBi, MAX_CHAIN, SEATS, deadline, freeX, ringSize, winners, type BBiState } from '../src/games/banbi/logic'
+import { AIM_MS, AWAY_MS, BanBi, HIT, MAX_ROCKS, MISS, POWER_MAX, rockFits, MAX_CHAIN, SEATS, deadline, freeX, ringSize, winners, type BBiState } from '../src/games/banbi/logic'
 import { CAT, H, LINE, RING, SHOOTER_R, STEEL, Sim, VALUE, VMAX, W, firstHit, inRing, makeBalls, radiusOf, shooterId } from '../src/games/banbi/sim'
 
 function rng(seed: number) {
@@ -134,11 +134,53 @@ describe('bắn bi: luật', () => {
     expect(deadline(s)).toBe(s.t0 + AIM_MS)
     expect(BanBi.apply(s, 0, { t: 'tick', now: s.until - 1 }, rng(1))).toBeNull()
     expect(BanBi.apply(s, 0, { t: 'tick', now: s.until }, rng(1))!.last!.seat).toBe(0)
+    for (let i = 0; i < 20; i++) expect(BanBi.apply(s, 0, { t: 'tick', now: s.until }, rng(i))!.cur).toBe(1) // bắn thay chỉ một cú
     expect(BanBi.apply(s, 0, { t: 'tick', now: s.t0 + AWAY_MS - 1, away: true }, rng(1))).toBeNull()
     expect(BanBi.apply(s, 0, { t: 'tick', now: s.t0 + AWAY_MS, away: true }, rng(1))).not.toBeNull()
   })
+  it('đoán: đúng thì thêm năng lượng, người đang bắn không được đoán, đoán rồi không đổi', () => {
+    const s = { ...scene([50, 18, 0, 40, 50, 0], [50, 24]), order: [0, 1, 2] }
+    let n = BanBi.apply(s, 1, { t: 'bet', v: HIT, n: s.seq }, rng(1))!
+    n = BanBi.apply(n, 2, { t: 'bet', v: MISS, n: s.seq }, rng(1))!
+    expect(BanBi.apply(n, 1, { t: 'bet', v: MISS, n: s.seq }, rng(1))).toBeNull()
+    expect(BanBi.apply(n, 0, { t: 'bet', v: HIT, n: s.seq }, rng(1))).toBeNull()
+    expect(BanBi.apply(n, 5, { t: 'bet', v: HIT, n: s.seq }, rng(1))).toBeNull()
+    expect(BanBi.apply(s, 1, { t: 'bet', v: HIT, n: s.seq - 1 }, rng(1))).toBeNull()
+    const o = shoot(n, 0, -60)
+    expect(o.last!.right).toEqual([1])
+    expect([o.power[1] - n.power[1], o.power[2] - n.power[2]]).toEqual([1, 0])
+    expect(o.bets.every((b) => b === 0)).toBe(true)
+  })
+  it('thổi bụi và lau bụi: trả đúng năng lượng, bụi chỉ dính một cú', () => {
+    const s = scene([50, 42, 0], [80, 92])
+    const n = BanBi.apply(s, 1, { t: 'dust', n: s.seq }, rng(1))!
+    expect([n.dust, n.power[1]]).toEqual([1, 0])
+    expect(BanBi.apply(n, 1, { t: 'dust', n: s.seq }, rng(1))).toBeNull()
+    expect(BanBi.apply(s, 0, { t: 'dust', n: s.seq }, rng(1))).toBeNull()
+    expect(BanBi.apply(n, 1, { t: 'wipe', n: s.seq }, rng(1))).toBeNull()
+    const w = BanBi.apply(n, 0, { t: 'wipe', n: s.seq }, rng(1))!
+    expect([w.dust, w.power[0]]).toEqual([-1, 1])
+    expect(shoot(n, 30, 0).dust).toBe(-1)
+  })
+  it('sỏi: chặn được bi, đứng yên, hết một vòng thì biến mất, không thả đè lên bi', () => {
+    const s = scene([50, 42, 0], [20, 92], [-1, -1], { power: [0, 5, 0, 0, 0, 0] })
+    const drop = (x: number, y: number, from = s) => BanBi.apply(from, 1, { t: 'rock', n: s.seq, x, y }, rng(1))
+    for (const [x, y] of [[50, 42], [2, 40], [50, 95], [NaN, 5]]) expect(drop(x, y)).toBeNull()
+    const n = drop(20, 70)!
+    expect([n.power[1], n.rocks]).toEqual([2, [20, 70, 2]])
+    expect(drop(80, 70, n)).toBeNull() // hết năng lượng
+    const o = shoot(n, 0, -100)
+    expect(o.sh[1]).toBeGreaterThan(72) // dội lại trước viên sỏi
+    expect(o.rocks).toEqual([20, 70, 1])
+    expect(shoot({ ...o, sh: s.sh }, 0, -20, 80).rocks).toEqual([])
+    const full = { ...s, rocks: [20, 20, 2, 80, 20, 2, 80, 70, 2] }
+    expect(full.rocks.length / 3).toBe(MAX_ROCKS)
+    expect(drop(20, 60, full)).toBeNull()
+    expect(rockFits(s, 20, 86)).toBe(false)
+  })
   it('chơi trọn ván với máy, ai cũng đủ lượt, qua Firebase không đổi', () => {
     const total = Array(SEATS).fill(0)
+    let pranks = 0
     for (let g = 0; g < 30; g++) {
       const r = rng(g + 100)
       const n = 2 + (g % 5)
@@ -146,11 +188,24 @@ describe('bắn bi: luật', () => {
       let guard = 0
       while (s.phase !== 'over') {
         if (guard++ > 4 * 3 * n) throw new Error('ván không dứt')
-        const a = BanBi.bot(s, s.cur, r)
-        const bot = (BanBi.bot as (s: BBiState, p: number, r: () => number, now: number) => typeof a)(s, s.cur, r, s.t0 + 1500)
+        const ask = BanBi.bot as (s: BBiState, p: number, r: () => number, now: number) => Parameters<typeof BanBi.apply>[2]
+        // người chờ đoán và phá trước, rồi tới cú bắn
+        for (const p of s.order) {
+          const a = ask(s, p, r, s.t0 + 1000)
+          if (a.t === 'tick') continue
+          const n = BanBi.apply(s, p, a, r)!
+          expect(n, JSON.stringify(a)).not.toBeNull()
+          expect(n.seq).toBe(s.seq)
+          expect(BanBi.normalize(wire(n))).toEqual(n)
+          if (a.t !== 'bet') pranks++
+          s = n
+        }
+        let bot = ask(s, s.cur, r, s.t0 + 3500)
+        while (bot.t !== 'shoot') bot = ask(s, s.cur, r, s.t0 + 3500)
         const next = BanBi.apply(s, s.cur, bot, r)!
         expect(next).not.toBeNull()
         expect(BanBi.normalize(wire(next))).toEqual(next)
+        expect(next.power.every((p) => p >= 0 && p <= POWER_MAX)).toBe(true)
         expect(next.pts.every((p) => p >= 0 && Number.isInteger(p))).toBe(true)
         for (let i = 0; i < next.ring.length; i += 3) expect(inRing(next.ring[i], next.ring[i + 1])).toBe(true)
         s = next
@@ -162,6 +217,7 @@ describe('bắn bi: luật', () => {
       expect(BanBi.turn(s)).toBe(-1)
       s.pts.forEach((p, i) => (total[i] += p))
     }
-    expect(total[0]).toBeGreaterThan(100)
+    expect(total[0]).toBeGreaterThan(80)
+    expect(pranks).toBeGreaterThan(10)
   })
 })

@@ -27,6 +27,12 @@ const BOUNCE = 0.84
 const WALL = 0.5
 const MAX_STEPS = HZ * 8
 
+/** Viên sỏi người chờ lượt thả ra chặn đường: nặng như đá tảng nên không nhúc nhích */
+export const ROCK_R = 3
+const ROCK_M = 1e6
+export const isRock = (id: number) => id >= 200
+export const isBoss = (id: number) => id >= 100 && id < 200
+
 /** id của bi cái ghế p; bi trong vòng có id là thứ tự trong danh sách */
 export const shooterId = (p: number) => 100 + p
 
@@ -51,13 +57,14 @@ export interface Hit {
 
 export const inRing = (x: number, y: number) => (x - RING.x) * (x - RING.x) + (y - RING.y) * (y - RING.y) <= RING.r * RING.r
 
-/** ring: [x, y, loại, ...]; sh: [x, y] của từng ghế, x < 0 là bi còn trên tay */
-export function makeBalls(ring: number[], sh: number[]): Ball[] {
+/** ring: [x, y, loại, ...]; sh: [x, y] của từng ghế, x < 0 là bi còn trên tay; rocks: [x, y, số lượt còn lại, ...] */
+export function makeBalls(ring: number[], sh: number[], rocks: number[] = []): Ball[] {
   const out: Ball[] = []
   for (let i = 0; i < ring.length; i += 3)
     out.push({ id: i / 3, x: ring[i], y: ring[i + 1], vx: 0, vy: 0, r: radiusOf(ring[i + 2]), m: massOf(ring[i + 2]), roll: 0 })
   for (let p = 0; p * 2 < sh.length; p++)
     if (sh[p * 2] >= 0) out.push({ id: shooterId(p), x: sh[p * 2], y: sh[p * 2 + 1], vx: 0, vy: 0, r: SHOOTER_R, m: SHOOTER_M, roll: 0 })
+  for (let i = 0; i < rocks.length; i += 3) out.push({ id: 200 + i / 3, x: rocks[i], y: rocks[i + 1], vx: 0, vy: 0, r: ROCK_R, m: ROCK_M, roll: 0 })
   return out
 }
 

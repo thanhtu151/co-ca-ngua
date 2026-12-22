@@ -267,7 +267,10 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lấy được bi thì bắn tiếp, tối đa 3 cú mỗi lượt.</li>
         <li>Chọi thẳng bi cái của mình vào bi cái người khác thì lấy của họ 1 điểm.</li>
         <li>Không lấy được viên nào mà bi cái mắc lại trong vòng thì phải trả 1 điểm, lượt sau bắn lại từ vạch.</li>
-        <li>Mỗi cú có 20 giây, hết giờ thì máy bắn thay. Vòng hết bi thì rải mẻ mới. Đủ số lượt, ai nhiều điểm nhất thì thắng.</li>
+        <li>Lúc chờ: đoán cú bắn trúng hay trượt, đoán đúng được 1 ⚡. Dùng ⚡ để phá: thổi bụi che đường ngắm (2 ⚡), thả sỏi chặn đường (3 ⚡, nằm lại một vòng). Người bắn lau bụi được với 1 ⚡.</li>
+        <li>Ai cũng thấy người đang bắn ngắm trực tiếp, và ném được cà chua, vỗ tay, thả tim vào bi của họ.</li>
+        <li>Bị chọi mất điểm thì được bù 1 ⚡ để trả đũa.</li>
+        <li>Mỗi cú có 20 giây, hết giờ thì máy bắn thay một cú rồi sang người kế. Vòng hết bi thì rải mẻ mới. Đủ số lượt, ai nhiều điểm nhất thì thắng.</li>
       </ul>
     ),
   },
@@ -679,6 +682,10 @@ function GameRoomView({
   const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
   const sendRun = useCallback((seat: number, m: Parameters<GameConn['sendRun']>[1]) => conn.sendRun(seat, m), [conn])
 
+  // bắn bi: hướng ngắm và cảm xúc
+  const onSignals = useCallback((cb: Parameters<GameConn['onSignals']>[0]) => conn.onSignals(cb), [conn])
+  const sendSignal = useCallback((seat: number, m: Parameters<GameConn['sendSignal']>[1]) => conn.sendSignal(seat, m), [conn])
+
   // đặt bom: mỗi hiệp một đường riêng
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
@@ -767,6 +774,13 @@ function GameRoomView({
         conn.mutate((r) => {
           const s = cfg.def.normalize(r.g) as TPState
           r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now(), until: conn.now() + limit }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'banbi')
+      w.__ccnBiPower = (v: number) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as BBiState
+          r.g = { ...s, power: s.power.map(() => v) }
           return r
         })
     w.__ccnBotMove = () => {
@@ -931,6 +945,8 @@ function GameRoomView({
           getNow={getNow}
           driver={driver}
           absent={absentSeats}
+          onSignals={onSignals}
+          sendSignal={sendSignal}
           onAction={(a: BBiAction) => act(a.t === 'tick' ? (state as BBiState).cur : mySeat, a)}
         />
       )

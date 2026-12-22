@@ -176,6 +176,12 @@ rules = {"rules": {
        "k": num, "n": small(0, 400), "t": btime, "x": small(0, 64), "d": small(0, 3.2), "o": small(0, 4), "c": small(0, 5), "i": small(0, 9),
        "p": {"$i": {".validate": "$i.matches(/^[0-3]$/) && newData.hasChildren(['o', 'x', 't'])", "o": small(0, 7), "x": small(0, 60), "t": btime, "$o": no}},
        "$o": no}}},
+  # bắn bi: hướng ngắm và cảm xúc mới nhất của từng ghế, chỉ để nhìn, không ảnh hưởng điểm
+  "gbi": {"$code": {".read": "auth != null",
+     "$seat": {".write": "auth != null && newData.exists() && " + bpilot("$seat"),
+       ".validate": "$seat.matches(/^[0-5]$/) && newData.hasChildren(['k', 'a', 'p', 'x', 'e', 'n']) && root.child('grooms/' + $code + '/kind').val() === 'banbi'",
+       "k": small(0, 9999), "a": small(-7, 7), "p": small(0, 1), "x": small(0, 100), "e": small(0, 9), "n": small(0, 99999),
+       "$o": no}}},
   # tiếng đàn (đoán bài hát): chỉ nhạc công của lượt đang diễn được ghi, gói đã gửi không sửa được
   "gnotes": {"$code": {".read": "auth != null",
      ".write": "auth != null && !newData.exists() && " + gmember("root.child('grooms/' + $code)"),

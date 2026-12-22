@@ -320,6 +320,14 @@ d('database rules', () => {
     const next = { ...room, g: BanBi.apply(g, g.cur, { t: 'shoot', vx: 0, vy: -120, x: 50, now: g.t0 }, Math.random)! }
     await assertSucceeds(db('bob').ref('grooms/BANBI').set(serializeGRoom(next)))
     await assertFails(db('mallory').ref('grooms/BANBI').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BANBI/' + u).set(TS))
+    const sig = (u: string, seat: number, m: object = {}) => db(u).ref('gbi/BANBI/' + seat).set({ k: 1, a: -1.57, p: 0.5, x: 50, e: 3, n: 1, ...m })
+    await assertSucceeds(sig('bob', 1))
+    await assertFails(sig('bob', 0))
+    await assertFails(sig('mallory', 1))
+    await assertFails(sig('bob', 1, { e: 40 }))
+    await assertFails(sig('bob', 1, { z: 1 }))
+    await assertSucceeds(db('alice').ref('gbi/BANBI').once('value'))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {

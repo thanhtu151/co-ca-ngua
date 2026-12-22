@@ -48,3 +48,21 @@
 @keyframes biBump { from { transform: scale(1.7); } }
 @keyframes biPop { from { transform: translateX(-50%) scale(.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .bi-title, .bi-who > strong { animation: none; } }
+
+.bi-pick { cursor: copy; touch-action: manipulation; }
+.bi-act { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 52px; width: min(560px, 100%); margin: 0 auto; }
+.bi-act button { flex: 1; min-width: 0; min-height: 48px; padding: 3px 6px; border-radius: 13px; border: 2.5px solid #3a2412; background: #dff1e4; color: #3a2412; font-weight: 800; font-size: .92rem; line-height: 1.2; box-shadow: 0 3px 0 #3a2412; }
+.bi-act button small { display: block; font-weight: 700; color: #5a4632; }
+.bi-act .bi-prank { background: #ffe3c2; }
+.bi-act button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #3a2412; }
+.bi-act button:disabled { opacity: .5; cursor: default; }
+.bi-act button.bi-chosen, .bi-act button.bi-chosen:disabled { opacity: 1; background: #ffd84d; }
+.bi-act .bi-spot + button { flex: none; width: 110px; }
+.bi-feel { display: flex; justify-content: center; align-items: center; gap: 6px; }
+.bi-feel b { min-width: 48px; padding: 5px 8px; text-align: center; border-radius: 999px; background: #3a2412; color: #ffd84d; white-space: nowrap; }
+.bi-feel button { flex: 0 1 46px; min-width: 0; height: 44px; padding: 0; border-radius: 12px; border: 2px solid #ead9b8; background: #fff; font-size: 1.4rem; line-height: 1; touch-action: manipulation; }
+.bi-feel button:active { transform: scale(.88); }
+@media (max-width: 520px) {
+  .bi-act { gap: 5px; }
+  .bi-act button { font-size: .78rem; padding: 2px; }
+}

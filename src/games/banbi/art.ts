@@ -177,3 +177,44 @@ export function marble(g: G, color: string, deep: string, look: 'glass' | 'cat' 
 export const smallMarble = (g: G, kind: number, spin: number) =>
   kind === CAT ? marble(g, '#ffd23e', '#c77a08', 'cat', spin) : kind === STEEL ? marble(g, '', '', 'steel', spin) : marble(g, GLASS[kind] ?? GLASS[0], '#33425e', 'glass', spin)
 export const bossMarble = (g: G, seat: number, spin: number) => marble(g, COLORS[seat], DEEP[seat], 'boss', spin)
+
+/** Viên sỏi chặn đường */
+export function rock(g: G, x: number, y: number, r: number) {
+  g.save()
+  g.translate(x, y)
+  g.scale(r, r)
+  g.beginPath()
+  g.moveTo(-0.95, 0.25)
+  g.lineTo(-0.72, -0.62)
+  g.lineTo(0.02, -1)
+  g.lineTo(0.78, -0.58)
+  g.lineTo(0.98, 0.24)
+  g.lineTo(0.5, 0.86)
+  g.lineTo(-0.5, 0.88)
+  g.closePath()
+  g.fillStyle = '#8d8a86'
+  g.fill()
+  g.lineJoin = 'round'
+  g.strokeStyle = INK
+  g.lineWidth = 0.17
+  g.stroke()
+  g.beginPath()
+  g.moveTo(-0.6, -0.45)
+  g.lineTo(0, -0.78)
+  g.lineTo(0.42, -0.42)
+  g.lineTo(-0.2, -0.08)
+  g.closePath()
+  g.fillStyle = '#bbb7b1'
+  g.fill()
+  g.restore()
+}
+
+/** Đám bụi cuộn trước mặt người bắn */
+export function dust(g: G, x: number, y: number, t: number) {
+  for (let i = 0; i < 16; i++) {
+    const a = noise(i + 2) * Math.PI * 2 + t / 1400
+    const d = 5 + noise(i + 30) * 13
+    const r = 5 + noise(i + 60) * 4 + Math.sin(t / 300 + i)
+    oval(g, x + Math.cos(a) * d * 1.3, y - 13 + Math.sin(a) * d * 0.8, r, r * 0.85, i % 2 ? 'rgba(226,196,150,.62)' : 'rgba(196,155,104,.5)')
+  }
+}
