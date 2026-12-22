@@ -129,6 +129,7 @@ d('database rules', () => {
     const seats = [...r.seats]
     seats[5] = { id: 'bob', name: 'Bob' }
     await assertSucceeds(ref('bob').set(serialize({ ...r, seats })))
+    await assertSucceeds(db('bob').ref(`presence/${r.code}/bob`).set(TS))
     // người lạ không giành được ghế đang có người
     await assertFails(ref('mallory').set(serialize({ ...r, seats: [...seats.slice(0, 5), { id: 'mallory', name: 'M' }] })))
     await assertFails(ref('alice').set(serialize({ ...r, seats: [...seats, { id: 'bot7', name: 'Máy', bot: true }] })))

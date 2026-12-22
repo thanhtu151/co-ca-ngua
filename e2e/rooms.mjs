@@ -15,6 +15,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 
 async function person(name) {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 } })
+  await ctx.addInitScript(() => localStorage.setItem('ccn_view', '2d')) // 3D dựng bằng CPU làm máy thử nghẽn
   const P = { name, ctx }
   P.open = async (url) => {
     P.page = await ctx.newPage()
