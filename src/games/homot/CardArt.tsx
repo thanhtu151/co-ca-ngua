@@ -1,5 +1,4 @@
 // Hình vẽ lá của game bài đổi hệ bằng SVG thuần (không ảnh, không font ngoài).
-import { HOMOT_NAME } from './name'
 import { memo } from 'react'
 import { parseCard, SUIT_INFO, type Suit } from './logic'
 
@@ -184,7 +183,7 @@ export const CardBack = memo(function CardBack() {
       {[0, 1, 2, 3].map((i) => (
         <circle key={i} cx={i % 2 ? 48 : 12} cy={i < 2 ? 12 : 78} r={2.6} fill="#F6C23E" />
       ))}
-      <g transform="translate(30 45)" stroke={INK} strokeWidth={1.4}>
+      <g transform="translate(30 39)" stroke={INK} strokeWidth={1.4}>
         <circle r={17} fill="#F6C23E" />
         <circle r={13} fill="#C8352B" />
         {[0, 72, 144, 216, 288].map((a) => (
@@ -192,7 +191,10 @@ export const CardBack = memo(function CardBack() {
         ))}
         <circle r={3} fill="#F07F1A" />
       </g>
-      <text x={30} y={75} textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={7} fill="#FFE3A0">{HOMOT_NAME.toUpperCase()}</text>
+      <text textAnchor="middle" fontFamily={FONT} fontWeight={900} fontSize={6} fill="#FFE3A0">
+        <tspan x={30} y={66}>CHIẾC LÁ</tspan>
+        <tspan x={30} y={74}>CUỐI CÙNG</tspan>
+      </text>
     </svg>
   )
 })
