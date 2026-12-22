@@ -213,7 +213,10 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Mỗi giây chỉ cần nhấn khoảng một lần. Đập phím liên tục chỉ nhảy được bước ngắn, chậm hơn hẳn.</li>
         <li>Nhấn lại đúng lúc vừa chạm đất thì được tính đúng nhịp, lần sau lấy đà nhanh hơn. Đúng nhịp liên tiếp thì càng nhanh.</li>
         <li>Rơi vào vũng bùn thì mất hơn một giây để bò lên. Lỡ ngã thì nhấn vài cái để vùng dậy sớm.</li>
-        <li>Đáp trúng giỏ quà thì được vỏ chuối. Bấm phím → để ném xuống trước mặt người ngay phía trước bạn; đang dẫn đầu thì ném người bám sát nhất.</li>
+        <li>Mỗi chặng một kiểu đường. Đáp trúng lò xo thì được bắn đi hơn 4 mét, đáp trúng bẫy đấm thì bị đấm lùi hơn 2 mét.</li>
+        <li>Đáp trúng giỏ quà thì được một món, bấm phím → để dùng: 🍌 vỏ chuối ném trước mặt người khác, ➰ dây kéo lôi người khác lùi 3 mét, 🚀 pháo cho bạn bay tới (càng tụt lại càng bay xa), 🛡️ khiên che 8 giây.</li>
+        <li>Vỏ chuối và dây kéo nhắm người ngay phía trước bạn; đang dẫn đầu thì nhắm người bám sát nhất. Thấy dây kéo bay tới thì nhảy lên đúng lúc là né được.</li>
+        <li>Về đích rồi vẫn được thêm một món để phá những người còn lại. Phím 1 tới 4 để thả cảm xúc.</li>
         <li>Khi có người về đích, mọi người còn 12 giây để về theo. Không kịp về thì chặng đó không có điểm.</li>
       </ul>
     ),

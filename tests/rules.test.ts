@@ -317,14 +317,16 @@ describe('database rules', () => {
     const send = (u: string, seat: number, m: object = {}) => db(u).ref('gsack/BAOBO/' + seat).set({ k: g.t0, n: 5, t: 9000, x: 12.5, d: 2.8, o: 0, c: 1, i: 1, ...m })
     await assertSucceeds(send('bob', 1))
     await assertSucceeds(send('bob', 1, { p: [{ o: 0, x: 20, t: 9100 }] }))
+    await assertSucceeds(send('bob', 1, { d: 8.5, o: 6, e: 903, p: [{ o: 1, x: 6.2, t: 9100, w: 2 }] })) // pháo, cảm xúc
+    await assertFails(send('bob', 1, { p: [{ o: 0, x: 20, t: 9100, w: 4 }] }))
     await assertSucceeds(send('alice', 2, { n: 1, t: 0, x: 0, d: 0, p: [{ o: 1, x: 22, t: 9500 }] })) // ghế máy
     await assertFails(send('alice', 1, { n: 6 }))
     await assertFails(send('mallory', 1, { n: 6 }))
     await assertFails(send('mallory', 2, { n: 6 }))
     await assertFails(send('bob', 1, { n: 4 })) // không lùi lại được
     await assertFails(send('bob', 1, { n: 6, k: g.t0 - 1 }))
-    await assertFails(send('bob', 1, { n: 6, x: 55 })) // nhanh quá mức có thể
-    await assertFails(send('bob', 1, { n: 6, d: 9 }))
+    await assertFails(send('bob', 1, { n: 6, x: 60 })) // nhanh quá mức có thể
+    await assertFails(send('bob', 1, { n: 6, d: 9.5 }))
     await assertFails(send('bob', 1, { n: 6, t: 9e6 }))
     await assertFails(send('bob', 1, { n: 6, z: 1 }))
     await assertFails(send('bob', 1, { n: 6, p: [{ o: 0, x: 20 }] }))

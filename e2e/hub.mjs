@@ -400,7 +400,7 @@ function hopper(P, down, up, { late = 90, throws } = {}) {
   const seen = { hops: 0, thrown: 0 }
   const done = (async () => {
     while (on) {
-      const b = await P.evaluate(() => { const r = window.__ccnRace?.(); return r && { el: r.el, ready: r.ready, from: r.from, hz: r.hz, gifts: r.track.baskets, m: r.m, k: r.k } }).catch(() => null)
+      const b = await P.evaluate(() => { const r = window.__ccnRace?.(); return r && { el: r.el, ready: r.ready, from: r.from, hz: r.hz, gifts: [...r.track.springs, ...r.track.baskets], m: r.m, k: r.k } }).catch(() => null)
       if (!b || b.el < 0 || b.from >= 60) { await sleep(120); continue }
       if (b.el < b.ready) { await sleep(Math.min(200, b.ready - b.el + 5)); continue }
       if (throws && (await throws())) seen.thrown++
@@ -480,8 +480,15 @@ async function playSacks(bots, rounds) {
     requestAnimationFrame(look)
   }))
   assert(!flash.resets && !flash.blank, `${label}: màn hình không bị nháy ` + JSON.stringify(flash))
+  await A.keyboard.press('Digit1')
+  await until(B, (b) => b.m[0].e % 10 === 0 && b.m[0].e > 0, 'cảm xúc tới máy B')
+  await C.locator('.bb-moods button >> nth=3').tap()
+  await until(A, (b) => b.m[2].e % 10 === 3, 'cảm xúc từ điện thoại')
+  assert(true, `${label}: thả cảm xúc bằng phím và cảm ứng, máy khác thấy`)
   const T = Date.now() + 25000
   let peel = null, shots = 0
+  const used = new Set(), seen = new Set()
+  const watch = setInterval(async () => { const b = await race(A).catch(() => null); for (const [p, m] of Object.entries(b?.m || {})) { if (m.d > 3.2) seen.add('bay'); if (m.o === 5) seen.add('đấm'); if (m.o === 6) seen.add('kéo'); for (const q of m.p || []) used.add(`${p}:${q.t}:${q.w || 0}`) } }, 150)
   while (Date.now() < T && !(peel && shots > 2)) {
     const b = await race(A)
     if (!b || b.el > 26000) break
@@ -490,11 +497,11 @@ async function playSacks(bots, rounds) {
     if (peel && shots < 9) { shots = 9; await sleep(250); await A.screenshot({ path: `${OUT}/${label}-peel.png` }) }
     await sleep(120)
   }
-  assert(peel, `${label}: có người ném vỏ chuối ` + JSON.stringify(peel))
-  const other = await until(B, (b) => b.m[peel.by].p?.length, 'vỏ chuối tới máy B')
-  assert(other.m[peel.by].p[0].x === peel.x, `${label}: máy khác thấy vỏ chuối cùng chỗ`)
+  assert(peel, `${label}: có người dùng vật phẩm ` + JSON.stringify(peel))
+  const other = await until(B, (b) => b.m[peel.by].p?.length, 'vật phẩm tới máy B')
+  assert(other.m[peel.by].p[0].x === peel.x, `${label}: máy khác thấy cùng vật phẩm`)
   const [xa, xb] = await Promise.all([race(A), race(B)])
-  assert(Object.keys(xa.x).every((p) => Math.abs(xa.x[p] - xb.x[p]) < 3.4), `${label}: hai máy thấy mọi người gần cùng chỗ ` + JSON.stringify([xa.x, xb.x]))
+  assert(Object.keys(xa.x).every((p) => Math.abs(xa.x[p] - xb.x[p]) < 6), `${label}: hai máy thấy mọi người gần cùng chỗ ` + JSON.stringify([xa.x, xb.x]))
   // mở lại trang giữa chặng vẫn chạy tiếp từ chỗ cũ
   if (bots < 3 && xb.x[1] < 50 && !(await groom(A)).g.last?.k) {
     const at = (await race(B)).from
@@ -510,6 +517,9 @@ async function playSacks(bots, rounds) {
     if (r.status === 'over') break
     await sleep(200)
   }
+  clearInterval(watch)
+  const kinds = [0, 1, 2, 3].map((w) => [...used].filter((q) => q.endsWith(':' + w)).length)
+  assert(seen.has('bay'), `${label}: có lò xo hoặc pháo bắn đi xa; đã thấy ${[...seen]}; vỏ chuối, dây, pháo, khiên đã dùng: ${kinds}`)
   const hops = await Promise.all(stops.map((f) => f()))
   log('  số lần nhảy, ném:', JSON.stringify(hops), 'về đích:', JSON.stringify(r.g.last.f), 'điểm:', JSON.stringify(r.g.pts))
   assert(r.status === 'over' && r.g.round === rounds, `${label}: xong ${rounds} chặng`)

@@ -22,7 +22,7 @@ export const GAMES: GameInfo[] = [
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
   { kind: 'xidach', path: '/xi-dach', name: 'Xì Dách', tagline: 'Nặn từng lá cho hồi hộp, cả bàn thổi phù phù, nhà cái xét bài', players: '2–8 người', emoji: '🃏', color: '#1E7A4C' },
   { kind: 'keoco', path: '/keo-co', name: 'Kéo Co', tagline: 'Đấu đơn hay đấu đội, trái phải thật đều tay, hò dô ta nào!', players: '2–8 người', emoji: '💪', color: '#2D8FD5' },
-  { kind: 'baobo', path: '/nhay-bao-bo', name: 'Nhảy Bao Bố', tagline: 'Giữ lấy đà, thả để nhảy, né vũng bùn, ném vỏ chuối cản nhau', players: '2–8 người', emoji: '🦘', color: '#B5651D' },
+  { kind: 'baobo', path: '/nhay-bao-bo', name: 'Nhảy Bao Bố', tagline: 'Nhảy lò xo, né bẫy đấm, đốt pháo, quăng dây kéo nhau lại', players: '2–8 người', emoji: '🦘', color: '#B5651D' },
   { kind: 'noitu', path: '/noi-tu', name: 'Nối Từ', tagline: 'Nối nhanh kẻo mất tim, chờ lượt vẫn nối để lấy đồ phá nhau', players: '2–8 người', emoji: '🐛', color: '#1F9E89' },
   { kind: 'nammuoi', path: '/nam-muoi', name: 'Năm Mười', tagline: 'Trốn tìm trong xóm: giả làm chum nước, bụi chuối, rồi lẻn về gốc cây', players: '2–8 người', emoji: '🙈', color: '#4C8F3F' },
   { kind: 'sungnuoc', path: '/ban-sung-nuoc', name: 'Bắn Súng Nước', tagline: 'Chạy quanh xóm bắn ướt nhau, núp bụi, ném bóng nước, cạn thì về lu múc', players: '2–8 người', emoji: '🔫', color: '#2A94C9' },
