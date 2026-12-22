@@ -190,6 +190,30 @@ describe('database rules', () => {
     await assertSucceeds(db('mallory').ref('chat/FFFFF').once('value'))
   })
 
+  it('ghép ngẫu nhiên: chỉ phòng mở cho người lạ mới vào danh sách chờ, và chỉ người trong phòng đưa vào', async () => {
+    const post = (by: string, extra = {}) => ({ by, n: 1, at: Date.now(), t: TS, ...extra })
+    const room = lobby('PUBAA', 'pub1')
+    await createAs('pub1', room)
+    // phòng rủ bạn: chính chủ phòng cũng không đưa vào được
+    await assertFails(db('pub1').ref('open/cangua/PUBAA').set(post('pub1')))
+    const priv = lobby('PUBBB', 'pub2')
+    await createAs('pub2', { ...priv, settings: { ...priv.settings, pub: true } })
+    await assertSucceeds(db('pub2').ref('open/cangua/PUBBB').set(post('pub2')))
+    await assertFails(db('pub1').ref('open/cangua/PUBBB').set(post('pub1')))
+    await assertFails(db('pub2').ref('open/keoco/PUBBB').set(post('pub2')))
+    await assertFails(db('pub2').ref('open/cangua/PUBBB').set(post('pub1')))
+    await assertFails(db('pub2').ref('open/cangua/PUBBB').set(post('pub2', { t: 5 })))
+    await assertFails(db('pub2').ref('open/cangua/PUBBB').set(post('pub2', { x: 1 })))
+    await assertSucceeds(db('pub1').ref('open/cangua').once('value'))
+    await assertFails(db('pub1').ref('open').once('value'))
+    await assertFails(db().ref('open/cangua').once('value'))
+    await assertFails(db('pub1').ref('open/cangua/PUBBB').remove())
+    await assertSucceeds(db('pub2').ref('open/cangua/PUBBB').remove())
+    // tin sót lại quá lâu thì ai cũng dọn được
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('open/cangua/PUBBB').set(post('pub2', { t: Date.now() - 700_000 })))
+    await assertSucceeds(db('pub1').ref('open/cangua/PUBBB').remove())
+  })
+
   it('gián điệp: tạo phòng, bắt đầu, ghi gợi ý; người ngoài không ghi được', async () => {
     const seats = ['alice', 'bob', 'carol', 'dave'].map((id) => ({ id, name: id }))
     const g = GianDiep.newState([0, 1, 2, 3], () => 0.3, { now: 1000 })

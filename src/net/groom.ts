@@ -30,7 +30,7 @@ import {
 import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyError, type ChatMsg } from './store'
 import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
-import { keepPresence, watchPresent } from './life'
+import { keepPresence, leaveRoom, watchPresent } from './life'
 
 export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi'
 export const MAX_GSEATS = 8
@@ -155,6 +155,9 @@ export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db:
     }
   })
 }
+
+/** Database Firebase của một game, để tìm phòng đang chờ */
+export const gameDb = (kind: GameKind) => backend(kind).db
 
 /** Không có mã phòng = sắp tạo phòng mới */
 export function ensureGameAuth(kind: GameKind, code?: string): Promise<string> {
@@ -506,14 +509,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
     },
     now,
     close() {
-      // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
-      life.close(() =>
-        conn.mutate((r) => {
-          if (r.status !== 'lobby' || r.hostId === myId || !r.seats.some((s) => s?.id === myId)) return
-          r.seats = r.seats.map((s) => (s?.id === myId ? null : s))
-          return r
-        }),
-      )
+      life.close(() => conn.mutate((r) => (leaveRoom(r, myId, !!r.opts.auto) ? r : undefined)))
       if (cloud) releaseCloudRoom(code)
       else park(d)
     },

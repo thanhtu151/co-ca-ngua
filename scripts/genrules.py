@@ -295,6 +295,15 @@ rules = {"rules": {
          "u": small(-1, 7), "i": small(0, 99),
          "$o": no}},
        "$o": no}}},
+  # phòng đang chờ ghép người ngẫu nhiên: chỉ phòng có cờ pub mới vào danh sách, do máy của thành viên trong phòng ghi
+  "open": {"$kind": {".read": "auth != null",
+     "$code": {".write": "auth != null && ((!newData.exists() && (data.child('by').val() === auth.uid || data.child('t').val() < now - 600000 || " + member("root.child('rooms/' + $code)") + " || " + gmember("root.child('grooms/' + $code)") + ")) || "
+         "(newData.exists() && (($kind === 'cangua' && root.child('rooms/' + $code + '/settings/pub').val() === true && " + member("root.child('rooms/' + $code)") + ") || "
+         "(root.child('grooms/' + $code + '/kind').val() === $kind && root.child('grooms/' + $code + '/opts/pub').val() === true && " + gmember("root.child('grooms/' + $code)") + "))))",
+       ".validate": "newData.hasChildren(['by', 'n', 'at', 't'])",
+       "by": {".validate": "newData.val() === auth.uid"},
+       "n": small(1, 8), "at": num, "t": {".validate": "newData.val() === now"},
+       "$o": no}}},
   "chatlimit": {"$uid": {".write": "auth != null && $uid === auth.uid",
      ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 700)"}},
   "limits": {"$uid": {".write": "auth != null && $uid === auth.uid",
