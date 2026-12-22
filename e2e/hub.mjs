@@ -2622,6 +2622,125 @@ async function playXiangqiBot() {
   await A.context().close()
 }
 
+/** Xì Dách: hai người thật và một máy, nặn bằng chuột và bằng ngón tay, tới hết buổi */
+async function playSqueeze() {
+  log('== Xì Dách ==')
+  // chạy trên Firebase emulator thì nạp luật thật, vì kho bài kín dựa vào luật
+  await fetch('http://127.0.0.1:9000/.settings/rules.json?ns=demo-cacangua', { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: readFileSync('database.rules.json', 'utf8') }).catch(() => {})
+  const { A, others } = await setup('/xi-dach', 2, -1, 1)
+  const [B] = others
+  await A.locator('.gh-seat >> nth=2 >> text=Thêm máy').click()
+  await sleep(500)
+  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await sleep(400)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const pages = [A, B]
+  const g = async () => (await groom(A)).g
+  const shots = new Set()
+  const shot = async (P, name) => { if (!shots.has(name)) { shots.add(name); await P.screenshot({ path: `${OUT}/xidach-${name}.png` }) } }
+  const until = async (f, m, ms = 30000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(150)) if (await f()) return; assert(false, m) }
+  let peeled = 0, hid = 0, checked = 0, draws = 0, tossed = false
+  for (let round = 1; round <= 4; round++) {
+    await until(async () => { const x = await g(); return x.round === round && x.phase === 'bet' }, `xì dách: vào ván ${round}`)
+    await sleep(700)
+    for (const [i, P] of pages.entries()) if ((await g()).cai !== i) await P.locator('.xd-chip-' + (i ? 50 : 100)).click()
+    await sleep(500)
+    await shot(A, 'bet-pc'); await shot(B, 'bet-phone')
+    for (const P of pages) {
+      const bar = P.locator('.xd-cutbar input')
+      if (await bar.count()) { await bar.evaluate((e) => e.scrollIntoView({ block: 'center' })); const b = await bar.boundingBox(); await P.mouse.click(b.x + b.width * 0.3, b.y + b.height / 2); await sleep(300); await shot(P, 'cut') }
+    }
+    await until(async () => (await g()).phase === 'play', 'xì dách: chia bài')
+    const at0 = await g()
+    assert(!at0.shown && at0.cnt.slice(0, 3).join() === '2,2,2', `xì dách ván ${round}: chia mỗi người 2 lá, dữ liệu chung không có lá nào`)
+    const end = Date.now() + 150000
+    while (Date.now() < end) {
+      const x = await g()
+      if (x.phase === 'settle' || x.phase === 'over') break
+      for (const [i, P] of pages.entries()) {
+        const big = P.locator('.xd-squeeze .xd-big:not(.xd-wait)')
+        if (await big.count()) {
+          await big.evaluate((e) => e.scrollIntoView({ block: 'center' })).catch(() => {})
+          const b = await big.boundingBox().catch(() => null)
+          if (!b) continue
+          const Q = pages[1 - i]
+          const side = peeled % 2
+          const [x0, y0, x1, y1] = side ? [b.x + b.width / 2, b.y + b.height - 6, b.x + b.width * 0.44, b.y + b.height * 0.42] : [b.x + 5, b.y + b.height * 0.6, b.x + b.width * 0.72, b.y + b.height * 0.52]
+          await P.mouse.move(x0, y0); await P.mouse.down()
+          await P.mouse.move(x1, y1, { steps: 12 })
+          await sleep(350)
+          await shot(P, `peel-${side ? 'bottom' : 'side'}-${i ? 'phone' : 'pc'}`)
+          if (!tossed && (await Q.locator('.xd-emote').count())) {
+            assert((await Q.locator('.xd-nan').count()) > 0, 'xì dách: người kia thấy lá bài đang được nặn')
+            await Q.locator('.xd-emote >> nth=0').click()
+            await P.locator('.xd-hit-big').waitFor({ timeout: 5000 })
+            assert(true, 'xì dách: thổi phù thì người đang nặn thấy ngay')
+            tossed = true
+            await shot(P, 'blow')
+          }
+          await P.mouse.move(side ? x1 : b.x + b.width * 1.15, side ? b.y - b.height * 0.1 : y1, { steps: 6 })
+          await P.mouse.up()
+          await sleep(350)
+          peeled++
+          continue
+        }
+        const draw = P.getByRole('button', { name: 'Rút thêm', exact: true })
+        if (!(await draw.count())) continue
+        const pts = Number((await P.textContent('.xd-total')).match(/\d+/)?.[0] ?? 21)
+        const check = P.locator('.xd-check')
+        await shot(P, `choose-${i ? 'phone' : 'pc'}`)
+        if (pts < 17 && (await draw.isEnabled())) { await draw.click(); draws++ }
+        else if (await check.count()) { await shot(P, `check-${i ? 'phone' : 'pc'}`); await check.first().click(); checked++ }
+        else {
+          const stand = P.locator('.xd-acts .btn >> nth=1')
+          if (await stand.isEnabled().catch(() => false)) await stand.click().catch(() => {})
+          await sleep(300)
+          const y = await g()
+          if (y.done[i] && !y.shown?.[i] && y.phase !== 'open') { hid++; assert(!JSON.stringify(y).includes('"card'), 'xì dách: dằn rồi mà bài vẫn kín') }
+        }
+        await sleep(250)
+      }
+      for (const [i, P] of pages.entries()) if ((await g()).phase === 'bank' && (await P.locator('.xd-spot').count())) await shot(P, `watch-${i ? 'phone' : 'pc'}`)
+      for (const [i, P] of pages.entries()) { const q = P.locator('.xd-guess .btn >> nth=0'); if (await q.count()) { await shot(P, `guess-${i ? 'phone' : 'pc'}`); await q.click({ timeout: 1000 }).catch(() => {}) } }
+      await sleep(150)
+    }
+    const x = await g()
+    assert(x.phase === 'settle', `xì dách ván ${round}: tính xu`)
+    const sh = [0, 1, 2].map((p) => Object.values(x.shown[p]))
+    const flat = sh.flat()
+    assert(new Set(flat).size === flat.length && sh.every((h, p) => h.length === x.cnt[p]), `xì dách ván ${round}: mọi bài đã lật, không trùng lá nào (${flat.length} lá)`)
+    assert(x.delta.reduce((a, b) => a + b, 0) === 0, `xì dách ván ${round}: xu ăn thua cân nhau (${x.delta.slice(0, 3)})`)
+    await sleep(900)
+    await shot(A, `settle-pc`); await shot(B, `settle-phone`)
+    for (const P of pages) await P.locator('.xd-result .btn').click()
+  }
+  await A.waitForSelector('.xd-over')
+  await sleep(600)
+  await A.screenshot({ path: `${OUT}/xidach-over.png` }); await B.screenshot({ path: `${OUT}/xidach-over-phone.png` })
+  assert((await groom(B)).status === 'over', `xì dách: hết buổi (nặn ${peeled} lá, rút ${draws}, dằn kín ${hid}, xét ${checked})`)
+  for (const P of pages) await P.context().close()
+}
+
+/** Xì Dách: 8 ghế; một người thoát giữa ván thì bàn vẫn chạy tiếp, người còn lại không bấm gì vẫn tự đi khi hết giờ */
+async function playSqueezeDrop() {
+  const { A, others } = await setup('/xi-dach', 3, 1)
+  for (let i = 3; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(250) }
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const g = async (P = A) => (await groom(P)).g
+  const until = async (f, m, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(250)) if (await f()) return assert(true, m); assert(false, m) }
+  await until(async () => (await g()).phase === 'play', 'xì dách 8 ghế: không ai đặt, không ai kinh thì vẫn tự chia')
+  await sleep(1500)
+  await A.screenshot({ path: `${OUT}/xidach-eight.png` }); await others[0].screenshot({ path: `${OUT}/xidach-eight-phone.png` })
+  await others[1].context().close()
+  await until(async () => (await g()).phase === 'settle', 'xì dách 8 ghế: có người thoát và hai người bỏ máy, ván vẫn xong', 220000)
+  const x = await g()
+  assert(x.seats.every((p) => Object.values(x.shown[p] || {}).length === x.cnt[p]), 'xì dách 8 ghế: bài người vắng cũng được lật')
+  assert([0, 1].every((p) => x.shown[p].length), 'xì dách: người để quên máy vẫn được đi thay')
+  await A.screenshot({ path: `${OUT}/xidach-eight-settle.png` }); await others[0].screenshot({ path: `${OUT}/xidach-eight-settle-phone.png` })
+  await until(async () => (await g()).round === 2, 'xì dách 8 ghế: tự sang ván kế')
+  for (const P of [A, others[0]]) await P.context().close()
+}
+
 async function playAdmin() {
   log('== Trang quản trị ==')
   const dbUrl = (p) => `http://127.0.0.1:9000/${p}.json?ns=demo-cacangua`
@@ -2715,6 +2834,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesPranks().then(playMarblesDrop)])
+  if (!process.env.ONLY || process.env.ONLY === 'xidach') await Promise.all([playSqueeze(), playSqueezeDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
   if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
   if (!process.env.ONLY || process.env.ONLY === 'cotuong') await Promise.all([playXiangqi(), playXiangqiBot()])

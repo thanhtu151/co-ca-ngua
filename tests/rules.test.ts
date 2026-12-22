@@ -15,6 +15,7 @@ import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
 import { SungNuoc } from '../src/games/sungnuoc/logic'
 import { NamMuoi } from '../src/games/nammuoi/logic'
+import { XiDach, type XDState } from '../src/games/xidach/logic'
 import { TatLon } from '../src/games/tatlon/logic'
 import { CauLong } from '../src/games/caulong/logic'
 import { CuopCo } from '../src/games/cuopco/logic'
@@ -638,6 +639,92 @@ describe('database rules', () => {
     await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('xì dách: không ai đọc được bài úp của người khác', async () => {
+    const all = [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'carol', name: 'C' }, { id: 'm1', name: 'M', bot: true }]
+    const g = XiDach.newState([0, 1, 2, 3], () => 0.3, { host: 0, now: Date.now(), bots: [3] }) as XDState
+    const room: GRoom = { code: 'XIDAC', kind: 'xidach', hostId: 'alice', createdAt: 1, status: 'playing', seats: [...all, null, null, null, null], opts: { rounds: 4 }, g }
+    const put = (x: Partial<XDState>) => env.withSecurityRulesDisabled(async (c) => c.database().ref('grooms/XIDAC').set(serializeGRoom({ ...room, g: { ...g, ...x } })))
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/XIDAC').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/XIDAC').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob', 'carol']) await assertSucceeds(db(u).ref('gpresence/XIDAC/' + u).set(TS))
+    const base = 'gsec/XIDAC/' + g.rid
+    const who = { 0: 'alice', 1: 'bob', 2: 'carol', 3: 'bot' }
+    const a = Object.fromEntries(Array.from({ length: 40 }, (_, j) => [j, 51 - j]))
+    const p: Record<number, Record<number, number>> = {}
+    const q: Record<number, { s: number; i: number }> = {}
+    for (let k = 0; k < 40; k++) {
+      const j = (k * 7) % 40
+      ;(p[Math.floor(k / 5)] ??= {})[k % 5] = j
+      q[j] = { s: Math.floor(k / 5), i: k % 5 }
+    }
+    const mix = (u: string, x: object = {}, b = base) => db(u).ref(b).set({ by: u, who, a, ...x })
+    const cut = (u: string, x: object = {}) => db(u).ref(base + '/b').set({ by: u, p, q, ...x })
+    // chỉ người trong phòng xào được, đúng ván đang chơi, đúng tên từng ghế, không ghi luôn phần kinh
+    await assertFails(mix('mallory'))
+    await assertFails(mix('alice', { by: 'bob' }))
+    await assertFails(mix('alice', { who: { ...who, 1: 'alice' } }))
+    await assertFails(mix('alice', { who: { ...who, 1: 'bot' } }))
+    await assertFails(mix('alice', { b: { by: 'alice', p, q } }))
+    await assertFails(mix('alice', {}, 'gsec/XIDAC/rkhac'))
+    await assertFails(cut('bob'))
+    await assertSucceeds(mix('alice'))
+    await assertFails(mix('alice'))
+    await assertFails(mix('bob'))
+    // người đã xào không được tự kinh khi còn người khác; không được gom hết lá về ghế mình
+    await assertFails(cut('alice'))
+    await assertFails(cut('mallory'))
+    await assertFails(cut('bob', { q: Object.fromEntries(Object.keys(q).map((j) => [j, { s: 1, i: 0 }])) }))
+    await assertSucceeds(cut('bob'))
+    await assertFails(cut('carol'))
+
+    const see = (u: string | undefined, path: string) => db(u).ref(base + '/' + path).once('value')
+    const own = (u: string, s: number, i: number) => Promise.all([see(u, `b/p/${s}/${i}`), see(u, 'a/' + p[s][i])])
+    const shut = async (u: string, s: number, i: number) => {
+      await assertFails(see(u, `b/p/${s}/${i}`))
+      await assertFails(see(u, 'a/' + p[s][i]))
+    }
+    for (const u of ['alice', 'bob', 'carol', 'mallory']) {
+      for (const x of ['', 'a', 'b', 'b/p', 'b/q', 'b/p/1', 'b/q/' + p[1][0]]) await assertFails(see(u, x))
+      await assertSucceeds(see(u, 'by'))
+    }
+    await shut('bob', 1, 0) // chưa chia
+    await put({ phase: 'play', cnt: [2, 2, 3, 2, 0, 0, 0, 0] })
+    await assertSucceeds(own('bob', 1, 0))
+    await assertSucceeds(own('bob', 1, 1))
+    await shut('bob', 1, 2) // chưa rút lá thứ ba
+    await assertSucceeds(own('carol', 2, 2))
+    for (const u of ['alice', 'carol', 'mallory']) await shut(u, 1, 0)
+    await shut('bob', 0, 0)
+    // bài của máy: chỉ chủ phòng cầm hộ
+    await assertSucceeds(own('alice', 3, 0))
+    await shut('bob', 3, 0)
+    // người mất kết nối: chỉ được lật giúp khi tới lúc mở bài
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('gpresence/XIDAC/carol').remove())
+    await shut('alice', 2, 0)
+    await put({ phase: 'open', cnt: [2, 2, 3, 2, 0, 0, 0, 0] })
+    await assertSucceeds(own('alice', 2, 0))
+    await shut('mallory', 2, 0)
+    await shut('alice', 1, 0) // Bình còn ở đó thì tự lật
+    // dọn kho: chỉ khi đã sang ván khác
+    await assertFails(db('alice').ref(base).remove())
+    await assertFails(db('alice').ref(base + '/b').remove())
+    await put({ rid: 'r2xmoi' })
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+    // một người thật chơi với máy thì được tự xào tự kinh
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('grooms/XIDAC').set(serializeGRoom({ ...room, seats: [all[0], null, null, all[3], null, null, null, null], g })))
+    await assertSucceeds(mix('alice', { who: { 0: 'alice', 3: 'bot' } }))
+    await assertSucceeds(cut('alice'))
+
+    const nan = (u: string, seat: number, m: object = {}) => db(u).ref('gnan/XIDAC/' + seat).set({ k: 1, i: 1, p: 40, o: 2, e: 0, to: -1, n: 0, ...m })
+    await assertSucceeds(nan('alice', 0))
+    await assertSucceeds(nan('alice', 3))
+    await assertFails(nan('mallory', 0))
+    await assertFails(nan('alice', 0, { card: 5 }))
   })
 
   it('đoán bài hát: chỉ nhạc công của lượt đang diễn gửi được tiếng đàn', async () => {

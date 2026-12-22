@@ -40,6 +40,9 @@ Web cờ cá ngựa kiểu Việt Nam, 2–6 người (bàn 4 người hoặc b�
 ## Trang quản trị
 `/admin` cho biết đang có bao nhiêu người chơi từng game. Đặt mật khẩu một lần: Firebase Console → **Realtime Database → Data** → rê chuột vào dòng gốc, bấm **+**, khoá `adminKey`, kiểu **string**, giá trị là mật khẩu từ 10 ký tự. Mở `/admin`, nhập mật khẩu, máy đó được nhớ. Đổi hoặc xoá `adminKey` thì mọi máy mất quyền ngay. Game nào dùng Firebase riêng (`VITE_FB_<GAME>`) thì đặt cùng `adminKey` ở project đó.
 
+## Xì Dách: bài úp nằm ở kho kín
+Trạng thái phòng (`grooms/$code/g`) chỉ ghi số lá mỗi người cầm. Lá bài nằm ở `gsec/$code/$rid`: máy này xào (`a`), máy khác kinh (`b`), nên không máy nào biết bài của người khác, và luật database chỉ cho chủ bài đọc lá của mình. Bài của ghế máy do máy chủ phòng cầm hộ. Vì vậy khi deploy phải lên luật database (và worker nếu chạy trên Cloudflare) **trước** web.
+
 ## Ghép người chơi ngẫu nhiên
 Nút **Chơi ngay** ở mỗi game vào phòng đang chờ có người lạ; chưa có thì mở phòng mới để người sau vào.
 

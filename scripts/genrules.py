@@ -83,7 +83,7 @@ groom = {
   ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + " || " + gfresh + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
   "code": {".validate": "newData.isString()"},
-  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo|tiphu|covua|bancung|cotuong|caulong|cuopco|banbi|sungnuoc|nammuoi)$/)"},
+  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo|tiphu|covua|bancung|cotuong|caulong|cuopco|banbi|sungnuoc|nammuoi|xidach)$/)"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
   "resetAt": num,
@@ -114,6 +114,25 @@ def bpilot(seat):
     return "(" + sid + " === auth.uid || (" + sid + " !== null && !" + here('gpresence', sid) + " && " + gmember("root.child('grooms/' + $code)") + "))"
 bround = "root.child('grooms/' + $code + '/g/rid').val() === $rid"
 btime = {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now - root.child('grooms/' + $code + '/g/t0').val() + 2000"}
+
+# xì dách, kho bài kín. a = 40 lá đã xào (máy xào ghi), b = cách chia 40 lá đó cho từng ghế (máy KHÁC ghi lúc kinh bài).
+# Người xào biết lá thứ mấy là gì nhưng không biết nó về tay ai, người kinh thì ngược lại, nên không ai biết bài người khác.
+# p[ghế][lá] = số thứ tự trong a, q = chiều ngược lại để luật kiểm tra được chủ của từng lá.
+xroom = "root.child('grooms/' + $code)"
+xsec = "root.child('gsec/' + $code + '/' + $rid)"
+xmember = gmember(xroom)
+def xwho(seat):
+    return xsec + ".child('who/' + " + seat + ").val()"
+# chủ bài; bài của máy thì máy chủ phòng cầm hộ; người mất kết nối thì chỉ được lật giúp lúc phải mở bài
+def xsee(seat):
+    w = xwho(seat)
+    host = xroom + ".child('hostId').val()"
+    return (f"({w} === auth.uid || ({w} === 'bot' && ({host} === auth.uid || (!{here('gpresence', host)} && {xmember}))) || "
+            f"({w} !== null && {w} !== 'bot' && !{here('gpresence', w)} && ({xroom}.child('g/phase').val() === 'open' || {xroom}.child('g/seen/' + {seat}).val() > 0) && {xmember}))")
+xcount = lambda seat: xroom + ".child('g/cnt/' + " + seat + ").val()"
+xdealt = "(" + " || ".join([f"($i === '{i}' && {xcount('$seat')} > {i})" for i in range(5)]) + ")"
+# máy đã xào thì không được kinh, trừ khi trong ván không còn người thật nào khác đang ở đó
+xothers = " && ".join([f"({xwho(repr(str(i)))} === null || {xwho(repr(str(i)))} === 'bot' || {xwho(repr(str(i)))} === auth.uid || !{here('gpresence', xwho(repr(str(i))))})" for i in range(8)])
 
 # lượt chơi: ai trong phòng vừa bắt đầu ván thì được cộng đúng 1, mỗi người cách nhau ít nhất 3 giây
 plim = "newData.parent().parent().parent().child('playlimit/' + auth.uid)"
@@ -309,6 +328,33 @@ rules = {"rules": {
          "e": {".validate": "newData.isString() && newData.val().matches(/^[pshrucm]$/)"},
          "u": small(-1, 7), "i": small(0, 99),
          "$o": no}},
+       "$o": no}}},
+  "gsec": {"$code": {"$rid": {
+     ".write": "auth != null && " + xmember + " && ((!data.exists() && newData.exists() && " + xroom + ".child('g/rid').val() === $rid) || (!newData.exists() && " + xroom + ".child('g/rid').val() !== $rid))",
+     ".validate": "$rid.length <= 16 && newData.hasChildren(['by', 'who', 'a']) && " + xroom + ".child('kind').val() === 'xidach'",
+     "by": {".read": "auth != null", ".validate": "newData.val() === auth.uid || newData.val() === data.val()"},
+     "who": {".read": "auth != null", "$seat": {".validate": "$seat.matches(/^[0-7]$/) && ((newData.val() === 'bot' && " + xroom + ".child('seats/' + $seat + '/bot').val() === true) || (newData.val() === " + xroom + ".child('seats/' + $seat + '/id').val() && " + xroom + ".child('seats/' + $seat + '/bot').val() !== true))"}},
+     "a": {"$j": {
+       ".read": "auth != null && " + xsec + ".child('b/q/' + $j).exists() && " + xsee(xsec + ".child('b/q/' + $j + '/s').val()") + " && " + xcount(xsec + ".child('b/q/' + $j + '/s').val()") + " > " + xsec + ".child('b/q/' + $j + '/i').val()",
+       ".validate": "$j.matches(/^[0-9]{1,2}$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 51"}},
+     "b": {
+       ".write": "auth != null && !data.exists() && newData.exists() && " + xsec + ".child('by').exists() && " + xmember + " && (" + xsec + ".child('by').val() !== auth.uid || (" + xothers + "))",
+       # phải có sẵn phần xào thì mới được ghi phần kinh, không cho một máy ghi cả hai cùng lúc
+       ".validate": xsec + ".child('by').exists() && newData.hasChildren(['by', 'p', 'q'])",
+       "by": {".read": "auth != null", ".validate": "newData.val() === auth.uid"},
+       "p": {"$seat": {".validate": "$seat.matches(/^[0-7]$/)", "$i": {
+         ".read": "auth != null && " + xdealt + " && " + xsee("$seat"),
+         ".validate": "$i.matches(/^[0-4]$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 39"}}},
+       "q": {"$j": {
+         ".validate": "$j.matches(/^[0-9]{1,2}$/) && newData.hasChildren(['s', 'i']) && ('' + newData.parent().parent().child('p/' + newData.child('s').val() + '/' + newData.child('i').val()).val()) === $j",
+         "s": small(0, 7), "i": small(0, 4), "$o": no}},
+       "$o": no},
+     "$o": no}}},
+  # xì dách: đang nặn lá nào tới đâu, và món vừa thả cho ai. Chỉ để nhìn, không có giá trị lá bài
+  "gnan": {"$code": {".read": "auth != null",
+     "$seat": {".write": "auth != null && newData.exists() && " + bpilot("$seat"),
+       ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['k', 'i', 'p', 'o', 'e', 'to', 'n']) && root.child('grooms/' + $code + '/kind').val() === 'xidach'",
+       "k": small(0, 99), "i": small(-1, 4), "p": small(0, 100), "o": small(0, 31), "e": small(0, 19), "to": small(-1, 7), "n": small(0, 99999),
        "$o": no}}},
   # phòng đang chờ ghép người ngẫu nhiên: chỉ phòng có cờ pub mới vào danh sách, do máy của thành viên trong phòng ghi
   "open": {"$kind": {".read": "auth != null",
