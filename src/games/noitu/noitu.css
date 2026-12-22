@@ -1,0 +1,117 @@
+/* Nối Từ (lớp nt-) */
+.nt { position: relative; background: #fffaf0; border: 3px solid #3a2412; border-radius: 22px; box-shadow: 0 6px 0 #3a2412; overflow: hidden; color: #3a2412; }
+.nt-mine { border-color: #e2483d; box-shadow: 0 6px 0 #a92c23; }
+
+.nt-seats { list-style: none; margin: 0; padding: 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; background: #fff3d6; border-bottom: 3px solid #3a2412; }
+.nt-seats li { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: 14px; background: #fff; border: 2.5px solid color-mix(in srgb, var(--sc) 45%, #fff); }
+.nt-seats li.nt-on { border-color: #3a2412; background: color-mix(in srgb, var(--sc) 26%, #fff); transform: translateY(-2px); box-shadow: 0 4px 0 #3a2412; }
+.nt-seats li.nt-dead { background: #efe6d2; border-style: dashed; }
+.nt-face { width: 42px; height: 42px; flex: none; overflow: visible; }
+.nt-who { min-width: 0; line-height: 1.25; }
+.nt-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92rem; }
+.nt-hearts { font-size: .78rem; white-space: nowrap; }
+.nt-bag { position: absolute; right: 5px; top: 2px; font-size: .78rem; font-weight: 800; }
+.nt-hit { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.2rem; pointer-events: none; animation: ntHit 1.1s ease-out forwards; }
+.nt-on .nt-face { animation: ntNod .7s ease-in-out infinite alternate; }
+.nt-panic { animation: ntJit .1s linear infinite alternate !important; }
+.nt-floaty { animation: ntNod 1.4s ease-in-out infinite alternate; }
+
+.nt-stage { position: relative; min-height: 230px; padding: 46px 14px 14px; display: flex; flex-direction: column; justify-content: center; gap: 12px; overflow: hidden;
+  background: radial-gradient(120% 60px at 20% 100%, #7cc35a 98%, transparent), radial-gradient(110% 80px at 85% 100%, #98d472 98%, transparent), linear-gradient(#bfe8f7, #e9f8ee); }
+.nt-chain { position: absolute; left: 14px; top: 10px; font-size: .88rem; font-weight: 600; }
+.nt-clock { position: absolute; right: 12px; top: 8px; min-width: 52px; height: 40px; display: grid; place-items: center; border-radius: 13px; border: 3px solid #3a2412; background: #fff; font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.nt-clock.nt-hot { background: #e2483d; color: #fff; animation: ntBeat .4s infinite alternate; }
+.nt-worm { display: flex; flex-direction: row-reverse; justify-content: flex-start; justify-content: safe center; align-items: center; padding: 16px 4px 12px; }
+.nt-seg, .nt-next { flex: none; display: grid; place-items: center; min-width: 66px; height: 66px; padding: 0 11px; margin-left: -9px; border-radius: 34px; border: 3px solid #3a2412;
+  background: color-mix(in srgb, var(--sc) 55%, #fff); font-weight: 800; font-size: 1.1rem; animation: ntWave 1.6s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -.18s); }
+.nt-last { min-width: 92px; height: 88px; border-radius: 46px; font-size: 1.7rem; background: color-mix(in srgb, var(--sc) 30%, #fff); z-index: 1; position: relative; }
+/* mắt và râu trên đầu sâu */
+.nt-last::before { content: ''; position: absolute; left: 50%; top: 5px; width: 30px; height: 13px; transform: translateX(-50%); background: radial-gradient(circle at 7px 6px, #3a2412 5px, transparent 5.6px), radial-gradient(circle at 23px 6px, #3a2412 5px, transparent 5.6px); }
+.nt-last::after { content: ''; position: absolute; left: 50%; top: -14px; width: 34px; height: 14px; transform: translateX(-50%); border: 3px solid #3a2412; border-top: 0; border-bottom: 0; border-radius: 0 0 14px 14px / 0 0 14px 14px; }
+.nt-next { margin-left: 10px; border-style: dashed; background: #fff; color: color-mix(in srgb, var(--sc) 75%, #3a2412); font-size: 1.5rem; }
+.nt-turn { margin: 0; align-self: center; padding: 4px 14px; border-radius: 999px; background: rgb(255 255 255 / .88); font-size: 1.02rem; text-align: center; }
+.nt-toast { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2; width: max-content; max-width: calc(100% - 24px); padding: 6px 16px; border-radius: 16px; background: #fff; border: 3px solid #3a2412; font-weight: 800; text-align: center; animation: ntPop .25s ease-out; }
+.nt-t-miss, .nt-t-lock, .nt-t-out { background: #ffd9d3; }
+.nt-t-revive, .nt-t-fast, .nt-t-yes { background: #ffe88f; }
+
+.nt-dock { position: relative; padding: 0 14px 14px; border-top: 3px solid #3a2412; }
+.nt-time { height: 12px; margin: 0 -14px 8px; background: #f0e2c6; overflow: hidden; }
+.nt-time i { display: block; height: 100%; background: #5dae3b; transform-origin: left; transition: transform .25s linear; }
+.nt-time i.nt-hot { background: #e2483d; }
+.nt-status { margin: 0 0 8px; min-height: 38px; display: grid; place-items: center; font-weight: 700; text-align: center; }
+.nt-mine .nt-status { color: #c22f26; font-weight: 800; font-size: 1.15rem; }
+.nt-vote { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; margin-bottom: 8px; }
+.nt-vote > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-vote .btn { flex: none; }
+.nt-vote [aria-pressed='true'] { outline: 3px solid #3a2412; }
+.nt-yes { background: #d3f0bf; }
+.nt-no { background: #ffd9d3; }
+.nt-form { display: flex; align-items: stretch; gap: 8px; max-width: 620px; margin: 0 auto; }
+.nt-need { display: grid; place-items: center; min-width: 64px; padding: 0 14px; border-radius: 16px; border: 3px solid #3a2412; background: #ffe07a; font-size: 1.35rem; font-weight: 800; white-space: nowrap; animation: ntPop2 .2s ease-out; }
+.nt-form input { flex: 1; min-width: 0; min-height: 54px; padding: 0 14px; border-radius: 16px; border: 3px solid #3a2412; background: #fff; color: #2b1a0c; font: inherit; font-size: 1.3rem; font-weight: 700; }
+.nt-form input::placeholder { color: #8a7355; font-weight: 500; font-size: 1rem; }
+.nt-form input:focus { outline: 4px solid #f6c23e; }
+.nt-mine .nt-form input { border-color: #e2483d; }
+.nt-shake1 { animation: ntShake1 .3s; }
+.nt-shake2 { animation: ntShake2 .3s; }
+.nt-msg { min-height: 40px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; font-weight: 700; color: #2c7a3f; text-align: center; font-size: .95rem; }
+.nt-msg.nt-bad { color: #c22f26; }
+.nt-tools { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.nt-energy { display: inline-flex; align-items: center; gap: 4px; }
+.nt-energy i { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #3a2412; background: #fff; }
+.nt-energy .nt-full { background: #f6c23e; animation: ntPop2 .25s; }
+.nt-item { min-width: 118px; min-height: 44px; padding: 4px 12px; border-radius: 14px; border: 3px solid #3a2412; background: #ffe07a; color: #3a2412; font: inherit; font-weight: 800; font-size: .92rem; box-shadow: 0 3px 0 #3a2412; cursor: pointer; white-space: nowrap; }
+.nt-item:active { transform: translateY(2px); box-shadow: 0 1px 0 #3a2412; }
+.nt-item:disabled { background: #f3e9d2; box-shadow: none; color: #6f5a3d; cursor: default; }
+.nt-none { border: 2.5px dashed #d8c39a; background: none; box-shadow: none; }
+
+.nt-splat { position: absolute; z-index: 5; width: 150px; height: 150px; padding: 0; border: 0; background: none; cursor: pointer; animation: ntSplat .22s ease-out; }
+.nt-splat svg { width: 100%; height: 100%; }
+.nt-sp0 { right: 9%; top: 34%; }
+.nt-sp1 { right: 34%; top: 26%; width: 120px; height: 120px; }
+.nt-sp2 { left: 6%; bottom: 74px; width: 130px; height: 130px; }
+
+.nt-final { padding: 14px; text-align: center; border-top: 3px solid #3a2412; }
+.nt-final h2 { margin: 0; }
+.nt-final p { margin: 4px 0 12px; }
+.nt-final ol { list-style: none; margin: 0 auto; padding: 0; max-width: 440px; display: grid; gap: 6px; }
+.nt-final li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: #fff; border: 2px solid var(--sc); }
+.nt-final li span { flex: 1; text-align: left; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-final li em { font-style: normal; color: #5a4632; font-size: .9rem; }
+
+@media (max-width: 620px) {
+  .nt-seats { padding: 6px; gap: 5px; }
+  .nt-seats li { gap: 4px; padding: 3px 4px; border-radius: 11px; }
+  .nt-face { width: 26px; height: 26px; }
+  .nt-who b { font-size: .76rem; }
+  .nt-hearts { font-size: .66rem; }
+  .nt-bag { top: auto; bottom: 1px; right: 3px; font-size: .62rem; }
+  .nt-stage { min-height: 158px; padding: 42px 8px 8px; gap: 2px; }
+  .nt-worm { padding: 6px 0; margin-right: 0; }
+  .nt-seg, .nt-next { min-width: 48px; height: 50px; padding: 0 8px; font-size: .92rem; }
+  .nt-last { min-width: 74px; height: 70px; padding-top: 6px; font-size: 1.3rem; }
+  .nt-dock { padding: 0 8px 10px; }
+  .nt-time { margin: 0 -8px 4px; }
+  .nt-status, .nt-vote { min-height: 40px; margin-bottom: 4px; font-size: .92rem; }
+  .nt-mine .nt-status { font-size: 1rem; }
+  .nt-form { gap: 5px; }
+  .nt-need { min-width: 50px; padding: 0 9px; font-size: 1.15rem; }
+  .nt-form input { min-height: 50px; padding: 0 9px; font-size: 1.15rem; }
+  .nt-form input::placeholder { font-size: .9rem; }
+  .nt-msg { font-size: .86rem; }
+  .nt-tools { gap: 6px; }
+  .nt-item { min-width: 0; flex: 1 1 100px; padding: 4px 6px; font-size: .84rem; }
+}
+@keyframes ntWave { 50% { transform: translateY(-7px); } }
+@keyframes ntNod { to { transform: translateY(-3px) rotate(4deg); } }
+@keyframes ntJit { from { transform: translateX(-1.5px); } to { transform: translateX(1.5px); } }
+@keyframes ntBeat { to { transform: scale(1.12); } }
+@keyframes ntPop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+@keyframes ntPop2 { from { transform: scale(.6); } }
+@keyframes ntSplat { from { transform: scale(2); opacity: 0; } }
+@keyframes ntHit { 0% { transform: scale(2.6); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ntShake1 { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+@keyframes ntShake2 { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+@media (prefers-reduced-motion: reduce) {
+  .nt-seg, .nt-next, .nt-face, .nt-clock.nt-hot, .nt-panic { animation: none !important; }
+}

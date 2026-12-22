@@ -15,6 +15,7 @@ import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCActio
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
 import { DoanNhac, DoanNhacBoard, SoundCheck, deadline as dnDeadline, setAudioSession, wakeOnTouch, type DNAction, type DNState } from '../games/doannhac'
+import { NoiTu, NoiTuBoard, deadline as ntDeadline, loadDict, type NTAction, type NTState } from '../games/noitu'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -23,6 +24,7 @@ const BOT_NAMES = ['Máy Cam', 'Máy Đỏ', 'Máy Xanh', 'Máy Tím', 'Máy Lam
 interface KindCfg {
   timed?: (s: unknown) => number // hạn chót pha hiện tại (game tính giờ)
   botEveryMs?: number // hỏi máy đều đặn kể cả khi phòng không có gì mới (máy tự canh giờ để đoán)
+  botTickMs?: number // hỏi máy theo nhịp cố định, dùng khi trạng thái phòng đổi liên tục
   defaults?: GRoom['opts']
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   def: GameDef<any, any>
@@ -109,6 +111,29 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Phải đổi phím thì lần nhấn mới được tính. Nhấn càng nhanh càng khoẻ, tới 8 lần/giây là hết mức nên không cần đập phím. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
         <li>Tới nhịp “Dô ta!” lực của mọi người được nhân 1,5 trong 2 giây.</li>
         <li>Khi đấu đội, lực tính trung bình cả đội, nên đội ít người hơn vẫn có cơ hội.</li>
+      </ul>
+    ),
+  },
+  noitu: {
+    def: NoiTu,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => ntDeadline(s as NTState),
+    botTickMs: 500,
+    defaults: { seconds: 12, hearts: 2 },
+    rules: (
+      <ul>
+        <li>Tới lượt thì lấy tiếng cuối của từ trước để nối thành từ hai tiếng mới: con mèo → mèo con. Chỉ cần gõ tiếng sau, không dấu cũng được.</li>
+        <li>Hết giờ là mất một tim, hết tim là bị loại. Chuỗi càng dài, giờ mỗi lượt càng ngắn. Người trụ lại cuối cùng thắng.</li>
+        <li>Chưa tới lượt vẫn chơi: nối dây phụ của riêng bạn, cứ 3 từ được một vật phẩm để cứu mình hoặc phá người đang tới lượt.</li>
+        <li>Bị loại thì thành hồn ma: nối đủ 8 từ ở dây phụ là hồi sinh (một lần mỗi ván), và vẫn ném được cà chua.</li>
+        <li>Khi chuỗi đã được 4 từ, nối vào chữ không ai nối tiếp được là khoá người kế, người đó mất một tim.</li>
+        <li>Từ của bạn chưa có trong từ điển thì bấm xin duyệt, cả bàn bỏ phiếu.</li>
+        <li>
+          Từ điển dựa trên <a href="https://informatik.uni-leipzig.de/~duc/software/misc/wordlist.html" target="_blank" rel="noreferrer">danh sách từ của Hồ Ngọc Đức</a>, theo{' '}
+          <a href="/tu-dien/GIAY-PHEP.txt" target="_blank" rel="noreferrer">giấy phép GPL</a>.
+        </li>
       </ul>
     ),
   },
@@ -438,10 +463,33 @@ function GameRoomView({
     act(turn, cfg.def.bot(s, turn, Math.random))
   }, [now, room, state, driver, kind, cfg, act, seq, present])
 
+  // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
+  const live = useRef({ room, state })
+  useEffect(() => {
+    live.current = { room, state }
+  })
+  useEffect(() => {
+    if (!cfg.botTickMs || !driver) return
+    const iv = setInterval(() => {
+      const { room: r, state: s } = live.current
+      if (!s || r?.status !== 'playing') return
+      r.seats.forEach((st, i) => {
+        if (!st?.bot) return
+        const a = (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(s, i, Math.random, conn.now())
+        if (a.t !== 'tick') act(i, a)
+      })
+    }, cfg.botTickMs)
+    return () => clearInterval(iv)
+  }, [cfg, driver, act, conn])
+  // nối từ: tải từ điển ngay khi vào phòng chờ
+  useEffect(() => {
+    if (kind === 'noitu') loadDict().catch(() => {})
+  }, [kind])
+
   const botPulse = cfg.botEveryMs ? Math.floor(now / cfg.botEveryMs) : 0
   // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
   useEffect(() => {
-    if (!cfg.timed || !driver || !room || room.status !== 'playing' || !state) return
+    if (!cfg.timed || cfg.botTickMs || !driver || !room || room.status !== 'playing' || !state) return
     const t = setTimeout(() => {
       room.seats.forEach((st, i) => {
         if (!st?.bot) return
@@ -498,11 +546,20 @@ function GameRoomView({
     const w = window as unknown as Record<string, unknown>
     w.__ccnGRoom = room
     w.__ccnStrokes = strokes.length
+    // chỉ có trong bản chạy với máy chủ giả lập: đặt vật phẩm để thử
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'noitu')
+      w.__ccnSetItems = (items: string) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as NTState
+          s.items[mySeat] = items
+          r.g = s
+          return r
+        })
     w.__ccnBotMove = () => {
       if (!state || mySeat < 0) return
       act(mySeat, (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => unknown)(state, mySeat, Math.random, conn.now()))
     }
-  }, [room, strokes.length, state, mySeat, act, cfg.def, conn])
+  }, [room, strokes.length, state, mySeat, act, cfg.def, conn, kind])
 
   if (room === undefined) return <div className="loading">Đang vào phòng…</div>
   if (room === null)
@@ -575,6 +632,8 @@ function GameRoomView({
           onAction={(a: KCAction) => act(mySeat, a)}
         />
       )
+    else if (kind === 'noitu')
+      board = <NoiTuBoard state={state as NTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: NTAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -903,6 +962,48 @@ function GameRoomView({
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
                         thắng {n} hiệp
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'noitu' && (
+              <div className="gh-opts">
+                <label>
+                  Mỗi lượt
+                  <select
+                    value={Number(room.opts.seconds || 12)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, seconds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[8, 12, 16].map((n) => (
+                      <option key={n} value={n}>
+                        {n} giây
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Số tim
+                  <select
+                    value={Number(room.opts.hearts || 2)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, hearts: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n} tim
                       </option>
                     ))}
                   </select>

@@ -23,7 +23,7 @@ import {
 } from 'firebase/database'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu'
 export const MAX_GSEATS = 8
 
 export interface GSeat {

@@ -8,6 +8,7 @@ import { serializeGRoom, type GRoom, type GameKind } from '../src/net/groom'
 import { oanquan } from '../src/games/oanquan/engine'
 import { HoMot } from '../src/games/homot/logic'
 import { DoanNhac } from '../src/games/doannhac/logic'
+import { NoiTu } from '../src/games/noitu/logic'
 import { KeoCo } from '../src/games/keoco/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
@@ -145,9 +146,9 @@ d('database rules', () => {
   })
 
   it('sảnh game: phòng mới, vào ghế, chơi trọn ván qua quy tắc, chat và nét vẽ chỉ cho người trong phòng', async () => {
-    const defs = { oanquan, homot: HoMot, vedoan: VeDoan } as const
+    const defs = { oanquan, homot: HoMot, vedoan: VeDoan, noitu: NoiTu } as const
     let n = 0
-    for (const kind of ['oanquan', 'homot', 'vedoan'] as GameKind[]) {
+    for (const kind of ['oanquan', 'homot', 'vedoan', 'noitu'] as GameKind[]) {
       const code = 'G' + kind.slice(0, 2).toUpperCase() + 'A' + n++
       const base: GRoom = { code, kind, hostId: 'alice', createdAt: 1, status: 'lobby', seats: [{ id: 'alice', name: 'A' }, null, null, null, null, null, null, null], opts: { v: 1 } }
       await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())

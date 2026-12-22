@@ -49,6 +49,9 @@ npm run e2e          # kiểm thử đầu-cuối bằng Chrome thật + Firebas
 
 `npm run e2e` chạy: (1) 1 người + 3 bot trên một máy tới khi có người thắng; (2) 3 trình duyệt (1 cái giả lập điện thoại) + 1 bot vào cùng phòng online, một người đóng tab giữa ván, kiểm tra hết giờ tự đi, giao ghế cho bot, mọi máy thấy cùng trạng thái cuối, chơi ván mới. Ảnh chụp lưu ở `e2e/shots/`.
 
+## Từ điển của game Nối Từ
+`public/tu-dien/noi-tu.txt` sinh từ danh sách từ của Hồ Ngọc Đức (GNU GPL, xem `public/tu-dien/GIAY-PHEP.txt`). Thêm từ còn thiếu vào `scripts/tu-dien-them.txt` rồi chạy lại `scripts/gen_tudien.py` (cách chạy ghi ở đầu file). Đổi từ điển thì ván đang chơi dở nên bắt đầu lại.
+
 ## Cấu trúc
 - `src/game/engine.ts` — luật chơi thuần (không phụ thuộc giao diện), dùng chung cho mọi máy.
 - `src/game/board.ts` — toạ độ bàn 17×17: vòng ngoài 60 ô, ô sao cửa chuồng, bậc 1–6.

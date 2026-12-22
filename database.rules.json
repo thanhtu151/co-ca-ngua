@@ -238,7 +238,7 @@
           ".validate": "newData.isString()"
         },
         "kind": {
-          ".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac)$/)"
+          ".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu)$/)"
         },
         "hostId": {
           ".validate": "newData.isString() && newData.val().length <= 64"

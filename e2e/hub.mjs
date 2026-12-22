@@ -1,6 +1,6 @@
 // Sảnh game: 3 game mới chơi online nhiều trình duyệt trên Firebase emulator
 import { chromium } from 'playwright-core'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 const BASE = (process.env.BASE || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const OUT = 'e2e/shots/hub'
 mkdirSync(OUT, { recursive: true })
@@ -326,6 +326,124 @@ async function playTug(mode, n, bots) {
   for (const P of pages) await P.context().close()
 }
 
+/** Nối Từ: gõ thật ở lượt chính và dây phụ, từ sai, vật phẩm, cà chua, duyệt từ lạ, hồn ma, hết ván */
+async function playWords() {
+  log('== Nối Từ ==')
+  const words = readFileSync('public/tu-dien/noi-tu.txt', 'utf8').split('\n')
+  const cont = new Map()
+  for (const w of words) { const [a, b] = w.split(' '); if (b) cont.set(a, [...(cont.get(a) || []), b]) }
+  const next = (syl, i = 0) => cont.get(syl).filter((b) => (cont.get(b) || []).length > 5)[i]
+  const { A, others } = await setup('/noi-tu', 3, 1, 2)
+  const pages = [A, ...others]
+  const [B, C] = others
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', '12')
+  await A.selectOption('.gh-opts select >> nth=1', '1')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/noitu-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const g = async () => (await groom(A))?.g
+  const until = async (f, m, ms = 30000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { const s = await g(); if (s && f(s)) return s; await sleep(100) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  const type = async (P, text) => { await P.fill('.nt-form input', text); await P.press('.nt-form input', 'Enter') }
+  const err = (P) => P.textContent('.nt-msg')
+  // chuỗi chính: ai tới lượt thì nối; trả về khi tới lượt người thật thoả f
+  const playUntil = async (f, m) => {
+    const end = Date.now() + 90000
+    let k = 0
+    while (Date.now() < end) {
+      const s = await g()
+      if (s && f(s)) return s
+      if (s && s.turn < 3 && s.phase === 'play' && s.k !== k && next(s.need, 3)) { k = s.k; await type(pages[s.turn], next(s.need, 3 + (k % 3)) || next(s.need, 3)) }
+      await sleep(150)
+    }
+    throw new Error('SAI: chờ ' + m)
+  }
+  let s = await until((x) => x.phase === 'play', 'vào ván')
+  for (const P of pages) await P.waitForSelector('.nt-form button:not(:disabled)')
+  assert(true, 'nối từ: từ điển tải xong trên cả 3 máy')
+  s = await playUntil((x) => x.turn === 0, 'An tới lượt')
+  await A.screenshot({ path: `${OUT}/noitu-turn.png` })
+  await B.screenshot({ path: `${OUT}/noitu-side-phone.png` })
+  await type(A, 'zzz')
+  await A.waitForFunction(() => document.querySelector('.nt-msg').textContent.includes('chưa có trong từ điển'))
+  assert(/Xin cả bàn duyệt/.test(await err(A)), 'nối từ: từ lạ thì báo và cho xin duyệt')
+  // xin duyệt, hai người kia đồng ý
+  await type(A, 'mimi')
+  await A.getByRole('button', { name: /Xin cả bàn duyệt/ }).click()
+  await B.waitForSelector('.nt-vote')
+  await B.screenshot({ path: `${OUT}/noitu-vote-phone.png` })
+  const k0 = (await g()).k
+  await B.locator('.nt-yes').click()
+  await C.locator('.nt-yes').tap()
+  s = await until((x) => x.k > k0, 'duyệt xong')
+  assert(s.words[0] >= 1, 'nối từ: cả bàn duyệt thì từ lạ được tính')
+  // dây phụ: Chi (điện thoại nhỏ) nối tới khi có vật phẩm, trong lúc người khác chơi lượt chính
+  const small = await C.evaluate(() => {
+    const r = document.querySelector('.nt-form').getBoundingClientRect()
+    return { bottom: r.bottom, wide: document.documentElement.scrollWidth, w: innerWidth }
+  })
+  await B.screenshot({ path: `${OUT}/noitu-toast-phone.png` })
+  assert(small.wide <= small.w + 1 && small.bottom <= 640, `nối từ: ô gõ nằm trọn trong điện thoại nhỏ (${Math.round(small.bottom)}/640)`)
+  const seat = 2
+  let n = 0
+  s = await playUntil((x) => x.turn !== seat, 'không phải lượt Chi')
+  const end = Date.now() + 60000
+  while (Date.now() < end) {
+    s = await g()
+    if (s.items?.[seat]) break
+    if (s.turn === seat) { await type(C, next(s.need, 4) || next(s.need)) } else { await type(C, next(s.side[seat], n++ % 3)) }
+    if (s.turn < 2 && s.phase === 'play') await type(pages[s.turn], next(s.need, 5) || next(s.need))
+    await sleep(450)
+  }
+  assert(s.items?.[seat], `nối từ: nối dây phụ được vật phẩm (${s.items?.[seat]}, ${s.sideN[seat]} từ)`)
+  await C.screenshot({ path: `${OUT}/noitu-item-small.png` })
+  // ép có cà chua để thử ném: ghi thẳng vào phòng qua móc kiểm thử
+  await playUntil((x) => x.turn === 1 && x.phase === 'play', 'Bình tới lượt')
+  await C.evaluate(() => window.__ccnSetItems('cr'))
+  await C.waitForSelector('.nt-item:has-text("Cà chua")')
+  await C.locator('.nt-item:has-text("Cà chua")').tap()
+  await B.waitForSelector('.nt-splat')
+  await sleep(300)
+  await B.screenshot({ path: `${OUT}/noitu-tomato-phone.png` })
+  const splats = await B.locator('.nt-splat').count()
+  await B.locator('.nt-splat').first().click()
+  assert((await B.locator('.nt-splat').count()) < splats, 'nối từ: cà chua che màn hình người tới lượt, chạm để lau')
+  const lim = (await g()).limit
+  if ((await g()).turn === 1) {
+    await C.locator('.nt-item:has-text("Hối thúc")').tap({ timeout: 2000 }).catch(() => {})
+    await sleep(500)
+    log('  hối thúc: ', lim, '→', (await g()).limit)
+  }
+  // không ai gõ nữa: hết giờ, bị loại, thành hồn ma; hồn ma nối để hồi sinh
+  s = await until((x) => x.hearts.slice(0, 3).some((h) => !h), 'có người bị loại', 60000)
+  const dead = s.hearts.findIndex((h) => !h)
+  const D = pages[dead]
+  await D.waitForSelector('.nt-status:has-text("Hồn ma")')
+  await sleep(400)
+  await D.screenshot({ path: `${OUT}/noitu-ghost.png` })
+  for (let i = 0; i < 24; i++) {
+    s = await g()
+    if (s.revived[dead] || s.phase === 'over') break
+    await type(D, next(s.side[dead], i % 3) || cont.get(s.side[dead])[0])
+    await sleep(300)
+  }
+  assert(s.revived[dead], 'nối từ: hồn ma nối đủ từ thì hồi sinh')
+  s = await until((x) => x.phase === 'over', 'hết ván', 240000)
+  await sleep(1200)
+  const all = await Promise.all(pages.map(groom))
+  assert(all.every((x) => x.status === 'over' && JSON.stringify(x.g) === JSON.stringify(all[0].g)), 'nối từ: hết ván, mọi máy cùng kết quả')
+  await A.screenshot({ path: `${OUT}/noitu-over.png` })
+  await B.screenshot({ path: `${OUT}/noitu-over-phone.png` })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'nối từ: về phòng chờ')
+  for (const P of pages) await P.context().close()
+}
+
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
 async function playSongsListen() {
   log('== Đoán Bài Hát: nghe và đoán ==')
@@ -581,6 +699,7 @@ try {
     await Promise.all([playTug('solo', 2, 0), playTug('team', 3, 3)])
     await playTug('solo', 4, 0)
   }
+  if (!process.env.ONLY || process.env.ONLY === 'noitu') await playWords()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()

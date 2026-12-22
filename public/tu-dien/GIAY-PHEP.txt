@@ -1,0 +1,9 @@
+noi-tu.txt: danh sách từ hai tiếng cho game Nối Từ.
+
+Dựa trên danh sách từ tiếng Việt của Hồ Ngọc Đức
+(https://informatik.uni-leipzig.de/~duc/software/misc/wordlist.html),
+phát hành theo GNU General Public License. Đã thay đổi: chỉ giữ từ hai tiếng,
+gộp các cách bỏ dấu, thêm một số từ thông dụng, xếp từ thông dụng lên trước.
+
+File noi-tu.txt được phát hành lại theo cùng giấy phép; toàn văn ở GPL-3.0.txt.
+Chính file văn bản này là mã nguồn của danh sách, được dùng và chia sẻ tự do theo giấy phép đó.
