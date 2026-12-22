@@ -4,11 +4,11 @@ import type { BoardProps } from '../types'
 import type { GArena } from '../../net/groom'
 import { sfx } from '../../sound'
 import { TEAM_NAMES } from '../keoco'
-import { DOWN, UP, VIEW_H, VIEW_W, floatText, mark, net, player, scenery, shade, shuttle, skyArrow, spark, tag } from './art'
+import { DOWN, UP, VIEW_H, VIEW_W, bubble, floatText, mark, net, player, scenery, shade, shuttle, skyArrow, spark, splat, tag, thrown } from './art'
 import { TEAM_COLORS } from './look'
-import { SETTLE_MS, matchOf, winnerOf, type CLAction, type CLState } from './logic'
-import { Brain, Pilot, jumpZ, predict, type Ctx, type MoveMsg, type NewEv } from './sim'
-import { FULL_POWER, HALF, SEATS, SERVE_MS, SHOT, Sim, along, finished, sideOf, spawnX, type Ev, type World } from './world'
+import { KING, SETTLE_MS, lineup, matchOf, winnerOf, type CLAction, type CLState } from './logic'
+import { Brain, Pilot, jumpZ, predict, type ArenaEv, type Ctx, type MoveMsg } from './sim'
+import { FULL_POWER, FUN, HALF, SEATS, SERVE_MS, SHOT, Sim, along, finished, sideOf, spawnX, type Ev, type Fun, type World } from './world'
 import './caulong.css'
 
 export type CauLongBoardProps = BoardProps<CLState, CLAction> & {
@@ -16,7 +16,7 @@ export type CauLongBoardProps = BoardProps<CLState, CLAction> & {
   getNow(): number
   driver: boolean // máy này chơi hộ ghế máy, ghế mất kết nối và chốt trận
   absent: number[] // ghế người thật đang mất kết nối
-  arena(rid: string): GArena<MoveMsg, NewEv>
+  arena(rid: string): GArena<MoveMsg, ArenaEv>
   clearArenas(keep: string): void
 }
 
@@ -25,6 +25,12 @@ const KEYS: Record<string, Act> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'strong', KeyJ: 'strong', KeyC: 'soft', KeyK: 'soft',
 }
 const SHOT_TEXT: Record<number, string> = { [SHOT.smash]: 'ĐẬP!', [SHOT.fire]: 'ĐẬP LỬA!', [SHOT.drop]: 'Bỏ nhỏ', [SHOT.net]: 'Gài lưới' }
+const EMOTES = ['😂', '👏', '😭', '🔥']
+const FUN_GAP = 700
+const FLY_MS = 550
+const FUN_MS = 3_200
+/** Chỗ người chờ sân đứng xem, sau sân */
+const STANDS = [-4.55, 4.2, -2.5, 2.3, -1.05, 1.1]
 const STEP = 16
 const SWING = 380
 const ABSENT_MS = 3_000
@@ -33,9 +39,14 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 /** Mọi thứ đang diễn ra trong trận trên máy này */
 interface Live {
   rid: string
-  net: GArena<MoveMsg, NewEv>
+  net: GArena<MoveMsg, ArenaEv>
   sim: Sim
   evs: Ev[]
+  funs: Fun[]
+  /** Lúc máy này thấy từng tương tác, để tin tới trễ vẫn hiện đủ */
+  seen: Map<string, number>
+  /** Hẹn giờ ghế máy đang chờ sân cổ vũ */
+  fanAt: Map<number, number>
   moves: Map<number, MoveMsg>
   pilots: Map<number, Pilot>
   brains: Map<number, Brain>
@@ -53,9 +64,10 @@ interface Live {
 
 export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, absent, onAction, arena, clearArenas }: CauLongBoardProps) {
   const me = s.players.includes(mySeat) ? mySeat : -1
+  const here = me >= 0 || s.queue.includes(mySeat) // có ghế, dù đang chờ sân
   const playing = s.phase === 'play'
   const el = now - s.t0
-  const name = (p: number) => (p === me ? 'Bạn' : seats[p]?.name || `Người chơi ${p + 1}`)
+  const name = (p: number) => (p === mySeat ? 'Bạn' : seats[p]?.name || `Người chơi ${p + 1}`)
   const mates = (team: number) => s.players.filter((p) => s.team[p] === team)
   const solo = s.players.length === 2
   const teamName = (team: number) => (solo ? name(mates(team)[0]) : TEAM_NAMES[team])
@@ -70,9 +82,9 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   const names = useRef<string[]>([])
 
   // giá trị mới nhất cho vòng lặp, để vòng lặp không phải dựng lại mỗi lần React vẽ
-  const cur = useRef({ s, me, driver, playing })
+  const cur = useRef({ s, me, mySeat, driver, playing })
   useEffect(() => {
-    cur.current = { s, me, driver, playing }
+    cur.current = { s, me, mySeat, driver, playing }
     names.current = seats.map((x) => x?.name || '')
   })
   useEffect(() => {
@@ -86,13 +98,24 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     const net = arena(s.rid)
     const t = getNow() - s.t0
     const L: Live = {
-      rid: s.rid, net, sim: new Sim(matchOf(cur.current.s)), evs: [], moves: new Map(), pilots: new Map(), brains: new Map(), shown: new Map(), heard: new Set(),
+      rid: s.rid, net, sim: new Sim(matchOf(cur.current.s)), evs: [], funs: [], seen: new Map(), fanAt: new Map(), moves: new Map(), pilots: new Map(), brains: new Map(), shown: new Map(), heard: new Set(),
       born: t, simT: Math.max(0, t), shake: 0, trail: [], lag: 0, flying: '', endedAt: 0,
     }
     live.current = L
     const offE = net.onEvents((all) => {
-      L.evs = all.filter((e) => e && e.s >= 0 && e.s < SEATS && [e.t, e.k, e.n, e.x, e.y, e.u, e.v].every(Number.isFinite))
-      L.sim.setEvents(L.evs)
+      const evs: Ev[] = []
+      const funs: Fun[] = []
+      for (const e of all) {
+        if (!e || !(e.s >= 0 && e.s < SEATS)) continue
+        if ('f' in e) {
+          if ([e.t, e.f, e.to].every(Number.isFinite)) funs.push(e)
+        } else if ([e.t, e.k, e.n, e.x, e.y, e.u, e.v].every(Number.isFinite)) evs.push(e)
+      }
+      const at = getNow() - cur.current.s.t0
+      for (const f of funs) if (!L.seen.has(f.id)) L.seen.set(f.id, at - f.t > 2_500 ? -1e9 : at)
+      L.evs = evs
+      L.funs = funs
+      L.sim.setEvents(evs, funs)
     })
     const offM = net.onMoves((seat, m) => void L.moves.set(seat, m))
     setReady(s.rid)
@@ -159,6 +182,19 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         }
       }
       if (L.simT < end) L.simT = end
+      // ghế máy đang chờ sân cũng cổ vũ, trêu người trên sân
+      if (driver && end > 0)
+        for (const p of s.queue) {
+          if (!s.bots.includes(p)) continue
+          const due = L.fanAt.get(p)
+          if (due !== undefined && end < due) continue
+          L.fanAt.set(p, end + 5_000 + Math.random() * 9_000)
+          if (due === undefined) continue
+          const r = Math.random()
+          const f = r < 0.45 ? FUN.cheer : r < 0.6 ? FUN.tomato : r < 0.72 ? FUN.flower : Math.floor(Math.random() * EMOTES.length)
+          const to = f === FUN.cheer ? Math.floor(Math.random() * 2) : f >= FUN.tomato ? s.players[Math.floor(Math.random() * s.players.length)] : -1
+          L.net.emit({ s: p, t: Math.floor(end), f, to })
+        }
     },
     [ctxAt, where],
   )
@@ -177,15 +213,33 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     [ctxAt, getNow, simulate],
   )
 
+  // ---- cảm xúc, cổ vũ, ném đồ
+  const funAt = useRef(0)
+  const [cheer, setCheer] = useState({ k: -1, rid: '', team: -1 })
+  const play = (f: number, to = -1) => {
+    const L = live.current
+    const at = getNow()
+    const t = at - s.t0
+    if (!L || L.rid !== s.rid || !here || t < 0 || at - funAt.current < FUN_GAP) return
+    funAt.current = at
+    L.net.emit({ s: mySeat, t: Math.floor(t), f, to })
+    if (f === FUN.cheer) setCheer({ k: L.sim.at(t).k, rid: s.rid, team: to })
+  }
+
   // ---- phím
   useEffect(() => {
-    if (me < 0) return
+    if (!here) return
+    let busy = 0
     const down = (e: KeyboardEvent) => {
       const a = KEYS[e.code]
-      // hết trận thì trả phím lại cho trang
-      if (!a || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || !cur.current.playing) return
+      if (!a || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
+      // hết buổi thì trả phím lại cho trang, trừ lúc tay còn đang bấm dở; nút đang được chọn thì để phím cách bấm nút đó
+      const { s, me, playing } = cur.current
+      if (playing) busy = performance.now()
+      if (s.phase === 'over' && performance.now() - busy > 2_500) return
+      if (!(playing && me >= 0) && e.target instanceof HTMLButtonElement) return
       e.preventDefault()
-      if (e.repeat) return
+      if (e.repeat || !playing || me < 0) return
       if (a === 'left' || a === 'right') held.current = [...held.current.filter((x) => x !== a), a]
       else act(a)
     }
@@ -205,7 +259,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', off)
     }
-  }, [me, act])
+  }, [me, here, act])
 
   // ---- nút trên điện thoại: miết ngón tay giữa hai nửa để đổi hướng
   const padEl = useRef<HTMLDivElement>(null)
@@ -267,7 +321,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       simulate(at)
       const cv = canvas.current
       const L = live.current
-      const { s, me } = cur.current
+      const { s, me, mySeat } = cur.current
       if (!cv || !L || L.rid !== s.rid) return
       const px = Math.round(cv.clientWidth * Math.min(2, window.devicePixelRatio || 1))
       if (!px) return
@@ -319,6 +373,22 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         fn()
         g.restore()
       }
+
+      // người chờ sân đứng sau sân, đội mình cổ vũ ghi điểm thì nhảy lên
+      const spots = new Map<number, { x: number; y: number }>()
+      const since = (id: string) => t - (L.seen.get(id) ?? -1e9)
+      s.queue.forEach((p, i) => {
+        const x = STANDS[i % STANDS.length]
+        spots.set(p, { x, y: -0.45 })
+        const c = L.funs.filter((c) => c.s === p && c.f === FUN.cheer).pop()
+        const team = c ? c.to : -1
+        const glad = w.done ? w.done.team === team && t - w.done.t < 1_700 : !!c && since(c.id) < 900
+        put(x, -0.45, () => {
+          g.scale(0.74, 0.74)
+          player(g, p, team < 0 ? 2 : team, { face: x < 0 ? 1 : -1, run: 0, air: false, swing: -1, high: true, hold: false, mood: glad ? 'win' : 'play', fire: false }, pt + p * 410)
+          tag(g, p === mySeat ? 'Bạn' : (names.current[p] || '').slice(0, 8), p === mySeat ? '#3a2412' : '#8a7a66', -1.78)
+        })
+      })
 
       // cầu
       const hot = f?.e.c === SHOT.fire
@@ -388,7 +458,17 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         })
         // hai người cùng đội đứng sát nhau thì xếp tên so le
         const up = s.players.some((q) => q < p && s.team[q] === team && Math.abs((L.shown.get(q)?.x ?? 99) - x) < 1.3) ? 0.38 : 0
+        spots.set(p, { x, y: lane - z })
         labels.push(() => put(x, lane - z - up, () => tag(g, p === me ? 'Bạn' : (names.current[p] || '').slice(0, 10), p === me ? '#3a2412' : TEAM_COLORS[team], -1.78 * big)))
+        // cà chua dính trên người
+        for (const c of L.funs) {
+          const age = since(c.id) - FLY_MS
+          if (c.f === FUN.tomato && c.to === p && age > 0 && age < FUN_MS)
+            put(x, lane - z, () => {
+              g.scale(-sideOf(team) * big, big)
+              splat(g, age / FUN_MS)
+            })
+        }
         if (hold) {
           const q = -sideOf(team)
           put(x + q * 0.4 * big, lane - 0.72 * big, () => shuttle(g, Math.PI / 2, false))
@@ -420,6 +500,36 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         const text = SHOT_TEXT[f!.e.c]
         if (text && age < 800) put(f!.e.x, -f!.e.y, () => floatText(g, text, smash ? '#e2483d' : '#1f7a4a', Math.max(0, age) / 800))
       }
+
+      // đồ ném, bong bóng cảm xúc
+      for (const c of L.funs) {
+        const age = since(c.id)
+        const from = spots.get(c.s)
+        if (!from || age < 0 || age > FLY_MS + FUN_MS) continue
+        if (c.f < EMOTES.length) {
+          const later = L.funs.some((q) => q.s === c.s && q.f < EMOTES.length && since(q.id) < age)
+          if (age < 2_200 && !later) put(from.x + 0.52, from.y - 1.75, () => bubble(g, EMOTES[c.f], 0, age / 2_200))
+          continue
+        }
+        if (c.f === FUN.cheer) {
+          if (age < 1_100) put(from.x, from.y - 1.1, () => floatText(g, 'Cố lên!', TEAM_COLORS[c.to] ?? '#3a2412', age / 1_100))
+          continue
+        }
+        const to = spots.get(c.to)
+        if (!to) continue
+        const flower = c.f === FUN.flower
+        if (age < FLY_MS) {
+          const p = age / FLY_MS
+          put(from.x + (to.x - from.x) * p, from.y - 0.8 + (to.y - from.y - 0.3) * p - Math.sin(p * Math.PI) * 1.1, () => thrown(g, flower, p * 9))
+          continue
+        }
+        if (!L.heard.has('x' + c.id)) {
+          L.heard.add('x' + c.id)
+          if (flower) sfx.home()
+          else sfx.splash()
+        }
+        if (flower && age < FLY_MS + 1_100) put(to.x, to.y - 1.1, () => floatText(g, '🌹 Hay quá!', '#d6336c', (age - FLY_MS) / 1_100))
+      }
     }
     raf = requestAnimationFrame(frame)
     // thẻ bị ẩn thì requestAnimationFrame dừng, nhân vật vẫn phải chịu luật chơi
@@ -449,18 +559,20 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       const t = getNow() - s.t0
       const world = L.sim.at(t)
       const f = world.flight
-      return { t, rid: L.rid, evs: L.evs, world: { ...world, flight: f && { s: f.e.s, t0: f.t0, end: f.end, land: f.path.land } }, ball: f && along(f.path, t - f.t0), stats: L.sim.stats(), pos: Object.fromEntries(s.players.map((p) => [p, where(L, world, p, t)])) }
+      return { t, rid: L.rid, evs: L.evs, funs: L.funs, world: { ...world, flight: f && { s: f.e.s, t0: f.t0, end: f.end, land: f.path.land } }, ball: f && along(f.path, t - f.t0), stats: L.sim.stats(), pos: Object.fromEntries(s.players.map((p) => [p, where(L, world, p, t)])) }
     }
     return () => void delete w.__ccnCau
   }, [getNow, s, where])
 
   // ---- chữ. React vẽ lại 4 lần mỗi giây theo now nên đọc thẳng sân lúc này
-  const blank = useMemo(() => new Sim({ players: roster.split(',').map(Number), team: [0, 1, 0, 1], target: s.target, first: s.first, level: 1 }).at(-1), [roster, s.first, s.target])
+  const blank = useMemo(() => new Sim({ players: roster.split(',').map(Number), team: Array.from({ length: SEATS }, (_, i) => i % 2), target: s.target, first: s.first, level: 1 }).at(-1), [roster, s.first, s.target])
   // eslint-disable-next-line react-hooks/refs
   const L = ready === s.rid ? live.current : null
   const w = L ? L.sim.at(el) : blank
   const score = playing ? w.score : s.score
-  const over = s.phase === 'over'
+  const over = !playing
+  const next = s.phase === 'rest' ? lineup(s) : null
+  const kings = s.phase === 'over' ? [...s.players, ...s.queue].filter((p) => s.crown[p] >= KING) : []
   const win = over ? winnerOf(s) : -1
   const myTeam = me >= 0 ? s.team[me] : -1
   // còn một điểm là thắng
@@ -475,10 +587,17 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     title = w.over >= 0 ? `🏆 ${teamName(w.done.team)} thắng!` : `${teamName(w.done.team)} được điểm!`
     sub = w.done.why === 'in' ? 'Cầu chạm sân' : w.done.why === 'out' ? 'Cầu ra ngoài' : 'Cầu mắc lưới'
     if (w.n >= 8) sub += `, pha cầu ${w.n} cú`
-  } else if (started && !w.n && (near[0] || near[1]) && el - w.start < 1_800) title = 'Điểm quyết định!'
+  } else if (started && !w.n && w.boost >= 0 && el - w.start < 1_300) title = `📣 Khán giả tiếp lực ${teamName(w.boost)}!`
+  else if (started && !w.n && (near[0] || near[1]) && el - w.start < 1_800) title = 'Điểm quyết định!'
 
   let hint = 'Bạn đang xem trận này.'
-  if (me >= 0) {
+  if (next) {
+    const sides = [0, 1].map((k) => next.players.filter((p) => next.team[p] === k).map(name).join(' + '))
+    hint = `Trận sau: ${sides.join(' đấu ')}. Bắt đầu sau ${Math.max(0, Math.ceil((s.until - now) / 1000))} giây.`
+  } else if (here && me < 0) {
+    const ahead = s.queue.indexOf(mySeat)
+    hint = over ? 'Hết buổi rồi, cảm ơn khán giả nhiệt tình!' : (ahead ? `Còn ${ahead} người chờ trước bạn.` : 'Bạn đứng đầu hàng chờ.') + ' Chọn đội để cổ vũ tiếp lực nhé!'
+  } else if (me >= 0) {
     if (over) hint = win === myTeam ? 'Tay vợt số một xóm là đây!' : 'Tiếc quá, ván sau gỡ nhé!'
     else if (el < 0) hint = `Sân của bạn ở bên ${myTeam ? 'phải' : 'trái'}. Chạy tới vòng tròn, chờ cầu vào tầm vợt rồi đánh.`
     else if (!w.n && w.server === me) hint = `Bạn giao cầu: Mạnh để giao sâu, Nhẹ để giao ngắn (tự giao sau ${Math.max(0, Math.ceil((w.start + SERVE_MS - el) / 1000))} giây).`
@@ -486,6 +605,45 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     else if (w.flight && !w.done && s.team[w.flight.e.s] !== myTeam && Math.abs(w.flight.path.land) > HALF - 0.3) hint = 'Cầu bay rất sâu, ra ngoài vạch thì cứ để rơi!'
     else hint = 'Nhảy rồi đánh Mạnh là đập cầu. Đối thủ đứng xa lưới thì đánh Nhẹ để bỏ nhỏ.'
   }
+
+  const cheered = cheer.rid === s.rid && cheer.k === w.k ? cheer.team : -1
+  const funBar = here && el >= 0 && (
+    <div className="cl-fun">
+      {me < 0 && playing && (
+        <div className="cl-cheer">
+          {[0, 1].map((team) => (
+            <button key={team} type="button" className={cheered === team ? 'on' : ''} style={{ '--tc': TEAM_COLORS[team] } as CSSProperties} onClick={() => play(FUN.cheer, team)}>
+              📣 {teamName(team)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="cl-emo">
+        {EMOTES.map((x, i) => (
+          <button key={x} type="button" aria-label={`Thả cảm xúc ${x}`} onClick={() => play(i)}>
+            {x}
+          </button>
+        ))}
+      </div>
+      {(me < 0 || over) && (
+        <div className="cl-throw">
+          {s.players
+            .filter((p) => p !== mySeat)
+            .map((p) => (
+              <span key={p} style={{ '--tc': TEAM_COLORS[s.team[p]] } as CSSProperties}>
+                <b>{name(p)}</b>
+                <button type="button" aria-label={`Ném cà chua vào ${name(p)}`} onClick={() => play(FUN.tomato, p)}>
+                  🍅
+                </button>
+                <button type="button" aria-label={`Tặng hoa cho ${name(p)}`} onClick={() => play(FUN.flower, p)}>
+                  🌹
+                </button>
+              </span>
+            ))}
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div className="cl" ref={root}>
@@ -547,6 +705,13 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
             ))}
           </ol>
           <p className="cl-long">Pha cầu dài nhất: {s.longest} cú đánh</p>
+          {(next || kings.length > 0) && (
+            <p className="cl-long">
+              {kings.length > 0 && <b>👑 Vua sân: {kings.map(name).join(' + ')}. </b>}
+              Số trận thắng: {[...s.players, ...s.queue].sort((a, b) => s.crown[b] - s.crown[a]).map((p) => `${name(p)} ${s.crown[p]}`).join(', ')}
+            </p>
+          )}
+          {funBar}
         </div>
       ) : (
         <div className="cl-ctl">
@@ -583,6 +748,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
               </div>
             </>
           )}
+          {funBar}
         </div>
       )}
     </div>

@@ -42,6 +42,16 @@
 .cl-soft { background: #cfe6fb; }
 .cl-strong { background: #ffc46b; }
 
+.cl-fun { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.cl-fun button { height: 40px; min-width: 42px; padding: 0 8px; border-radius: 13px; border: 2.5px solid #3a2412; background: #fff; color: #3a2412; font: inherit; font-weight: 800; font-size: 1.2rem; line-height: 1; box-shadow: 0 3px 0 #3a2412; cursor: pointer; touch-action: manipulation; }
+.cl-fun button:active { transform: translateY(3px); box-shadow: none; }
+.cl-emo, .cl-cheer, .cl-throw { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+.cl-cheer { flex-basis: 100%; }
+.cl-cheer button { flex: 1; max-width: 220px; height: 50px; font-size: 1rem; background: color-mix(in srgb, var(--tc) 22%, #fff); }
+.cl-cheer button.on { background: var(--tc); color: #fff; }
+.cl-throw span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 6px 10px; border-radius: 15px; background: color-mix(in srgb, var(--tc) 16%, #fff); }
+.cl-throw b { max-width: 9ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+
 .cl-final { padding: 8px 14px 16px; text-align: center; }
 .cl-final p { margin: 6px 0 10px; font-weight: 800; font-size: 1.1rem; }
 .cl-final ol { list-style: none; margin: 0 auto; padding: 0; max-width: 520px; display: grid; gap: 6px; }

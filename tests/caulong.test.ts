@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { CauLong, matchOf, normalize, type CLState } from '../src/games/caulong/logic'
+import { CauLong, KING, matchOf, normalize, type CLState } from '../src/games/caulong/logic'
 import { Brain, JUMP_MS, Pilot, gap, jumpZ, pick, predict, shoot, type Ctx, type MoveMsg, type NewEv } from '../src/games/caulong/sim'
-import { FULL_POWER, HALF, PAUSE_MS, SERVE_WAIT, SHOT, SHOW_MS, Sim, along, finished, fly, spawnX, type Ev, type Match } from '../src/games/caulong/world'
+import { FULL_POWER, FUN, HALF, PAUSE_MS, SERVE_WAIT, SHOT, SHOW_MS, Sim, along, finished, fly, spawnX, type Ev, type Match } from '../src/games/caulong/world'
 
 const duel: Match = { players: [0, 1], team: [0, 1, 0, 1], target: 11, first: 0, level: 1 }
 function rng(seed: number) {
@@ -179,11 +179,21 @@ describe('cầu lông: tỉ số', () => {
     }
     const f = sim.rallies[0].flights
     expect(f.length).toBe(9)
-    expect(sim.at(f[8].t0).power).toEqual([FULL_POWER, FULL_POWER, 0, 0])
+    expect(sim.at(f[8].t0).power).toEqual([FULL_POWER, FULL_POWER, 0, 0, 0, 0, 0, 0])
     evs.push(reply(sim, 1, 2.6, SHOT.fire, 1))
     sim.setEvents(evs)
     expect(sim.rallies[0].flights.length).toBe(10)
-    expect(sim.at(sim.rallies[0].flights[9].t0).power).toEqual([FULL_POWER, 0, 0, 0])
+    expect(sim.at(sim.rallies[0].flights[9].t0).power).toEqual([FULL_POWER, 0, 0, 0, 0, 0, 0, 0])
+  })
+  it('khán giả chờ sân cổ vũ thì đội đông hơn được thêm lực ở pha sau', () => {
+    const sim = new Sim(duel)
+    const s = ev(0, 1_000, 0, 0, -1.9, 0.95, SHOT.high)
+    const c = (who: number, t: number, to: number) => ({ id: `c${who}${t}`, s: who, t, f: FUN.cheer, to })
+    sim.setEvents([s], [c(2, 500, 1), c(3, 600, 0), c(3, 900, 1), c(4, 700, 0), c(0, 800, 0)])
+    expect(sim.rallies[0].boost).toBe(-1)
+    expect(sim.rallies[1]).toMatchObject({ boost: 1, power0: [0, 1, 0, 0, 0, 0, 0, 0] }) // người trên sân không tự cổ vũ được
+    sim.setEvents([s], [c(2, 500, 1), c(3, 600, 0)])
+    expect(sim.rallies[1].boost).toBe(-1)
   })
   it('đánh đôi: giành lại quyền giao thì đổi người giao', () => {
     const m: Match = { ...duel, players: [0, 1, 2, 3], first: 0 }
@@ -213,6 +223,31 @@ describe('cầu lông: trạng thái phòng', () => {
     const o = CauLong.apply(s, 0, end, Math.random) as CLState
     expect(CauLong.result(o)).toEqual([1, 3, 0])
     expect(CauLong.apply(o, 0, end, Math.random)).toBeNull()
+  })
+  it('có người chờ sân: thắng ở lại, thua xếp cuối hàng, đủ 3 trận là Vua sân', () => {
+    let s = CauLong.newState([0, 1, 2, 5], () => 0.3, { now: 0, mode: 'single', target: 5 })
+    expect([s.players, s.queue]).toEqual([[0, 1], [2, 5]])
+    const seen: number[][] = []
+    for (let i = 1; i <= KING; i++) {
+      const score = s.team[0] ? [1, 5] : [5, 1] // ghế 0 thắng mãi
+      s = CauLong.apply(s, 0, { t: 'end', rid: s.rid, now: s.t0 + 1_000, score, wins: [5], longest: 3 }, Math.random)!
+      if (i === KING) break
+      expect([s.phase, CauLong.result(s)]).toEqual(['rest', null])
+      expect(CauLong.apply(s, 0, { t: 'tick', now: s.until - 1 }, Math.random)).toBeNull()
+      const old = s.rid
+      s = normalize(JSON.parse(JSON.stringify(CauLong.apply(s, 0, { t: 'tick', now: s.until }, Math.random))))
+      expect(s.rid).not.toBe(old)
+      expect(s.team[s.players[0]]).not.toBe(s.team[s.players[1]])
+      seen.push(s.players, s.queue)
+    }
+    expect(seen).toEqual([[0, 2], [5, 1], [0, 5], [1, 2]])
+    expect(CauLong.result(s)![0]).toBe(0)
+    // sân đôi 5 người: chỉ một người trong đội thua phải ra
+    const d = CauLong.newState([0, 1, 2, 3, 4], () => 0, { now: 0, target: 5 })
+    const e = CauLong.apply(d, 0, { t: 'end', rid: d.rid, now: d.t0, score: [5, 2], wins: [3, 0, 2, 2], longest: 3 }, Math.random)!
+    const n = CauLong.apply(e, 0, { t: 'tick', now: e.until }, Math.random)!
+    expect([n.players, n.queue]).toEqual([[0, 2, 3, 4], [1]])
+    expect(n.players.map((p) => n.team[p])).toEqual([0, 0, 1, 1])
   })
   it('hai người ngồi cùng bên vẫn đứng hai sân', () => {
     const s = CauLong.newState([1, 3], () => 0, {})

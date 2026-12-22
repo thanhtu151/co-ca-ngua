@@ -11,24 +11,34 @@ export const DEFAULT_TARGET = 11
 export const LEVELS = ['Dễ', 'Vừa', 'Khó']
 export const DEFAULT_LEVEL = 1
 
+export const MODES = ['double', 'single'] as const
+/** Có người chờ sân thì thắng đủ chừng này trận là Vua sân, hết buổi */
+export const KING = 3
+export const REST_MS = 9_000
+
 export interface CLState {
   v: 1
-  players: number[]
+  players: number[] // đang trên sân
+  queue: number[] // đang chờ sân, theo thứ tự vào
   bots: number[]
-  team: number[] // [4], 0 trái, 1 phải
-  phase: 'play' | 'over'
+  team: number[] // [8], 0 trái, 1 phải
+  phase: 'play' | 'rest' | 'over' // rest: xong một trận, sắp đổi người
+  until: number // hết giờ nghỉ
+  crown: number[] // [8] số trận đã thắng trong buổi
+  round: number
   target: number
   level: number // sức máy 0..2
   first: number
   t0: number // lúc trận bắt đầu (đếm ngược khi now < t0)
   rid: string
   score: number[] // [2], chỉ có khi hết trận
-  wins: number[] // [4] điểm mỗi người tự ghi
+  wins: number[] // [8] điểm mỗi người tự ghi
   longest: number
   seq: number
 }
-export type CLAction = { t: 'tick' } | { t: 'end'; rid: string; now: number; score: number[]; wins: number[]; longest: number }
+export type CLAction = { t: 'tick'; now?: number } | { t: 'end'; rid: string; now: number; score: number[]; wins: number[]; longest: number }
 
+const zeros = () => Array(SEATS).fill(0) as number[]
 const num = (x: unknown, d = 0) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
 function dense(x: unknown, n: number): number[] {
   const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
@@ -39,26 +49,36 @@ function seatList(x: unknown): number[] {
   return [...new Set(Object.values(x).filter((v): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < SEATS))]
 }
 
+const newRid = (rnd: () => number) => 'r' + Math.floor(rnd() * 36 ** 8).toString(36)
+/** Số người trên sân cùng lúc */
+export const courtSize = (mode: unknown) => (mode === 'single' ? 2 : 4)
+
 export function newState(seats: number[], rnd: () => number, options?: Record<string, unknown>): CLState {
-  const players = seatList(seats)
+  const all = seatList(seats)
+  const players = all.slice(0, courtSize(options?.mode))
   const target = Number(options?.target)
   const level = Number(options?.level ?? DEFAULT_LEVEL)
-  const team = [0, 1, 0, 1]
-  // hai người ngồi cùng một bên thì người sau sang sân bên kia
-  if (players.length > 1 && players.every((p) => team[p] === team[players[0]])) team[players[1]] = 1 - team[players[0]]
+  const team = Array.from({ length: SEATS }, (_, i) => i % 2)
+  // chia theo ghế mà lệch quá một người thì chia lại xen kẽ
+  const right = players.filter((p) => team[p]).length
+  if (Math.abs(players.length - right * 2) > 1) players.forEach((p, i) => (team[p] = i % 2))
   return {
     v: 1,
     players,
-    bots: seatList(options?.bots).filter((b) => players.includes(b)),
+    queue: all.slice(players.length),
+    bots: seatList(options?.bots).filter((b) => all.includes(b)),
     team,
     phase: 'play',
+    until: 0,
+    crown: zeros(),
+    round: 1,
     target: TARGETS.includes(target) ? target : DEFAULT_TARGET,
     level: LEVELS[level] ? level : DEFAULT_LEVEL,
     first: players[Math.floor(rnd() * players.length)] ?? 0,
     t0: (Number(options?.now) || Date.now()) + READY_MS,
-    rid: 'r' + Math.floor(rnd() * 36 ** 8).toString(36),
+    rid: newRid(rnd),
     score: [0, 0],
-    wins: [0, 0, 0, 0],
+    wins: zeros(),
     longest: 0,
     seq: 0,
   }
@@ -67,13 +87,18 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
 export function normalize(raw: unknown): CLState {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const players = seatList(o.players)
+  const queue = seatList(o.queue).filter((p) => !players.includes(p))
   const level = num(o.level, DEFAULT_LEVEL)
   return {
     v: 1,
     players,
-    bots: seatList(o.bots).filter((b) => players.includes(b)),
-    team: o.team ? dense(o.team, SEATS).map((t) => (t ? 1 : 0)) : [0, 1, 0, 1],
-    phase: o.phase === 'over' ? 'over' : 'play',
+    queue,
+    bots: seatList(o.bots).filter((b) => players.includes(b) || queue.includes(b)),
+    team: o.team ? dense(o.team, SEATS).map((t) => (t ? 1 : 0)) : Array.from({ length: SEATS }, (_, i) => i % 2),
+    phase: o.phase === 'over' || o.phase === 'rest' ? o.phase : 'play',
+    until: num(o.until),
+    crown: dense(o.crown, SEATS),
+    round: num(o.round, 1),
     target: num(o.target, DEFAULT_TARGET),
     level: LEVELS[level] ? level : DEFAULT_LEVEL,
     first: num(o.first, players[0] ?? 0),
@@ -89,11 +114,34 @@ export function normalize(raw: unknown): CLState {
 export const matchOf = (s: CLState): Match => ({ players: s.players, team: s.team, target: s.target, first: s.first, level: s.level })
 export const turn = (s: CLState) => (s.phase === 'over' || !s.players.length ? -1 : Math.min(...s.players))
 
-export function apply(s: CLState, seat: number, a: CLAction): CLState | null {
+/** Trận kế tiếp: đội thắng ở lại, người chờ lâu nhất vào thay đội thua */
+export function lineup(s: CLState): { players: number[]; queue: number[]; team: number[] } {
+  const w = winnerOf(s)
+  const stay = s.players.filter((p) => s.team[p] === w)
+  const lost = s.players.filter((p) => s.team[p] !== w).sort((a, b) => s.wins[b] - s.wins[a] || a - b)
+  const pool = [...s.queue, ...lost]
+  const come = pool.slice(0, lost.length)
+  const team = [...s.team]
+  for (const p of come) team[p] = 1 - w
+  return { players: [...stay, ...come].sort((a, b) => a - b), queue: pool.slice(lost.length), team }
+}
+/** Hết giờ nghỉ thì tự vào trận mới */
+export const deadline = (s: CLState) => (s.phase === 'rest' ? s.until : 0)
+
+export function apply(s: CLState, seat: number, a: CLAction, rnd: () => number = Math.random): CLState | null {
+  if (a?.t === 'tick') {
+    if (s.phase !== 'rest' || !(Number(a.now) >= s.until)) return null
+    const next = lineup(s)
+    const come = next.players.filter((p) => !s.players.includes(p))
+    return { ...s, ...next, phase: 'play', until: 0, round: s.round + 1, first: come[0] ?? next.players[0], t0: Number(a.now) + READY_MS, rid: newRid(rnd), score: [0, 0], wins: zeros(), longest: 0, seq: s.seq + 1 }
+  }
   if (a?.t !== 'end' || !s.players.includes(seat) || s.phase !== 'play' || a.rid !== s.rid || !(a.now >= s.t0)) return null
   const score = dense(a.score, 2)
   if (!finished(score, s.target)) return null
-  return { ...s, phase: 'over', score, wins: dense(a.wins, SEATS), longest: Math.max(0, Math.round(num(a.longest))), seq: s.seq + 1 }
+  const w = winnerOf({ score })
+  const crown = s.crown.map((c, p) => (s.players.includes(p) && s.team[p] === w ? c + 1 : c))
+  const more = s.queue.length > 0 && Math.max(...crown) < KING
+  return { ...s, phase: more ? 'rest' : 'over', until: more ? a.now + REST_MS : 0, crown, score, wins: dense(a.wins, SEATS), longest: Math.max(0, Math.round(num(a.longest))), seq: s.seq + 1 }
 }
 
 /** Máy chơi nằm trong sim.ts; ở đây không có việc gì theo lượt */
@@ -103,7 +151,7 @@ export const winnerOf = (s: Pick<CLState, 'score'>) => (s.score[1] > s.score[0] 
 export function result(s: CLState): number[] | null {
   if (s.phase !== 'over') return null
   const w = winnerOf(s)
-  return [...s.players].sort((a, b) => Number(s.team[b] === w) - Number(s.team[a] === w) || s.wins[b] - s.wins[a] || a - b)
+  return [...s.players, ...s.queue].sort((a, b) => s.crown[b] - s.crown[a] || Number(s.team[b] === w) - Number(s.team[a] === w) || s.wins[b] - s.wins[a] || a - b)
 }
 
 export const CauLong: GameDef<CLState, CLAction> = {

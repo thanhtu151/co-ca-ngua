@@ -1,6 +1,6 @@
 // Di chuyển, nhảy và đánh cầu. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng, nhảy hay vung vợt; máy khác tự đoán đoạn ở giữa.
-import { FULL_POWER, HALF, NET, SERVE_MS, SERVE_WAIT, SHOT, along, fly, sideOf, spawnX, type Ev, type Flight, type Match, type World } from './world'
+import { FULL_POWER, HALF, NET, SERVE_MS, SERVE_WAIT, SHOT, along, fly, sideOf, spawnX, type Ev, type Flight, type Fun, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (-1, 0, 1), j = lúc nhảy, w = lúc vung vợt (-1 = không), h = 1 đánh mạnh, k = pha cầu */
 export interface MoveMsg {
@@ -13,6 +13,9 @@ export interface MoveMsg {
   k: number
 }
 export type NewEv = Omit<Ev, 'id'>
+export type NewFun = Omit<Fun, 'id'>
+/** Nhật ký chung của trận: cú đánh hoặc tương tác */
+export type ArenaEv = NewEv | NewFun
 
 const RUN = 4.3
 /** Một mình chống hai thì nhanh chân hơn */

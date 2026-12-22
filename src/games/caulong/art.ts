@@ -247,7 +247,8 @@ function racket(g: G, x: number, y: number, ang: number, deep: string, fire: boo
 export function player(g: G, seat: number, team: number, p: Pose, pt: number) {
   const color = TEAM_COLORS[team]
   const deep = TEAM_DEEP[team]
-  const hair = HAIR[seat]
+  const hair = HAIR[(seat + (seat >> 2)) % 4]
+  seat %= 4
   g.save()
   g.scale(p.face, 1)
   const step = Math.sin(p.run)
@@ -404,6 +405,42 @@ export function tag(g: G, text: string, color: string, y: number) {
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   g.fillText(text, 0, y + 0.012)
+}
+
+/** Bong bóng cảm xúc trên đầu */
+export function bubble(g: G, text: string, y: number, p: number) {
+  const s = p < 0.12 ? p / 0.12 : p > 0.85 ? (1 - p) / 0.15 : 1
+  g.save()
+  g.translate(0, y)
+  g.scale(s, s)
+  poly(g, [-0.09, 0.24, 0.09, 0.24, 0, 0.4], '#fff', INK, 0.035)
+  oval(g, 0, 0, 0.3, 0.27, '#fff', INK, 0.04)
+  g.font = '0.34px ' + FONT
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillStyle = INK
+  g.fillText(text, 0, 0.025)
+  g.restore()
+}
+export function thrown(g: G, flower: boolean, spin: number) {
+  g.save()
+  g.rotate(spin)
+  if (flower) {
+    line(g, [0, 0.05, 0.05, 0.28], '#3f8f3f', 0.05)
+    for (let i = 0; i < 5; i++) oval(g, Math.cos(i * 1.257) * 0.08, Math.sin(i * 1.257) * 0.08, 0.075, 0.075, '#f2647f', INK, 0.02)
+    oval(g, 0, 0, 0.05, 0.05, '#ffd23f')
+  } else {
+    oval(g, 0, 0, 0.15, 0.135, '#e23b2e', INK, 0.035)
+    poly(g, [-0.07, -0.12, 0.07, -0.12, 0, -0.05], '#4f9e45', INK, 0.02)
+  }
+  g.restore()
+}
+/** Cà chua dính trên người, p từ 0 tới 1 thì trôi hết */
+export function splat(g: G, p: number) {
+  g.globalAlpha = Math.min(1, (1 - p) * 3)
+  for (const [x, y, r] of [[0.03, -1.1, 0.19], [-0.15, -1.0, 0.09], [0.2, -0.98, 0.08], [0.12, -1.28, 0.08], [-0.1, -1.24, 0.06]]) oval(g, x, y + p * 0.2, r, r * 0.9, '#e23b2e', '#9c2018', 0.02)
+  line(g, [0.05, -1.0, 0.05, -0.86 + p * 0.3], '#e23b2e', 0.07)
+  g.globalAlpha = 1
 }
 
 /** Tia bắn ra chỗ vợt chạm cầu */

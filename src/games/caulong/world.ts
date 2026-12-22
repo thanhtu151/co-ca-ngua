@@ -2,7 +2,7 @@
 // Mỗi cú đánh là một sự kiện mang vị trí và vận tốc cầu, nên mọi máy tính ra cùng một đường bay, cùng một tỉ số.
 // Chỉ dùng + − × ÷ và căn bậc hai trong phần tính chung, để máy nào cũng ra đúng từng số.
 
-export const SEATS = 4
+export const SEATS = 8
 /** Nửa sân (m), lưới ở x = 0, đội 0 bên trái */
 export const HALF = 5.2
 export const NET = 1.55
@@ -37,6 +37,16 @@ export interface Ev {
   c: number
   q: number
 }
+/** Tương tác ngoài đường cầu: f kiểu (xem FUN), to = ghế bị ném hoặc đội được cổ vũ, -1 = không nhắm ai */
+export interface Fun {
+  id: string
+  s: number
+  t: number
+  f: number
+  to: number
+}
+/** 0..3 là cảm xúc */
+export const FUN = { tomato: 4, flower: 5, cheer: 6 } as const
 export interface Match {
   players: number[]
   team: number[] // đội của từng ghế
@@ -117,6 +127,7 @@ export interface Rally {
   power0: number[]
   flights: Flight[]
   done: Done | null
+  boost: number // đội được khán giả tiếp lực đầu pha này, -1 = không
 }
 export interface Done {
   t: number
@@ -131,6 +142,7 @@ export interface World {
   score: [number, number]
   power: number[]
   flight: Flight | null
+  boost: number
   n: number // số cú đã đánh trong pha
   done: Done | null // chỉ có khi đã báo điểm
   over: number // lúc hết trận, -1 = chưa
@@ -177,7 +189,20 @@ export class Sim {
     this.setEvents([])
   }
 
-  setEvents(evs: Ev[]) {
+  /** Người chờ sân cổ vũ đội nào trong khoảng (from, to]: mỗi người tính lần chọn cuối, đội đông hơn thì thắng */
+  private cheered(funs: Fun[], from: number, to: number): number {
+    const pick = new Map<number, Fun>()
+    for (const c of funs) {
+      if (c.f !== FUN.cheer || c.t <= from || c.t > to || this.m.players.includes(c.s) || (c.to !== 0 && c.to !== 1)) continue
+      const old = pick.get(c.s)
+      if (!old || old.t < c.t || (old.t === c.t && old.id < c.id)) pick.set(c.s, c)
+    }
+    let d = 0
+    for (const c of pick.values()) d += c.to ? 1 : -1
+    return d > 0 ? 1 : d < 0 ? 0 : -1
+  }
+
+  setEvents(evs: Ev[], funs: Fun[] = []) {
     const m = this.m
     const by = new Map<string, Ev[]>()
     for (const e of evs) {
@@ -195,8 +220,12 @@ export class Sim {
     let power = Array(SEATS).fill(0) as number[]
     const turn = [0, 1].map((t) => Math.max(0, matesOf(m, t).indexOf(m.first)))
     this.over = -1
+    let last0 = 0
     for (let k = 0; ; k++) {
-      const r: Rally = { k, start, server, score, power0: power, power: [], flights: [], done: null }
+      const boost = k ? this.cheered(funs, last0, start) : -1
+      if (boost >= 0) power = power.map((v, p) => (m.players.includes(p) && m.team[p] === boost ? Math.min(FULL_POWER, v + 1) : v))
+      last0 = start
+      const r: Rally = { k, start, server, score, power0: power, power: [], flights: [], done: null, boost }
       out.push(r)
       let e = by.get(k + ':0')?.find((x) => x.s === server && x.t >= start + SERVE_WAIT)
       while (e) {
@@ -246,7 +275,7 @@ export class Sim {
     const score: [number, number] = [...r.score]
     if (done) score[done.team]++
     return {
-      k: r.k, start: r.start, server: r.server, score, n, done,
+      k: r.k, boost: r.boost, start: r.start, server: r.server, score, n, done,
       power: n ? r.power[n - 1] : r.power0,
       flight: n ? r.flights[n - 1] : null,
       over: this.over >= 0 && t >= this.over + SHOW_MS ? this.over : -1,

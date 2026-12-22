@@ -909,7 +909,7 @@ async function playShuttle() {
   log('== Cầu Lông: máy tính đấu điện thoại ==')
   const { A, others } = await setup('/cau-long', 2, -1, 1)
   const B = others[0]
-  await A.selectOption('.gh-opts select >> nth=0', '5')
+  await A.selectOption('.gh-opts select >> nth=1', '5')
   await sleep(400)
   await A.screenshot({ path: `${OUT}/caulong-lobby.png` })
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
@@ -989,13 +989,61 @@ async function playShuttle() {
   for (const P of [A, B]) await P.context().close()
 }
 
+/** Người chờ sân cổ vũ, ném cà chua, tặng hoa; hết trận thì vào thay người thua */
+async function playShuttleQueue() {
+  log('== Cầu Lông: 3 người thật và 1 máy xoay vòng sân đơn ==')
+  const { A, others } = await setup('/cau-long', 3, -1, 2)
+  const [B, C] = others
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', 'single')
+  await A.selectOption('.gh-opts select >> nth=1', '5')
+  await sleep(400)
+  assert((await A.locator('.gh-seat >> nth=2').textContent()).includes('chờ sân'), 'cầu: phòng chờ báo ai phải chờ sân')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await cauUntil(C, (b) => b.t > 300, 'vào trận')
+  let stop = false
+  // hai người trên sân chỉ giao cầu, không đỡ, nên trận xong nhanh
+  const serve = (async () => { while (!stop) { for (const P of [A, B]) await P.keyboard.press('Space').catch(() => {}); await sleep(900) } })()
+  await C.waitForSelector('.cl-fun')
+  const fits = await C.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, Math.round(document.querySelector('.cl-fun').getBoundingClientRect().bottom)])
+  assert(fits[0] && fits[1] <= 640, 'cầu: thanh cổ vũ nằm trọn trong điện thoại ' + fits[1])
+  await C.locator('.cl-cheer button >> nth=1').tap()
+  await sleep(900)
+  await C.locator('.cl-throw button >> nth=0').tap()
+  await cauUntil(A, (b) => b.funs.some((f) => f.s === 2 && f.f === 4 && f.to === 0), 'cà chua của C tới máy A')
+  await sleep(750)
+  await A.screenshot({ path: `${OUT}/caulong-tomato.png` })
+  await C.screenshot({ path: `${OUT}/caulong-fan-phone.png` })
+  await C.locator('.cl-throw button >> nth=3').tap()
+  await B.locator('.cl-emo button >> nth=2').click()
+  await cauUntil(C, (b) => b.funs.some((f) => f.s === 1 && f.f === 2) && b.funs.some((f) => f.f === 5), 'cảm xúc của B và hoa tới máy C')
+  await cauUntil(A, (b) => b.world.boost >= 0, 'khán giả tiếp lực', 40000)
+  assert(true, 'cầu: cổ vũ thành lực cho đội ở pha sau')
+  const end = Date.now() + 120_000
+  while (Date.now() < end && (await groom(A)).g.phase === 'play') await sleep(200)
+  await sleep(500)
+  assert((await A.evaluate(() => scrollY)) < 150, 'cầu: bấm dở phím cách lúc hết trận không làm trang tụt xuống')
+  await A.screenshot({ path: `${OUT}/caulong-rest.png` })
+  await C.screenshot({ path: `${OUT}/caulong-rest-phone.png` })
+  while (Date.now() < end && (await groom(A)).g.round !== 2) await sleep(200)
+  stop = true
+  await serve
+  const g = (await groom(C)).g
+  const lost = g.crown[0] ? 1 : 0
+  assert(g.round === 2 && g.players.includes(2) && !g.players.includes(lost), 'cầu: thắng ở lại, người chờ vào sân ' + JSON.stringify([g.players, g.queue, g.crown]))
+  await cauUntil(C, (b) => b.t > 300 && b.rid === g.rid, 'trận hai')
+  await sleep(400)
+  assert((await C.locator('.cl-pad').count()) === 1 && (await [A, B][lost].locator('.cl-cheer').count()) === 1, 'cầu: người vào sân có nút chơi, người ra có nút cổ vũ')
+  for (const P of [A, B, C]) await P.context().close()
+}
+
 async function playShuttleDouble() {
   log('== Cầu Lông: đánh đôi với máy, mở lại trang, chủ phòng rời đi ==')
   const { A, others } = await setup('/cau-long', 2)
   const B = others[0]
   for (let i = 2; i < 4; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
-  await A.selectOption('.gh-opts select >> nth=0', '5')
-  await A.selectOption('.gh-opts select >> nth=1', '2')
+  await A.selectOption('.gh-opts select >> nth=1', '5')
+  await A.selectOption('.gh-opts select >> nth=2', '2')
   await sleep(300)
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await cauUntil(B, (b) => b.world.n >= 2 && b.t > 3000, 'có pha cầu', 40000)
@@ -1583,7 +1631,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
-  if (!process.env.ONLY || process.env.ONLY === 'caulong') await Promise.all([playShuttle(), playShuttleDouble()])
+  if (!process.env.ONLY || process.env.ONLY === 'caulong') await Promise.all([playShuttle(), playShuttleDouble(), playShuttleQueue()])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()

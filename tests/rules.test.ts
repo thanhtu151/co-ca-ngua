@@ -406,6 +406,12 @@ d('database rules', () => {
     await assertFails(ev('mallory'))
     await assertFails(ev('bob', { u: -99 }))
     await assertFails(ev('bob', { c: 9 }))
+    const fun = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, f: 4, to: 0, ...m })
+    await assertSucceeds(fun('bob'))
+    await assertFails(fun('alice'))
+    await assertFails(fun('mallory'))
+    await assertFails(fun('bob', { f: 7 }))
+    await assertFails(fun('bob', { to: 8 }))
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, n: 0, x: 2, y: 1, u: 0, v: 0, c: 0, q: 0 })
     await assertFails(mine.update({ t: 2 })) // không sửa được
     await assertSucceeds(db('mallory').ref('gcau/CAULG').once('value'))
