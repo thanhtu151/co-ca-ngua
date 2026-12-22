@@ -125,7 +125,7 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Mỗi lượt một người làm nhạc công, chọn 1 trong 3 bài rồi diễn cho cả phòng đoán.</li>
         <li>Bài gõ đàn: gõ phím nào cũng ra đúng nốt kế tiếp, nhạc công chỉ cần giữ nhịp. Đổi được tiếng đàn, sáo, kèn, mèo.</li>
         <li>Nhạc trẻ: nhạc công tự bấm giai điệu trên đàn tự do, gõ trống theo nhịp và xếp emoji gợi ý. Game không đàn sẵn vì nhạc còn bản quyền.</li>
-        <li>Quản trò mở nhạc: ngồi chung phòng thì mỗi lượt một người mở bài bất kỳ trên app nhạc của mình. Game chỉ chấm đáp án, tính giờ và cộng điểm; quản trò chấm tay được khi máy không nhận ra.</li>
+        <li>Quản trò mở nhạc: mỗi lượt một người mở bài bất kỳ trên app nhạc của mình. Ngồi chung thì bật loa; chơi online thì vào chung cuộc gọi (Zoom: Chia sẻ → Nâng cao → Âm thanh máy tính), vì game không truyền nhạc này. Game chỉ chấm đáp án, tính giờ và cộng điểm; quản trò chấm tay được khi máy không nhận ra.</li>
         <li>Người đoán gõ tên bài, không cần dấu. Đoán càng nhanh càng nhiều điểm; nhạc công được 20 điểm cho mỗi người đoán đúng.</li>
         <li>Gần cuối lượt có 4 đáp án để chọn nhanh lấy 25 điểm, nhưng chỉ được chọn một lần.</li>
       </ul>
@@ -806,7 +806,7 @@ function GameRoomView({
                     <option value="tune">Có giai điệu (gõ đàn)</option>
                     <option value="emoji">Nhạc trẻ (đàn tự do, xếp hình)</option>
                     <option value="mix">Trộn cả hai</option>
-                    <option value="host">Quản trò mở nhạc (ngồi chung phòng)</option>
+                    <option value="host">Quản trò mở nhạc (loa hoặc gọi nhóm)</option>
                   </select>
                 </label>
               </div>

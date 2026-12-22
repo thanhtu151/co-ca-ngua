@@ -433,13 +433,13 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
                 {hosting && (
                   <form className="dn-host" onSubmit={startHost}>
                     <b>📻 Mở nhạc từ app của bạn</b>
-                    <p>Tìm sẵn bài trong app nhạc, gõ tên bài vào đây, rồi bấm bắt đầu và bật nhạc cho cả phòng nghe.</p>
+                    <p>Tìm sẵn bài trong app nhạc, gõ tên bài vào đây, rồi bấm bắt đầu và bật nhạc. Chơi online thì cả nhóm vào chung cuộc gọi, bạn chia sẻ âm thanh máy mình.</p>
                     <div>
                       <input value={title} maxLength={MAX_TITLE_LEN} autoComplete="off" enterKeyHint="go" aria-label="Tên bài bạn sẽ mở" placeholder="Tên bài bạn sẽ mở…" onChange={(e) => setTitle(e.target.value)} />
                       <button type="button" className="btn sm" onClick={suggest}>🎲 Gợi ý</button>
                       <button className="btn sm primary" disabled={!titleOk(title)}>▶ Bắt đầu</button>
                     </div>
-                    <small>Nhớ che màn hình kẻo lộ tên bài. Không mở được nhạc thì chọn một bài có sẵn bên dưới.</small>
+                    <small>Đừng chia sẻ cửa sổ đang mở nhạc kẻo lộ tên bài. Không mở được nhạc thì chọn một bài có sẵn bên dưới.</small>
                   </form>
                 )}
                 {s.options.map((id, i) => {
