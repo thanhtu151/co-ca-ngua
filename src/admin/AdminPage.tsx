@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { GAMES, HUB_PATH } from '../hub/games'
 import { friendlyError, onlineEnabled } from '../net/store'
-import { lock, unlock, watchLive, type LiveState } from './live'
+import { CLOUD_NAME, lock, unlock, watchLive, type LiveState } from './live'
 import { whyDenied, type GameCount, type LiveRoom } from './stats'
 import './admin.css'
 
@@ -120,13 +120,22 @@ export function AdminPage() {
       </section>
 
       <section className="ad-card">
-        <h2>Mức dùng Firebase</h2>
+        <h2>Mức dùng máy chủ</h2>
         {live.projects.map((p) => {
+          if (p.name === CLOUD_NAME)
+            return (
+              <div key={p.name} className="ad-quota">
+                <p>
+                  <b>Cloudflare: </b>
+                  {p.locked ? 'chưa mở được. Bấm “Khoá máy này” rồi nhập lại mật khẩu ADMIN_KEY đã đặt trên Cloudflare.' : <><b>{p.connections}</b> kết nối. Hạn mức miễn phí tính theo lượt dùng mỗi ngày, xem trong bảng điều khiển Cloudflare.</>}
+                </p>
+              </div>
+            )
           const pct = Math.min(100, (p.connections / FREE_CONNECTIONS) * 100)
           return (
             <div key={p.name} className="ad-quota">
               <p>
-                {live.projects.length > 1 && <b>{p.name === '[DEFAULT]' ? 'Project chung' : `Project riêng ${p.name.slice(2)}`}: </b>}
+                {live.projects.length > 1 && <b>{p.name === '[DEFAULT]' ? 'Firebase' : `Project riêng ${p.name.slice(2)}`}: </b>}
                 {p.locked ? 'chưa đặt adminKey ở project này nên không xem được.' : <><b>{p.connections}</b> trên {FREE_CONNECTIONS} kết nối miễn phí{pct >= 80 ? '. ⚠️ Sắp đầy, người vào sau có thể không chơi được.' : ''}</>}
               </p>
               {!p.locked && <div className={pct >= 80 ? 'ad-meter hot' : 'ad-meter'}><i style={{ width: pct + '%' }} /></div>}

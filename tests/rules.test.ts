@@ -1,8 +1,9 @@
 // Kiểm thử luật bảo mật Firebase (database.rules.json) trên emulator.
-// Chạy: npm run rules  (tự bật emulator). Khi chạy `npm test` thường thì bỏ qua.
+// Chạy: npm run rules  (tự bật emulator). `npm test` chạy cùng bộ này trên máy chủ Cloudflare.
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
+import * as firebase from '@firebase/rules-unit-testing'
+import * as cloudflare from './cf-env'
 import { DEFAULT_SETTINGS, doAuto, newGame, serialize, setBoardSize, type Room } from '../src/game/engine'
 import { serializeGRoom, type GRoom, type GameKind } from '../src/net/groom'
 import { oanquan } from '../src/games/oanquan/engine'
@@ -26,7 +27,9 @@ import { BanBi } from '../src/games/banbi/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
-const d = host ? describe : describe.skip
+// không có emulator thì chạy cùng bộ kiểm thử này trên bộ đọc luật của máy chủ Cloudflare (worker/rules.ts)
+const { assertFails, assertSucceeds, initializeTestEnvironment } = host ? firebase : (cloudflare as unknown as typeof firebase)
+type RulesTestEnvironment = firebase.RulesTestEnvironment
 
 let env: RulesTestEnvironment
 const TS = { '.sv': 'timestamp' }
@@ -49,9 +52,9 @@ async function createAs(uid: string, room: Room) {
   await assertSucceeds(db(uid).ref('rooms/' + room.code).set(serialize(room)))
 }
 
-d('database rules', () => {
+describe('database rules', () => {
   beforeAll(async () => {
-    const [h, p] = host!.split(':')
+    const [h, p] = (host || ':0').split(':')
     env = await initializeTestEnvironment({
       projectId: 'demo-cacangua',
       database: { host: h, port: Number(p), rules: readFileSync('database.rules.json', 'utf8') },

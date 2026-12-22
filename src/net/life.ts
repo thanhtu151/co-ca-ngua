@@ -1,6 +1,6 @@
 // Vòng đời phòng: ai đang có mặt, bao giờ trả ghế, bao giờ phòng trống được làm mới.
 // Không có server riêng nên máy của người còn trong phòng (hoặc người vào sau) làm các việc này; luật database kiểm lại.
-import { get, onDisconnect, onValue, ref, remove, runTransaction, serverTimestamp, set, type Database } from 'firebase/database'
+import { get, onDisconnect, onValue, ref, remove, runTransaction, serverTimestamp, set, type Database } from './rtdb'
 
 /** Phòng chờ: đóng tab hoặc mất mạng quá lâu thì trả ghế */
 export const SEAT_GRACE_MS = 30_000
