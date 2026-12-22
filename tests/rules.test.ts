@@ -25,6 +25,7 @@ import { CoVua } from '../src/games/covua/logic'
 import { CoTuong } from '../src/games/cotuong/logic'
 import { BanBi } from '../src/games/banbi/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
+import { LEGACY_UNTIL, beatStamp } from '../src/net/life'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
 // không có emulator thì chạy cùng bộ kiểm thử này trên bộ đọc luật của máy chủ Cloudflare (worker/rules.ts)
@@ -409,7 +410,11 @@ describe('database rules', () => {
     await assertFails(sig('bob', 1, { z: 1 }))
     await assertSucceeds(db('alice').ref('gbi/BANBI').once('value'))
     await assertFails(sig('alice', 1))
-    await assertSucceeds(db('bob').ref('gpresence/BANBI/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    if (Date.now() < LEGACY_UNTIL) {
+      await assertSucceeds(db('bob').ref('gpresence/BANBI/bob').set(Date.now() - 200_000)) // tab bản cũ của Bình: chỉ ghi lúc vào
+      await assertFails(sig('alice', 1))
+    }
+    await assertSucceeds(db('bob').ref('gpresence/BANBI/bob').set(beatStamp(Date.now() - 200_000))) // tab của Bình ngủ, im hơn 3 phút
     await assertSucceeds(sig('alice', 1))
     await assertFails(sig('mallory', 1))
   })
@@ -520,7 +525,7 @@ describe('database rules', () => {
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, n: 0, x: 2, y: 1, u: 0, v: 0, c: 0, q: 0 })
     await assertFails(mine.update({ t: 2 })) // không sửa được
     await assertSucceeds(db('mallory').ref('gcau/CAULG').once('value'))
-    await assertSucceeds(db('bob').ref('gpresence/CAULG/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(db('bob').ref('gpresence/CAULG/bob').set(beatStamp(Date.now() - 200_000))) // tab của Bình ngủ, im hơn 3 phút
     await assertSucceeds(mv('alice', 1))
     await assertSucceeds(ev('alice'))
     await assertFails(mv('mallory', 1))
@@ -554,7 +559,7 @@ describe('database rules', () => {
     await assertFails(ev('bob', { e: 'z' }))
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 'c' })
     await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 'c' })) // không sửa được
-    await assertSucceeds(db('bob').ref('gpresence/CUPCO/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(db('bob').ref('gpresence/CUPCO/bob').set(beatStamp(Date.now() - 200_000))) // tab của Bình ngủ, im hơn 3 phút
     await assertSucceeds(mv('alice', 1))
     await assertSucceeds(ev('alice'))
     await assertFails(mv('mallory', 1))
@@ -592,7 +597,7 @@ describe('database rules', () => {
     await assertFails(ev('bob', { e: 'z' }))
     await assertFails(ev('bob', { u: 99 }))
     await assertSucceeds(db('mallory').ref('gwater/NUOCC').once('value'))
-    await assertSucceeds(db('bob').ref('gpresence/NUOCC/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(db('bob').ref('gpresence/NUOCC/bob').set(beatStamp(Date.now() - 200_000))) // tab của Bình ngủ, im hơn 3 phút
     await assertSucceeds(mv('alice', 1))
     await assertSucceeds(ev('alice'))
     await assertFails(mv('mallory', 1))
@@ -627,7 +632,7 @@ describe('database rules', () => {
     await assertFails(ev('mallory'))
     await assertFails(ev('bob', { e: 'z' }))
     await assertFails(ev('bob', { u: 8 }))
-    await assertSucceeds(db('bob').ref('gpresence/NAMMU/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(db('bob').ref('gpresence/NAMMU/bob').set(beatStamp(Date.now() - 200_000))) // tab của Bình ngủ, im hơn 3 phút
     await assertSucceeds(mv('alice', 1))
     await assertSucceeds(ev('alice'))
     await assertFails(mv('mallory', 1))
@@ -705,11 +710,11 @@ describe('database rules', () => {
       }
       const old = make('alice', { seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'Máy', bot: true }, null] })
       const fresh = { ...make('carol'), resetAt: TS }
-      const setup = (ago: number | null, here: string[] = [], patch: object = {}, quiet = 1000) =>
+      const setup = (ago: number | null, here: string[] = [], patch: object = {}, quiet = 1000, legacy = false) =>
         admin(async (r) => {
           await r(`${root}/${code}`).set({ ...old, status: 'playing', ...patch })
           await r(`${seen}/${code}`).set(ago === null ? null : Date.now() - ago)
-          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, Date.now() - quiet])) : null)
+          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, legacy ? Date.now() - quiet : beatStamp(Date.now() - quiet)])) : null)
         })
       const take = () => db('carol').ref(`${root}/${code}`).set(fresh)
       await setup(9 * min)
@@ -721,6 +726,11 @@ describe('database rules', () => {
       // trang còn tên nhưng im lặng: 9 phút thì chưa, quá 10 phút thì coi như phòng trống
       await setup(60 * min, ['bob'], {}, 9 * min)
       await assertFails(take())
+      // tab bản cũ chưa tải lại (giờ vào không có đuôi 777): tới mốc LEGACY_UNTIL vẫn coi là còn người
+      if (Date.now() < LEGACY_UNTIL) {
+        await setup(60 * min, ['bob'], {}, 11 * min, true)
+        await assertFails(take())
+      }
       await setup(60 * min, ['bob'], {}, 11 * min)
       await assertSucceeds(take())
       // người xem không tính là còn thành viên

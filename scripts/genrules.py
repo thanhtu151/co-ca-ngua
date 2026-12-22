@@ -6,7 +6,8 @@ def seated(d):
 # còn có mặt = có tên và đã báo "vẫn ở đây" trong 3 phút (SIGNAL_MS trong src/net/life.ts)
 def here(pres, sid, ms=180000):
     p = f"root.child('{pres}/' + $code + '/' + {sid})"
-    return f"({p}.exists() && {p}.val() > now - {ms})"
+    # tab bản cũ chưa tải lại chỉ ghi giờ vào một lần (không có đuôi 777): coi là còn ở đây tới LEGACY_UNTIL
+    return f"({p}.exists() && ({p}.val() > now - {ms} || (now < 1797980400000 && {p}.val() % 1000 !== 777)))"
 # ghế giữ nguyên, hoặc mình vào ghế trống, hoặc mình vào ghế của người đã mất kết nối (trừ chủ phòng và ghế máy)
 def keeps(n, pres):
     return " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (newData.child('seats/{i}/id').val() === auth.uid && (data.child('seats/{i}/id').val() === null || (data.child('seats/{i}/bot').val() !== true && data.child('seats/{i}/id').val() !== data.child('hostId').val() && !{here(pres, f"data.child('seats/{i}/id').val()")}))))" for i in range(n)])

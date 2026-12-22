@@ -14,7 +14,15 @@ export const SIGNAL_MS = 180_000
 
 /** Danh sách có mặt: mã người chơi → lần báo gần nhất */
 export type Beats = Record<string, number>
-export const freshIds = (beats: Beats | null, now: number, limit = SIGNAL_MS) => Object.keys(beats || {}).filter((id) => beats![id] > now - limit)
+/** Trang bản mới ghi giờ có mặt kết thúc bằng ...777 (lùi vài giây cho chắc không vượt giờ máy chủ).
+ *  Trang bản cũ chưa tải lại chỉ ghi một lần lúc vào và không báo định kỳ, nên không được coi là vắng vì im lặng,
+ *  tới LEGACY_UNTIL (6 giờ sáng 23/12 giờ VN) thì áp mốc như mọi người để dọn phòng kẹt vì tab cũ bỏ quên. */
+export const BEAT_TAG = 777
+export const LEGACY_UNTIL = 1797980400000
+export const beatStamp = (now: number) => Math.floor((now - 3000) / 1000) * 1000 - 1000 + BEAT_TAG
+export const isBeat = (t: number) => t % 1000 === BEAT_TAG
+export const freshIds = (beats: Beats | null, now: number, limit = SIGNAL_MS) =>
+  Object.keys(beats || {}).filter((id) => beats![id] > now - limit || (now < LEGACY_UNTIL && !isBeat(beats![id])))
 
 /** Theo dõi ai đang có mặt; người im lặng quá lâu tự rơi khỏi danh sách */
 export function watchPresent(db: Database, path: string, now: () => number, cb: (ids: Set<string>) => void): () => void {
@@ -159,7 +167,8 @@ export function keepPresence(db: Database, paths: LifePaths, myId: string, now: 
   let beatAt = 0
   const beat = () => {
     beatAt = now()
-    set(presRef, serverTimestamp()).catch(quiet)
+    // đồng hồ máy lệch quá vài giây thì máy chủ từ chối: ghi giờ máy chủ, khi đó bị coi như tab cũ (không bị tính vắng)
+    set(presRef, beatStamp(now())).catch(() => set(presRef, serverTimestamp()).catch(quiet))
   }
   const enter = () => {
     const mine = ++session

@@ -24,7 +24,7 @@ interface Ctx {
 }
 type Fn = (c: Ctx) => unknown
 
-const TOKEN = /\s*(?:(\d+(?:\.\d+)?)|('(?:[^'\\]|\\.)*')|(\$?[A-Za-z_][A-Za-z0-9_]*)|(===|!==|==|!=|&&|\|\||>=|<=|[-+*/()[\].,!<>]))/y
+const TOKEN = /\s*(?:(\d+(?:\.\d+)?)|('(?:[^'\\]|\\.)*')|(\$?[A-Za-z_][A-Za-z0-9_]*)|(===|!==|==|!=|&&|\|\||>=|<=|[-+*/%()[\].,!<>]))/y
 const isObj = (x: unknown): x is Record<string, Node> => !!x && typeof x === 'object'
 
 function method(o: unknown, name: string, a: unknown[]): unknown {
@@ -168,7 +168,7 @@ function compile(src: string): Fn {
     }
     return l
   }
-  const mul = chain(unary, { '*': (a, b) => num(a) * num(b), '/': (a, b) => num(a) / num(b) })
+  const mul = chain(unary, { '*': (a, b) => num(a) * num(b), '/': (a, b) => num(a) / num(b), '%': (a, b) => num(a) % num(b) })
   const add = chain(mul, {
     '+': (a, b) => {
       const text = (x: unknown) => typeof x === 'string' || typeof x === 'number'
