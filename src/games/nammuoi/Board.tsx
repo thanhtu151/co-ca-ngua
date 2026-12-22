@@ -9,7 +9,7 @@ import { Face, Stamp } from '../tatlon/Stamp'
 import { COLORS } from '../tatlon/look'
 import { VIEW_H, VIEW_W, aim, bubble, firefly, fog, ground, noiseRing, pointer, say, splat, thing, tick, tree } from './art'
 import { SETTLE_MS, matchOf, ranking, winnerOf, type NMAction, type NMState } from './logic'
-import { H, KINDS, KIND_NAMES, NEAR, POST, W, dist, sees, sight, type Pt } from './map'
+import { H, KINDS, NEAR, SCENES, THINGS, W, dist, makeMap, sees, sight, thingName, type Pt } from './map'
 import { Brain, DASH_WAIT, EARS, EYES, Pilot, angleOf, isFly, nearest, predict, spawnOf, timeLeft, type Ctx, type MoveMsg, type NewEv } from './sim'
 import { COUNT_STEP, GIGGLE_SHOW, MOTES, MOTE_SHOW, PTS, RATTLE_WAIT, SPLAT_MS, TAUNTS, SEATS, Sim, giggleAt, openAt, stageOf, type Ev, type World } from './world'
 import './nammuoi.css'
@@ -115,7 +115,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     const own = L.pilots.get(p)
     if (own && own.k === w.k) return own.p
     const msg = L.moves.get(p)
-    return msg && msg.k === w.k ? predict(L.sim.map(w.k), msg, Math.min(t, w.over), isFly(w, p)) : spawnOf(L.sim.m, w, p)
+    return msg && msg.k === w.k ? predict(L.sim.map(w.k), msg, Math.min(t, w.over), isFly(w, p)) : spawnOf(L.sim.map(w.k), L.sim.m, w, p)
   }, [])
   /** Dáng đang giả, 0 nếu là người */
   const formOf = useCallback((L: Live, w: World, p: number): number => {
@@ -209,11 +209,11 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         else if (pilot.rattle(ctxAt(L, t), t)) sfx.step()
       } else if (at) return
       else if (pilot.form) {
-        pilot.disguise(w, t, 0)
+        pilot.disguise(L.sim.map(w.k), w, t, 0)
         sfx.plop()
       } else if (w.status[me] === 'seen') {
         if (pilot.dash(w, t)) sfx.turn()
-      } else if (pilot.disguise(w, t, formFor(L, w, pilot.p, pick))) sfx.plop()
+      } else if (pilot.disguise(L.sim.map(w.k), w, t, formFor(L, w, pilot.p, pick))) sfx.plop()
     },
     [ctxAt],
   )
@@ -235,7 +235,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     const L = live.current
     const pilot = L?.pilots.get(cur.current.me)
     // đang giả dạng thì đổi luôn sang dáng mới
-    if (L && pilot?.form && pilot.disguise(L.sim.at(L.simT), L.simT, form)) sfx.plop()
+    if (L && pilot?.form && pilot.disguise(L.sim.map(pilot.k), L.sim.at(L.simT), L.simT, form)) sfx.plop()
   }, [])
 
   // ---- phím
@@ -325,6 +325,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       const t = at - s.t0
       const w = L.sim.at(t)
       const map = L.sim.map(w.k)
+      const POST = map.post
       const stage = stageOf(w, t)
       if (base?.px !== px || base.k !== w.k || base.rid !== s.rid) {
         const c = base?.c ?? document.createElement('canvas')
@@ -358,7 +359,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
           else if (f.type === 'tomato') sfx.splash()
           else if (f.type === 'mote') sfx.plop()
           else if (f.type === 'taunt' && dist(where(L, w, f.s, t), ears) < EARS) sfx.giggle(1.5)
-          else if (f.type === 'rattle' && dist(map.props[f.i] ?? POST, ears) < EARS) sfx.giggle(0.8)
+          else if (f.type === 'rattle' && dist(map.props[f.i] ?? map.post, ears) < EARS) sfx.giggle(0.8)
         })
       if (stage === 'count') {
         const n = Math.floor((t - w.start) / COUNT_STEP)
@@ -427,7 +428,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
             fn: () =>
               put(q.x, q.y, () => {
                 if (target?.i === i) aim(g, pt)
-                thing(g, q.kind, i, calm ? shake(age) * 0.5 : shake(age))
+                thing(g, map.kinds[q.kind - 1], i, calm ? shake(age) * 0.5 : shake(age))
                 if (w.checked.includes(i)) tick(g)
               }),
           })
@@ -485,7 +486,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
             fn: () =>
               put(x, y, () => {
                 if (target?.u === p) aim(g, pt)
-                thing(g, form, p, shake(laugh) + (moving ? Math.sin(pt / 70) * 0.07 : 0))
+                thing(g, map.kinds[form - 1], p, shake(laugh) + (moving ? Math.sin(pt / 70) * 0.07 : 0))
                 if (popped >= 0 && popped < 350) puff(g, popped / 350)
               }),
           })
@@ -514,7 +515,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       }
       // cây ở giữa: mờ đi khi có người đứng khuất sau tán
       const behind = Math.abs(mine.x - POST.x) < 2 && mine.y < POST.y && mine.y > POST.y - 3.8
-      if (near(POST) || near({ x: POST.x, y: POST.y - 3 })) items.push({ y: POST.y + 0.1, fn: () => put(POST.x, POST.y, () => tree(g, calm ? 0 : pt, behind ? 0.35 : 0.96)) })
+      if (near(POST) || near({ x: POST.x, y: POST.y - 3 })) items.push({ y: POST.y + 0.1, fn: () => put(POST.x, POST.y, () => tree(g, map.scene, calm ? 0 : pt, behind ? 0.35 : 0.96)) })
       items.sort((a, b) => a.y - b.y).forEach((i) => i.fn())
 
       if (eyes) {
@@ -588,6 +589,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   const L = ready === s.rid ? live.current : null
   const w = L ? L.sim.at(el) : blank
   const stage = stageOf(w, el)
+  const map = useMemo(() => makeMap(s.rid, w.k), [s.rid, w.k])
   const score = playing ? w.score : s.score
   const myPos = L && me >= 0 ? where(L, w, me, el) : null
   const seeking = me >= 0 && me === w.seeker
@@ -598,7 +600,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   const prisoners = s.players.filter((p) => w.status[p] === 'caught').length
   const target = seeking && L ? L.pilots.get(me)?.target(ctxAt(L, el), el) : null
   const nextForm = L && myPos ? formFor(L, w, myPos, pick) : pick || 1
-  const tooNear = !!myPos && dist(myPos, POST) <= NEAR
+  const tooNear = !!myPos && dist(myPos, map.post) <= NEAR
   const left = timeLeft(w, el)
   const win = s.phase === 'over' ? winnerOf(s) : -1
   const board = ranking({ players: s.players, score, homes: s.homes, catches: s.catches })
@@ -625,8 +627,8 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       else hint = target ? 'Nghi món này? Chỉ mặt thử xem.' : 'Lại gần món đồ khả nghi. Để ý món nào rung, chỗ nào có tiếng cười.'
     } else if (flying) hint = (status === 'safe' ? 'Bạn về gốc an toàn!' : 'Bạn bị bắt rồi.') + ' Giờ làm đom đóm: gõ đồ để lừa, bay sát người tìm thì ném cà chua.'
     else if (status === 'seen') hint = 'Bị thấy rồi! Chạy về chạm gốc cây trước người tìm!'
-    else if (form) hint = `Đang giả làm ${KIND_NAMES[form]}. ${stage === 'count' ? 'Đứng yên nhé.' : tease ? `Người tìm ở gần: dám trêu không? Còn ${TAUNTS - w.taunts[me]} lần.` : prisoners ? `Lẻn về gốc để cứu ${prisoners} bạn đang bị bắt!` : 'Người tìm đi xa thì chạy về gốc lấy 3 điểm.'}`
-    else if (stage === 'count') hint = tooNear ? 'Chạy ra khỏi vòng quanh gốc cây rồi mới giả dạng được.' : `Đứng cạnh vài món đồ rồi bấm nút để giả làm ${KIND_NAMES[nextForm]}.`
+    else if (form) hint = `Đang giả làm ${thingName(map, form)}. ${stage === 'count' ? 'Đứng yên nhé.' : tease ? `Người tìm ở gần: dám trêu không? Còn ${TAUNTS - w.taunts[me]} lần.` : prisoners ? `Lẻn về gốc để cứu ${prisoners} bạn đang bị bắt!` : 'Người tìm đi xa thì chạy về gốc lấy 3 điểm.'}`
+    else if (stage === 'count') hint = tooNear ? 'Chạy ra khỏi vòng quanh gốc cây rồi mới giả dạng được.' : `Đứng cạnh vài món đồ rồi bấm nút để giả làm ${thingName(map, nextForm)}.`
     else hint = 'Chạy về gốc cây, hoặc giả dạng lại nếu người tìm tới gần.'
   }
 
@@ -639,7 +641,7 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         ? { icon: <span aria-hidden>💨</span>, text: 'Chạy vọt', off: false }
         : form
           ? { icon: <span aria-hidden>🙋</span>, text: 'Hiện hình', off: false }
-          : { icon: <ThingIcon kind={nextForm} size={58} />, text: 'Giả dạng', off: !canHide || tooNear }
+          : { icon: <ThingIcon art={map.kinds[nextForm - 1]} size={58} />, text: 'Giả dạng', off: !canHide || tooNear }
 
   const moteOf = (p: number) => {
     const m = playing && w.fx.findLast((f) => f.type === 'mote' && f.s === p && f.k === w.k)
@@ -722,13 +724,21 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
             <p>
               {w.k ? 'Lượt tới' : 'Mở màn'}: <b>{seeking ? 'bạn' : name(w.seeker)}</b> đi tìm
             </p>
+            <p className="nm-scene">
+              {SCENES[map.scene].name}
+              <span>
+                {map.kinds.map((art) => (
+                  <ThingIcon key={art} art={art} size={30} />
+                ))}
+              </span>
+            </p>
           </div>
         )}
         {canHide && (
           <div className="nm-pick" role="group" aria-label="Chọn món đồ để giả làm">
-            {KIND_NAMES.slice(1).map((n, i) => (
-              <button key={n} type="button" title={`${n} (phím ${i + 1})`} aria-label={n} aria-pressed={(form || nextForm) === i + 1} onClick={() => choose(i + 1)}>
-                <ThingIcon kind={i + 1} size={36} />
+            {map.kinds.map((art, i) => (
+              <button key={art} type="button" title={`${THINGS[art]} (phím ${i + 1})`} aria-label={THINGS[art]} aria-pressed={(form || nextForm) === i + 1} onClick={() => choose(i + 1)}>
+                <ThingIcon art={art} size={36} />
               </button>
             ))}
           </div>
@@ -843,16 +853,16 @@ export function NamMuoiBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   )
 }
 
-function ThingIcon({ kind, size }: { kind: number; size: number }) {
+function ThingIcon({ art, size }: { art: number; size: number }) {
   return (
     <Stamp
       w={size}
       h={size}
-      id={'t' + kind}
+      id={'t' + art}
       draw={(g) => {
         g.translate(size / 2, size * 0.84)
         g.scale(size * 0.7, size * 0.7)
-        thing(g, kind, 0)
+        thing(g, art, 0)
       }}
     />
   )
@@ -873,7 +883,7 @@ function Peek({ seat }: { seat: number }) {
         g.clip()
         g.translate(0, -0.1)
         g.scale(1.3, 1.3)
-        tree(g, 0, 0)
+        tree(g, 0, 0, 0)
         g.restore()
         g.translate(0, 1)
         g.scale(1.25, 1.25)

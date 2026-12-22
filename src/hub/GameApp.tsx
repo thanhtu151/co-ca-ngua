@@ -351,7 +351,8 @@ const KINDS: Record<GameKind, KindCfg> = {
     defaults: { rounds: NM_ROUNDS },
     rules: (
       <ul>
-        <li>Mỗi lượt một người úp mặt vào gốc cây đếm năm, mười, mười lăm… tới một trăm. Cả nhóm chạy đi trốn, giả làm chum nước, bụi chuối, đống rơm, lồng gà hay chậu bông.</li>
+        <li>Mỗi lượt một người úp mặt vào gốc cây đếm năm, mười, mười lăm… tới một trăm. Cả nhóm chạy đi trốn, giả làm món đồ có sẵn quanh đó.</li>
+        <li>Mỗi lượt là một nơi khác: xóm quê, chợ phiên, sân trường, bãi biển, đêm Trung thu. Gốc cây, nhà cửa, đồ vật đều xếp lại từ đầu nên không học thuộc được.</li>
         <li>Người tìm lại gần món đồ khả nghi rồi chỉ mặt. Chỉ nhầm đồ thật thì đứng ngẩn hơn một giây. Ai đang chạy mà lọt vào tầm mắt thì bị thấy ngay.</li>
         <li>Bị thấy chưa phải là thua: hai bên chạy đua về gốc cây. Bạn chạm trước thì thoát, người tìm chạm trước thì bạn bị bắt.</li>
         <li>Chưa bị thấy cũng lẻn về gốc được. Về gốc 3 điểm, trốn tới hết giờ 2 điểm. Người tìm bắt mỗi người 1 điểm, bắt hết cả nhóm thêm 2 điểm.</li>

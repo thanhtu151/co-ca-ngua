@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NamMuoi, matchOf, normalize, winnerOf, type NMState } from '../src/games/nammuoi/logic'
-import { BODY, H, KINDS, NEAR, POST, Paths, W, blocked, dist, makeMap, sees, settle } from '../src/games/nammuoi/map'
+import { BODY, H, KINDS, NEAR, Paths, SCENES, THINGS, W, blocked, dist, makeMap, sees, settle } from '../src/games/nammuoi/map'
 import { Brain, EYES, Pilot, predict, spawnOf, type Ctx, type MoveMsg, type NewEv } from '../src/games/nammuoi/sim'
 import { BREAK_MS, COUNT_MS, PTS, SEATS, SEEK_MS, STUN_MS, TAUNTS, Sim, giggleAt, limitOf, openAt, type Ev, type Match } from '../src/games/nammuoi/world'
 
@@ -19,19 +19,34 @@ const M: Match = { players: [0, 1, 2], first: 0, rounds: 3, seed: 'thu' }
 const T = COUNT_MS
 
 describe('năm mười: cái xóm', () => {
-  it('cùng tên trận thì ra cùng một xóm; chỗ nào cũng đi tới được, đồ vật không kẹt trong nhà', () => {
-    expect(makeMap('a/1')).toEqual(makeMap('a/1'))
-    expect(makeMap('a/1')).not.toEqual(makeMap('a/2'))
-    for (let i = 0; i < 60; i++) {
-      const m = makeMap('xom' + i)
+  it('cùng tên trận thì ra cùng một nơi; chỗ nào cũng đi tới được, đồ vật không kẹt trong nhà', () => {
+    expect(makeMap('a', 1)).toEqual(makeMap('a', 1))
+    for (let i = 0; i < 120; i++) {
+      const m = makeMap('xom' + i, i % 8)
       expect(m.props.length).toBe(44)
-      expect(new Set(m.props.map((p) => p.kind)).size).toBe(KINDS)
+      for (let k = 1; k <= KINDS; k++) expect(m.props.filter((p) => p.kind === k).length).toBeGreaterThan(1)
+      expect(new Set(m.kinds).size).toBe(KINDS)
+      expect(m.kinds.every((a) => THINGS[a] && SCENES[m.scene].things.includes(a))).toBe(true)
+      expect(m.blocks.length).toBeGreaterThan(6)
       const paths = new Paths(m)
       for (const p of m.props) {
         expect(blocked(m, p)).toBe(false)
-        expect(dist(p, POST)).toBeGreaterThan(NEAR)
+        expect(dist(p, m.post)).toBeGreaterThan(NEAR)
       }
-      for (let x = 0.25; x < W; x += 0.5) for (let y = 0.25; y < H; y += 0.5) if (!blocked(m, { x, y })) expect(paths.far({ x, y }, POST)).toBeLessThan(40)
+      for (let x = 0.25; x < W; x += 0.5) for (let y = 0.25; y < H; y += 0.5) if (!blocked(m, { x, y }) && !(paths.far({ x, y }, m.post) < 40)) throw new Error(`kẹt ở ${x},${y} xóm ${i}`)
+    }
+  })
+  it('không học thuộc được: năm lượt liền là năm bối cảnh, gốc cây, nhà và đồ đều đổi chỗ', () => {
+    for (let i = 0; i < 20; i++) {
+      const maps = Array.from({ length: 8 }, (_, k) => makeMap('tran' + i, k))
+      expect(new Set(maps.slice(0, 5).map((m) => m.scene)).size).toBe(5)
+      for (let k = 1; k < 8; k++) expect(maps[k].scene).not.toBe(maps[k - 1].scene)
+      // lượt 1 và lượt 6 cùng bối cảnh nhưng xếp khác hẳn
+      const [a, b] = [maps[0], maps[5]]
+      expect(b.scene).toBe(a.scene)
+      expect(dist(a.post, b.post)).toBeGreaterThan(0)
+      expect(b.blocks.filter((x) => a.blocks.some((y) => Math.hypot(x.x - y.x, x.y - y.y) < 0.5)).length).toBeLessThan(4)
+      expect(b.props.filter((x) => a.props.some((y) => x.kind === y.kind && dist(x, y) < 0.3)).length).toBeLessThan(6)
     }
   })
   it('nhà và rào chặn đường, che mắt; ao chỉ chặn đường', () => {
@@ -156,7 +171,7 @@ export function play(count: number, seed: number, rounds = 3) {
       sim.setEvents(evs)
     },
     send: (p, msg) => void ((moves[p] = msg), sent++),
-    pos: (p) => (pilots[p].k === sim.at(t).k ? pilots[p].p : spawnOf(m, sim.at(t), p)),
+    pos: (p) => (pilots[p].k === sim.at(t).k ? pilots[p].p : spawnOf(sim.map(sim.at(t).k), m, sim.at(t), p)),
     form: (p) => (pilots[p].k === sim.at(t).k ? pilots[p].form : 0),
   }
   for (t = 0; sim.at(t).over > t; t += 50)
@@ -199,12 +214,12 @@ describe('năm mười: điều khiển', () => {
     const sim = new Sim(M)
     let t = 3000
     const evs: Ev[] = []
-    const ctx: Ctx = { match: M, world: () => sim.at(t), map: (k) => sim.map(k), emit: () => {}, send: () => {}, pos: () => POST, form: () => 0 }
-    const p = new Pilot(1, { x: 12, y: 11 }, 0)
-    expect(p.disguise(sim.at(t), t, 2)).toBe(false)
+    const ctx: Ctx = { match: M, world: () => sim.at(t), map: (k) => sim.map(k), emit: () => {}, send: () => {}, pos: () => sim.map(0).post, form: () => 0 }
+    const p = new Pilot(1, { x: sim.map(0).post.x, y: sim.map(0).post.y + 2 }, 0)
+    expect(p.disguise(sim.map(0), sim.at(t), t, 2)).toBe(false)
     const o = sim.map(0).props[0]
     p.p = { x: o.x, y: o.y }
-    expect(p.disguise(sim.at(t), t, 2)).toBe(true)
+    expect(p.disguise(sim.map(0), sim.at(t), t, 2)).toBe(true)
     p.step(ctx, t, 50, { x: 1, y: 0 })
     expect(dist(p.p, o)).toBeLessThan(0.07)
     evs.push(ev('p', 0, T + 10, { u: 1 }))
@@ -212,7 +227,7 @@ describe('năm mười: điều khiển', () => {
     t = T + 100
     p.step(ctx, t, 50, null)
     expect(p.form).toBe(0)
-    expect(p.canDisguise(sim.at(t), t)).toBe(false)
+    expect(p.canDisguise(sim.map(0), sim.at(t), t)).toBe(false)
   })
   it('người tìm chỉ với tới thứ ở gần và không bị tường che', () => {
     const sim = new Sim(M)

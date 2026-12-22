@@ -1,10 +1,9 @@
-// Cái xóm của một lượt tìm: sinh ra từ tên trận và số lượt, nên mọi máy tự dựng ra cùng một xóm mà không phải gửi cho nhau.
+// Bản đồ của một lượt tìm: sinh ra từ tên trận và số lượt, nên mọi máy tự dựng ra cùng một nơi mà không phải gửi cho nhau.
+// Mỗi lượt đổi bối cảnh và xếp lại hết gốc cây, đường, nhà, rào, đồ vật, để chơi nhiều cũng không thuộc được chỗ trốn.
 // Có thêm tầm nhìn (nhà và hàng rào che mắt) và tìm đường cho máy chơi.
 
 export const W = 24
 export const H = 18
-/** Gốc cây nơi người tìm úp mặt đếm */
-export const POST = { x: 12, y: 9 }
 export const TRUNK = 0.55
 /** Bán kính thân người khi va vào nhà, rào */
 export const BODY = 0.3
@@ -24,13 +23,32 @@ export interface Prop extends Pt {
   kind: number
 }
 export interface VMap {
+  scene: number // bối cảnh, chỉ số trong SCENES
+  post: Pt // gốc cây nơi người tìm úp mặt đếm
+  roads: number[][] // mỗi đường: điểm ở mép sân rồi hai điểm uốn, chạy tới gốc cây
   blocks: Block[] // x, y là góc trên bên trái
+  kinds: number[] // [0..4] năm món đồ của lượt này, chỉ số trong THINGS
   props: Prop[]
 }
 
-/** Dáng để giả làm: 1..KINDS (0 là người) */
-export const KIND_NAMES = ['', 'chum nước', 'bụi chuối', 'đống rơm', 'lồng gà', 'chậu bông']
-export const KINDS = KIND_NAMES.length - 1
+/** Các món đồ vẽ được; thứ tự khớp với hàm thing trong art.ts */
+export const THINGS = [
+  'chum nước', 'bụi chuối', 'đống rơm', 'lồng gà', 'chậu bông',
+  'sọt dưa hấu', 'gánh hàng rong', 'dù che nắng', 'xe kem', 'bao gạo',
+  'bàn học', 'cặp sách', 'thùng rác chim cánh cụt', 'trống trường', 'quả địa cầu',
+  'cây dừa', 'thuyền thúng', 'lâu đài cát', 'phao bơi', 'ván lướt sóng',
+  'đèn ông sao', 'đầu lân', 'mâm cỗ', 'đèn lồng', 'ông tiến sĩ giấy',
+]
+/** Mỗi lượt lấy 5 món trong kho đồ của bối cảnh */
+export const SCENES = [
+  { name: 'Xóm quê', things: [0, 1, 2, 3, 4, 6] },
+  { name: 'Chợ phiên', things: [5, 6, 7, 8, 9, 3, 0] },
+  { name: 'Sân trường', things: [10, 11, 12, 13, 14, 4] },
+  { name: 'Bãi biển', things: [15, 16, 17, 18, 19, 7] },
+  { name: 'Đêm Trung thu', things: [20, 21, 22, 23, 24, 13] },
+]
+/** Số dáng để giả làm mỗi lượt: 1..KINDS (0 là người) */
+export const KINDS = 5
 
 export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
@@ -47,44 +65,68 @@ export function seeded(text: string): () => number {
   }
 }
 
-const YARDS = [[4, 3], [12, 2.6], [20, 3], [3.6, 9], [20.4, 9], [4, 15], [12, 15.4], [20, 15]]
-const FENCES = [[8, 5.8], [16, 5.8], [7.6, 12.2], [16.4, 12.2]]
+function shuffle<T>(list: readonly T[], rnd: () => number): T[] {
+  return list.map((v) => ({ v, r: rnd() })).sort((a, b) => a.r - b.r).map((x) => x.v)
+}
 
-export function makeMap(seed: string): VMap {
-  const rnd = seeded(seed)
+/** Lối đi hẹp nhất giữa hai khối, đủ rộng để không chỗ nào bị bịt kín */
+const LANE = 1.3
+const PROPS = 44
+
+export function makeMap(seed: string, round = 0): VMap {
+  // các lượt liền nhau trong một trận luôn khác bối cảnh
+  const scene = shuffle(SCENES.map((_, i) => i), seeded(seed))[round % SCENES.length]
+  const rnd = seeded(seed + '/' + round)
+  const post = { x: r2(8 + rnd() * 8), y: r2(6.8 + rnd() * 4.6) }
+
   const blocks: Block[] = []
-  const order = YARDS.map((c) => ({ c, r: rnd() })).sort((a, b) => a.r - b.r)
-  order.forEach(({ c }, i) => {
-    if (i > 5) return // hai chỗ để làm sân trống
-    const pond = i === 5
-    const w = pond ? 3 : 3 + rnd() * 0.8
-    const h = pond ? 1.9 : 2.4 + rnd() * 0.4
-    const x = c[0] + (rnd() - 0.5) * 0.8
-    const y = c[1] + (rnd() - 0.5) * 0.6
-    blocks.push({ x: x - w / 2, y: y - h / 2, w, h, type: pond ? 'pond' : 'house', look: Math.floor(rnd() * 4) })
-  })
-  for (const [x, y] of FENCES) {
-    const flat = rnd() < 0.5
-    const w = flat ? 2.6 : 0.6
-    const h = flat ? 0.6 : 2.4
-    blocks.push({ x: x - w / 2, y: y - h / 2, w, h, type: 'hedge', look: Math.floor(rnd() * 4) })
+  const place = (type: Block['type'], size: () => [number, number], clear: number) => {
+    for (let n = 0; n < 60; n++) {
+      const [w, h] = size()
+      const b = { x: r2(LANE + rnd() * (W - w - 2 * LANE)), y: r2(LANE + 0.8 + rnd() * (H - h - 2 * LANE - 0.8)), w, h, type, look: Math.floor(rnd() * 4) }
+      const apart = blocks.every((o) => o.x > b.x + b.w + LANE || b.x > o.x + o.w + LANE || o.y > b.y + b.h + LANE || b.y > o.y + o.h + LANE)
+      if (!apart || gap(b, post) < clear) continue
+      blocks.push(b)
+      return
+    }
   }
+  // có lượt nhiều nhà ít rào, có lượt ngược lại
+  const houses = 3 + Math.floor(rnd() * 4)
+  const ponds = Math.floor(rnd() * 3)
+  for (let i = 0; i < houses; i++) place('house', () => [r2(2.4 + rnd() * 1.8), r2(2.2 + rnd() * 0.6)], 3)
+  for (let i = 0; i < ponds; i++) place('pond', () => [r2(2.2 + rnd() * 1.4), r2(1.5 + rnd() * 0.7)], 3)
+  for (let i = houses + ponds; i < 12; i++) place('hedge', () => (rnd() < 0.5 ? [r2(1.6 + rnd() * 1.8), 0.6] : [0.6, r2(1.5 + rnd() * 1.5)]), 2)
+
+  const roads = shuffle([0, 1, 2, 3], rnd).slice(0, 2 + Math.floor(rnd() * 2)).map((side) => {
+    const along = 0.15 + rnd() * 0.7
+    const [x, y] = [[-1, H * along], [W + 1, H * along], [W * along, -1], [W * along, H + 1]][side]
+    const bend = () => (rnd() - 0.5) * 7
+    return [x, y, x + (post.x - x) * 0.35 + bend(), y + (post.y - y) * 0.35 + bend(), x + (post.x - x) * 0.7 + bend() / 2, y + (post.y - y) * 0.7 + bend() / 2].map(r2)
+  })
+
+  const kinds = shuffle(SCENES[scene].things, rnd).slice(0, KINDS)
   const props: Prop[] = []
   const free = (p: Pt) =>
-    p.x > 0.7 && p.x < W - 0.7 && p.y > 1.1 && p.y < H - 0.6 && dist(p, POST) > NEAR + 0.2 && blocks.every((b) => gap(b, p) > 0.5) && props.every((q) => dist(p, q) > 0.95)
-  const map = { blocks, props }
-  for (let guard = 0; props.length < 44 && guard < 900; guard++) {
+    p.x > 0.7 && p.x < W - 0.7 && p.y > 1.1 && p.y < H - 0.6 && dist(p, post) > NEAR + 0.2 && blocks.every((b) => gap(b, p) > 0.5) && props.every((q) => dist(p, q) > 0.95)
+  // món nào cũng có ít nhất hai cái để người giả dạng còn lẫn vào được
+  for (let guard = 0; props.length < KINDS * 2 && guard < 4_000; guard++) {
+    const p = { x: r2(rnd() * W), y: r2(rnd() * H), kind: 1 + (props.length % KINDS) }
+    if (free(p)) props.push(p)
+  }
+  for (let guard = 0; props.length < PROPS && guard < 2_000; guard++) {
     // từng cụm vài món đứng gần nhau, để có chỗ chen vào
     const c = { x: rnd() * W, y: rnd() * H }
-    const kinds = [1 + Math.floor(rnd() * KINDS), 1 + Math.floor(rnd() * KINDS)]
+    const mix = [1 + Math.floor(rnd() * KINDS), 1 + Math.floor(rnd() * KINDS)]
     const n = 1 + Math.floor(rnd() * 4)
-    for (let i = 0; i < n && props.length < 44; i++) {
-      const p = { x: r2(c.x + (rnd() - 0.5) * 2.6), y: r2(c.y + (rnd() - 0.5) * 2.2), kind: kinds[rnd() < 0.7 ? 0 : 1] }
+    for (let i = 0; i < n && props.length < PROPS; i++) {
+      const p = { x: r2(c.x + (rnd() - 0.5) * 2.6), y: r2(c.y + (rnd() - 0.5) * 2.2), kind: mix[rnd() < 0.7 ? 0 : 1] }
       if (free(p)) props.push(p)
     }
   }
-  return map
+  return { scene, post, roads, blocks, kinds, props }
 }
+/** Tên món đồ ứng với dáng 1..KINDS */
+export const thingName = (m: VMap, kind: number) => THINGS[m.kinds[kind - 1]] ?? ''
 export const r2 = (x: number) => Math.round(x * 100) / 100
 
 /** Sát gốc cây chừng này thì không được giả dạng */
@@ -95,7 +137,7 @@ export function gap(b: Block, p: Pt) {
   return Math.hypot(p.x - clamp(p.x, b.x, b.x + b.w), p.y - clamp(p.y, b.y, b.y + b.h))
 }
 export const blocked = (m: VMap, p: Pt, r = BODY) =>
-  p.x < BODY || p.x > W - BODY || p.y < 0.8 || p.y > H - 0.3 || dist(p, POST) < TRUNK + r || m.blocks.some((b) => gap(b, p) < r)
+  p.x < BODY || p.x > W - BODY || p.y < 0.8 || p.y > H - 0.3 || dist(p, m.post) < TRUNK + r || m.blocks.some((b) => gap(b, p) < r)
 
 /** Đẩy người ra khỏi nhà, rào, gốc cây và mép sân */
 export function settle(m: VMap, p: Pt): Pt {
@@ -117,11 +159,11 @@ export function settle(m: VMap, p: Pt): Pt {
     else if (i === 2) y = b.y - BODY
     else y = b.y + b.h + BODY
   }
-  const d = Math.hypot(x - POST.x, y - POST.y)
+  const d = Math.hypot(x - m.post.x, y - m.post.y)
   if (d < TRUNK + BODY) {
     const k = (TRUNK + BODY) / (d || 1)
-    x = POST.x + (d ? x - POST.x : 0) * k
-    y = POST.y + (d ? y - POST.y : 1) * k
+    x = m.post.x + (d ? x - m.post.x : 0) * k
+    y = m.post.y + (d ? y - m.post.y : 1) * k
   }
   return { x: clamp(x, BODY, W - BODY), y: clamp(y, 0.8, H - 0.3) }
 }
