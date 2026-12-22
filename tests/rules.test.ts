@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { DEFAULT_SETTINGS, doAuto, newGame, serialize, type Room } from '../src/game/engine'
+import { DEFAULT_SETTINGS, doAuto, newGame, serialize, setBoardSize, type Room } from '../src/game/engine'
 import { serializeGRoom, type GRoom, type GameKind } from '../src/net/groom'
 import { oanquan } from '../src/games/oanquan/engine'
 import { HoMot } from '../src/games/homot/logic'
@@ -119,6 +119,34 @@ d('database rules', () => {
       delete back.game
       await assertSucceeds(alice.set(serialize(back)))
     }
+  }, 300_000)
+
+  it('bàn 6 người: vào ghế 5 và 6, chơi trọn ván ghi được; người ngoài không chen, ghế thứ 7 bị chặn', async () => {
+    const r = lobby('HHHHH', 'alice')
+    setBoardSize(r, true)
+    await createAs('alice', r)
+    const ref = (uid: string) => db(uid).ref('rooms/HHHHH')
+    const seats = [...r.seats]
+    seats[5] = { id: 'bob', name: 'Bob' }
+    await assertSucceeds(ref('bob').set(serialize({ ...r, seats })))
+    // người lạ không giành được ghế đang có người
+    await assertFails(ref('mallory').set(serialize({ ...r, seats: [...seats.slice(0, 5), { id: 'mallory', name: 'M' }] })))
+    await assertFails(ref('alice').set(serialize({ ...r, seats: [...seats, { id: 'bot7', name: 'Máy', bot: true }] })))
+    for (let i = 1; i < 5; i++) seats[i] = { id: 'bot' + i, name: 'Máy', bot: true }
+    let room: Room = { ...r, seats, status: 'playing' }
+    room.game = newGame(room, 0)
+    await assertSucceeds(ref('alice').set(serialize(room)))
+    await assertFails(ref('mallory').set(serialize(room)))
+    let now = 0
+    let writes = 0
+    while (room.game!.phase !== 'over' && writes < 3000) {
+      now += 60_000
+      room = doAuto(JSON.parse(JSON.stringify(room)), now, room.game!.seq)
+      if (room.game!.phase === 'over') room.status = 'over'
+      await assertSucceeds(ref(writes % 2 ? 'bob' : 'alice').set(serialize(room)))
+      writes++
+    }
+    expect(room.game!.phase).toBe('over')
   }, 300_000)
 
   it('chat: chỉ người trong phòng, đúng tên mình, chống spam, không sửa/xoá', async () => {

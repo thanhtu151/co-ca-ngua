@@ -38,13 +38,14 @@ export function Board3D({ room, movable, onPick, onKick, shields, gifts, viewSea
   const sceneRef = useRef<BoardScene | null>(null)
   const [preset, setPreset] = useState(0)
   const [failed, setFailed] = useState(false)
+  const big = !!room.settings.big
   const ok = webglAvailable() && !failed
 
   useEffect(() => {
     if (!ok || !wrapRef.current) return
     let s: BoardScene
     try {
-      s = new BoardScene(wrapRef.current)
+      s = new BoardScene(wrapRef.current, big)
     } catch {
       setFailed(true)
       return
@@ -54,7 +55,7 @@ export function Board3D({ room, movable, onPick, onKick, shields, gifts, viewSea
       sceneRef.current = null
       s.dispose()
     }
-  }, [ok])
+  }, [ok, big])
 
   useEffect(() => {
     const s = sceneRef.current

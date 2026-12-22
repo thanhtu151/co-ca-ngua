@@ -8,7 +8,17 @@ export const GATE = 58 // ô "cửa chuồng" (ngôi sao) tính theo vị trí t
 export const STABLE = -1
 export const STAIR = 100 // bậc chuồng s được mã hoá thành 100 + s (s = 1..6)
 
+/** Kích thước bàn. Bàn 4 người là mặc định, bàn 6 người là hình lục giác */
+export interface Spec {
+  seats: number
+  horses: number
+  loop: number
+  gate: number
+  gifts: number[]
+}
+
 export interface Settings {
+  big: boolean // bàn 6 người
   exitOn1: boolean // gieo 1 cũng được ra quân
   noJump: boolean // không được nhảy qua đầu ngựa khác
   strictHome: boolean // lên chuồng kiểu VN: từ bậc s lên s+1 phải gieo đúng s+1
@@ -21,6 +31,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  big: false,
   exitOn1: false,
   noJump: true,
   strictHome: false,
@@ -66,6 +77,28 @@ export const HAND_MAX = 3
 // ô quà (chỉ số toàn cục trên vòng ngoài)
 export const GIFTS = [4, 10, 19, 25, 34, 40, 49, 55]
 
+export const SPEC4: Spec = { seats: SEATS, horses: HORSES, loop: LOOP, gate: GATE, gifts: GIFTS }
+export const SPEC6: Spec = { seats: 6, horses: 2, loop: 90, gate: 88, gifts: [4, 10, 19, 25, 34, 40, 49, 55, 64, 70, 79, 85] }
+export const specOf = (st: Pick<Settings, 'big'>) => (st.big ? SPEC6 : SPEC4)
+const gameSpec = (g: Game) => (g.horses.length > SEATS ? SPEC6 : SPEC4)
+
+/** Đổi bàn trong phòng chờ: dồn người sang ghế còn chỗ, thừa thì bỏ máy. Trả về false nếu quá đông người thật */
+export function setBoardSize(room: Room, big: boolean): boolean {
+  if (!!room.settings.big === big) return true
+  const n = specOf({ big }).seats
+  const seats = Array.from({ length: n }, (_, i) => room.seats[i] || null)
+  const extra = room.seats.slice(n).filter((s): s is Seat => !!s)
+  for (const s of extra.sort((a, b) => Number(!!a.bot) - Number(!!b.bot))) {
+    let i = seats.indexOf(null)
+    if (i < 0 && !s.bot) i = seats.findIndex((x) => x?.bot)
+    if (i >= 0) seats[i] = s
+    else if (!s.bot) return false
+  }
+  room.seats = seats
+  room.settings = { ...room.settings, big, winCount: big ? 1 : DEFAULT_SETTINGS.winCount, turnSeconds: big ? 20 : DEFAULT_SETTINGS.turnSeconds }
+  return true
+}
+
 export interface CardInfo {
   seat: number
   card: Card
@@ -101,14 +134,14 @@ export interface Room {
   game?: Game
 }
 
-export const COLOR_NAMES = ['Cam', 'Đỏ', 'Xanh', 'Tím']
+export const COLOR_NAMES = ['Cam', 'Đỏ', 'Xanh', 'Tím', 'Hồng', 'Lam']
 
-export function globalIndex(seat: number, rel: number) {
-  return (rel + SEG * seat) % LOOP
+export function globalIndex(seat: number, rel: number, loop = LOOP) {
+  return (rel + SEG * seat) % loop
 }
 
 export function onPath(pos: number) {
-  return pos >= 0 && pos <= GATE
+  return pos >= 0 && pos < STAIR
 }
 
 export function inStairs(pos: number) {
@@ -117,12 +150,13 @@ export function inStairs(pos: number) {
 
 /** Ai đang đứng ở ô vòng ngoài có chỉ số toàn cục g */
 export function occupantAt(game: Game, g: number): { seat: number; horse: number } | null {
-  for (let s = 0; s < SEATS; s++) {
+  const sp = gameSpec(game)
+  for (let s = 0; s < sp.seats; s++) {
     const hs = game.horses[s]
     if (!hs) continue
-    for (let h = 0; h < HORSES; h++) {
+    for (let h = 0; h < sp.horses; h++) {
       const p = hs[h]
-      if (onPath(p) && globalIndex(s, p) === g) return { seat: s, horse: h }
+      if (onPath(p) && globalIndex(s, p, sp.loop) === g) return { seat: s, horse: h }
     }
   }
   return null
@@ -138,6 +172,7 @@ export interface LegalMove {
 export function legalMoves(game: Game, seat: number, d: number, st: Settings): LegalMove[] {
   const res: LegalMove[] = []
   const mine = game.horses[seat]
+  const { horses: HORSES, gate: GATE, loop } = gameSpec(game)
   for (let h = 0; h < HORSES; h++) {
     const p = mine[h]
     let to = -999
@@ -181,7 +216,7 @@ export function legalMoves(game: Game, seat: number, d: number, st: Settings): L
     }
 
     if (onPath(to)) {
-      const occ = occupantAt(game, globalIndex(seat, to))
+      const occ = occupantAt(game, globalIndex(seat, to, loop))
       if (occ) {
         if (occ.seat === seat) continue
         if (st.safeStart && game.horses[occ.seat][occ.horse] === 0) continue
@@ -197,7 +232,8 @@ export function legalMoves(game: Game, seat: number, d: number, st: Settings): L
 
 /** Thắng khi đủ số ngựa đã vào chuồng (lên bậc) */
 export function hasWon(horses: number[], st: Settings) {
-  const need = Math.min(HORSES, Math.max(1, st.winCount || HORSES))
+  const n = specOf(st).horses
+  const need = Math.min(n, Math.max(1, st.winCount || n))
   return horses.filter(inStairs).length >= need
 }
 
@@ -207,8 +243,9 @@ function filledSeats(room: Room) {
 
 export function nextSeat(room: Room, from: number) {
   const seats = filledSeats(room)
-  for (let k = 1; k <= SEATS; k++) {
-    const s = (from + k) % SEATS
+  const n = room.seats.length
+  for (let k = 1; k <= n; k++) {
+    const s = (from + k) % n
     if (seats.includes(s)) return s
   }
   return from
@@ -224,20 +261,21 @@ export function seatName(room: Room, seat: number) {
 
 export function newGame(room: Room, now: number): Game {
   const seats = filledSeats(room)
+  const sp = specOf(room.settings)
   const first = seats[Math.floor(Math.random() * seats.length)]
   const g: Game = {
-    horses: Array.from({ length: SEATS }, () => Array(HORSES).fill(STABLE)),
+    horses: Array.from({ length: sp.seats }, () => Array(sp.horses).fill(STABLE)),
     turn: first,
     phase: 'roll',
     rem: [],
     bonus: false,
-    hands: [[], [], [], []],
-    shields: [false, false, false, false],
+    hands: Array.from({ length: sp.seats }, () => []),
+    shields: Array(sp.seats).fill(false),
     winner: -1,
     seq: 1,
     turnStartedAt: now,
     log: [],
-    kicks: [0, 0, 0, 0],
+    kicks: Array(sp.seats).fill(0),
   }
   addLog(g, `Ván mới bắt đầu. ${seatName(room, first)} đi trước.`)
   return g
@@ -332,7 +370,7 @@ function applyKick(room: Room, seat: number, kick: { seat: number; horse: number
 
 function maybeGift(room: Room, seat: number, pos: number) {
   const g = room.game!
-  if (!room.settings.items || !onPath(pos) || !GIFTS.includes(globalIndex(seat, pos))) return
+  if (!room.settings.items || !onPath(pos) || !gameSpec(g).gifts.includes(globalIndex(seat, pos, gameSpec(g).loop))) return
   const hand = g.hands[seat]
   if (hand.length >= HAND_MAX) {
     addLog(g, `${seatName(room, seat)} vào ô quà nhưng đã đủ ${HAND_MAX} thẻ.`)
@@ -384,10 +422,11 @@ export function cardTargets(room: Room, seat: number, card: Card): LegalMove[] {
   if (card === 'boost') return legalMoves(g, seat, 2, st).filter((m) => m.from !== STABLE)
   if (card === 'swap') {
     const out: LegalMove[] = []
+    const { gate: GATE, loop } = gameSpec(g)
     g.horses[seat].forEach((p, h) => {
       if (!(p >= 0 && p < GATE)) return
       for (let k = 1; k <= 8 && p + k <= GATE; k++) {
-        const occ = occupantAt(g, globalIndex(seat, p + k))
+        const occ = occupantAt(g, globalIndex(seat, p + k, loop))
         if (!occ) continue
         if (occ.seat === seat) break
         const op = g.horses[occ.seat][occ.horse]
@@ -465,31 +504,33 @@ export function doCard(room: Room, seat: number, card: Card, now: number, horse?
 }
 
 /** Điểm tiến độ để xếp hạng & cho bot */
-export function progress(pos: number) {
+export function progress(pos: number, loop = LOOP) {
   if (pos === STABLE) return 0
-  if (inStairs(pos)) return 60 + (pos - STAIR) * 2
+  if (inStairs(pos)) return loop + (pos - STAIR) * 2
   return pos + 1
 }
 
 export function scoreMove(room: Room, m: LegalMove): number {
   const g = room.game!
   const seat = g.turn
+  const { gate, gifts, loop } = gameSpec(g)
   let sc = 0
-  if (m.kick) sc += 50 + progress(g.horses[m.kick.seat][m.kick.horse])
+  if (m.kick) sc += 50 + progress(g.horses[m.kick.seat][m.kick.horse], loop)
   if (m.from === STABLE) sc += 30
   if (inStairs(m.to)) sc += 25 + (m.to - STAIR) * 2
-  if (m.to === GATE) sc += 20
-  if (room.settings.items && onPath(m.to) && GIFTS.includes(globalIndex(seat, m.to)) && g.hands[seat].length < HAND_MAX) sc += 12
-  sc += progress(m.to) - progress(m.from)
+  if (m.to === gate) sc += 20
+  if (room.settings.items && onPath(m.to) && gifts.includes(globalIndex(seat, m.to, loop)) && g.hands[seat].length < HAND_MAX) sc += 12
+  sc += progress(m.to, loop) - progress(m.from, loop)
   if (onPath(m.to) && dangerAt(room, seat, m.to)) sc -= 18
   return sc
 }
 
 function dangerAt(room: Room, seat: number, pos: number) {
   const g = room.game!
-  const gt = globalIndex(seat, pos)
+  const { loop } = gameSpec(g)
+  const gt = globalIndex(seat, pos, loop)
   for (let back = 1; back <= 6; back++) {
-    const occ = occupantAt(g, (gt - back + LOOP) % LOOP)
+    const occ = occupantAt(g, (gt - back + loop) % loop)
     if (occ && occ.seat !== seat) return true
   }
   return false
@@ -553,7 +594,7 @@ export function botCard(room: Room): { card: Card; horse?: number } | null {
   if (!hand.length) return null
   if (hand.includes('shield') && canUseCard(room, seat, 'shield') && g.horses[seat].some((p) => onPath(p) && p > 0 && dangerAt(room, seat, p))) return { card: 'shield' }
   if (hand.includes('boost') && canUseCard(room, seat, 'boost')) {
-    const t = cardTargets(room, seat, 'boost').find((m) => m.kick || m.to === GATE || inStairs(m.to))
+    const t = cardTargets(room, seat, 'boost').find((m) => m.kick || m.to === gameSpec(g).gate || inStairs(m.to))
     if (t) return { card: 'boost', horse: t.horse }
   }
   if (hand.includes('swap') && canUseCard(room, seat, 'swap')) {
@@ -579,8 +620,9 @@ export function rollDie() {
 /** Firebase bỏ mảng rỗng / phần tử null — chuẩn hoá lại khi đọc */
 export function normalizeRoom(raw: any): Room | null {
   if (!raw || typeof raw !== 'object') return null
+  const sp = specOf({ big: raw.settings?.big === true })
   const seats: (Seat | null)[] = []
-  for (let i = 0; i < SEATS; i++) seats.push(raw.seats?.[i] || null)
+  for (let i = 0; i < sp.seats; i++) seats.push(raw.seats?.[i] || null)
   const room: Room = {
     code: raw.code,
     hostId: raw.hostId,
@@ -593,21 +635,21 @@ export function normalizeRoom(raw: any): Room | null {
   if (raw.game) {
     const g = raw.game
     const horses: number[][] = []
-    for (let s = 0; s < SEATS; s++) {
+    for (let s = 0; s < sp.seats; s++) {
       const row: number[] = []
-      for (let h = 0; h < HORSES; h++) row.push(g.horses?.[s]?.[h] ?? STABLE)
+      for (let h = 0; h < sp.horses; h++) row.push(g.horses?.[s]?.[h] ?? STABLE)
       horses.push(row)
     }
     const kicks: number[] = []
-    for (let s = 0; s < SEATS; s++) kicks.push(g.kicks?.[s] ?? 0)
+    for (let s = 0; s < sp.seats; s++) kicks.push(g.kicks?.[s] ?? 0)
     room.game = {
       horses,
       turn: g.turn ?? 0,
       phase: g.phase || 'roll',
       rem: Array.isArray(g.rem) ? g.rem : g.rem ? Object.values(g.rem) : g.phase === 'move' && g.dice ? [g.dice] : [],
       bonus: 'bonus' in g ? !!g.bonus : g.dice === 6,
-      hands: [0, 1, 2, 3].map((i) => (g.hands?.[i] ? (Array.isArray(g.hands[i]) ? g.hands[i] : Object.values(g.hands[i])) : [])),
-      shields: [0, 1, 2, 3].map((i) => !!g.shields?.[i]),
+      hands: seats.map((_, i) => (g.hands?.[i] ? (Array.isArray(g.hands[i]) ? g.hands[i] : Object.values(g.hands[i])) : [])),
+      shields: seats.map((_, i) => !!g.shields?.[i]),
       lastCard: g.lastCard,
       winner: g.winner ?? -1,
       seq: g.seq || 0,

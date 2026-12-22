@@ -1,6 +1,6 @@
 # 🐴 Cờ Cá Ngựa — chơi online trong công ty
 
-Web cờ cá ngựa kiểu Việt Nam, 2–4 người, có bot, chạy trên **Vercel** (trang tĩnh) và đồng bộ phòng chơi qua **Firebase Realtime Database** (gói miễn phí đủ cho cả công ty).
+Web cờ cá ngựa kiểu Việt Nam, 2–6 người (bàn 4 người hoặc bàn lục giác 6 người), có bot, chạy trên **Vercel** (trang tĩnh) và đồng bộ phòng chơi qua **Firebase Realtime Database** (gói miễn phí đủ cho cả công ty).
 
 - Tạo phòng → gửi link → đồng nghiệp bấm vào là ngồi ghế. Ghế trống có thể cho bot ngồi.
 - Luật chỉnh được: gieo 1 cũng ra quân, cấm nhảy đầu ngựa, phải dừng đúng ô sao, ô xuất phát an toàn, lên chuồng chuẩn, thắng khi về 2/3/4 ngựa, thời gian mỗi lượt.
@@ -48,6 +48,7 @@ npm run dev          # http://localhost:5173 (chế độ chơi với bot)
 cp .env.example .env.local   # điền Firebase để thử online
 npm test             # kiểm thử luật: 576 ván ngẫu nhiên trên 96 tổ hợp luật + các ca đặc biệt
 npm run e2e          # kiểm thử đầu-cuối bằng Chrome thật + Firebase emulator (cần Java 21+ và Google Chrome; tự tải firebase-tools)
+npm run hex          # bàn 6 người: 2D, 3D, điện thoại và 5 người online (cùng yêu cầu như e2e)
 ```
 
 `npm run e2e` chạy: (1) 1 người + 3 bot trên một máy tới khi có người thắng; (2) 3 trình duyệt (1 cái giả lập điện thoại) + 1 bot vào cùng phòng online, một người đóng tab giữa ván, kiểm tra hết giờ tự đi, giao ghế cho bot, mọi máy thấy cùng trạng thái cuối, chơi ván mới. Ảnh chụp lưu ở `e2e/shots/`.
