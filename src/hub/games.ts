@@ -1,5 +1,6 @@
 // Danh mục game trong sảnh: đường dẫn riêng cho từng game
 import type { GameKind } from '../net/groom'
+import { HOMOT_NAME, HOMOT_PATH } from '../games/homot/name'
 
 export interface GameInfo {
   kind: GameKind | 'cangua'
@@ -14,11 +15,13 @@ export interface GameInfo {
 export const GAMES: GameInfo[] = [
   { kind: 'cangua', path: '/', name: 'Cờ Cá Ngựa', tagline: 'Đá ngựa, về chuồng, có bàn 3D và thẻ lật kèo', players: '2–4 người', emoji: '🐴', color: '#F59E2B' },
   { kind: 'oanquan', path: '/o-an-quan', name: 'Ô Ăn Quan', tagline: 'Rải quân, ăn quan, bàn 4 cạnh cho cả nhóm', players: '2–4 người', emoji: '🪨', color: '#2FA05A' },
-  { kind: 'homot', path: '/ho-mot', name: 'Hô Một!', tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
+  { kind: 'homot', path: HOMOT_PATH, name: HOMOT_NAME, tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
   { kind: 'keoco', path: '/keo-co', name: 'Kéo Co', tagline: 'Đấu đơn hay đấu đội, trái phải thật đều tay, hò dô ta nào!', players: '2–8 người', emoji: '💪', color: '#2D8FD5' },
+  { kind: 'baobo', path: '/nhay-bao-bo', name: 'Nhảy Bao Bố', tagline: 'Giữ lấy đà, thả để nhảy, né vũng bùn, ném vỏ chuối cản nhau', players: '2–8 người', emoji: '🦘', color: '#B5651D' },
   { kind: 'noitu', path: '/noi-tu', name: 'Nối Từ', tagline: 'Nối nhanh kẻo mất tim, chờ lượt vẫn nối để lấy đồ phá nhau', players: '2–8 người', emoji: '🐛', color: '#1F9E89' },
   { kind: 'datbom', path: '/dat-bom', name: 'Bom Dưa Hấu', tagline: 'Đặt bom phá sọt, bẫy nhau trong mê cung, thua rồi vẫn ném được', players: '2–4 người', emoji: '🍉', color: '#3E9B4F' },
+  { kind: 'tatlon', path: '/tat-lon', name: 'Tạt Lon', tagline: 'Ném dép cho lon đổ, chạy lên nhặt dép kẻo bị người canh tóm', players: '2–6 người', emoji: '🥫', color: '#C2622D' },
   { kind: 'masoi', path: '/ma-soi', name: 'Ma Sói Công Sở', tagline: 'Đêm xuống, ai là sói văn phòng? Bàn bạc rồi bỏ phiếu', players: '5–8 người', emoji: '🐺', color: '#3B3F8F' },
   { kind: 'giandiep', path: '/gian-diep', name: 'Ai Là Gián Điệp', tagline: 'Cả phòng chung một từ, có người lạc từ. Gợi ý khéo rồi lần ra!', players: '4–8 người', emoji: '🕵️', color: '#1F7F78' },
   { kind: 'vedoan', path: '/ve-doan', name: 'Vẽ Vời Đoán Ý', tagline: 'Một người vẽ, cả phòng đoán. Dân thiết kế vào đây', players: '2–8 người', emoji: '🎨', color: '#8A5CD1' },
@@ -26,6 +29,8 @@ export const GAMES: GameInfo[] = [
 
 /** Đường dẫn riêng của cờ cá ngựa, dùng được trên mọi tên miền */
 export const CANGUA_PATH = '/co-ca-ngua'
+/** Link cũ của game đã đổi tên, vẫn mở đúng game */
+export const OLD_PATHS: Record<string, string> = { '/ho-mot': HOMOT_PATH }
 /** Link của game đã gỡ, mở thì về sảnh */
 export const REMOVED_PATHS = ['/doan-nhac']
 /** Trang quản trị: xem ai đang chơi game nào (quyền xem do database.rules.json chặn) */
@@ -63,7 +68,7 @@ export function routeFor(pathname: string, search = '', hostname?: string): Rout
     if (isHubHost(hostname) && !new URLSearchParams(search).get('room')) return { page: 'hub' }
     return { page: 'game', info: cangua }
   }
-  const g = GAMES.find((x) => x.path === p)
+  const g = GAMES.find((x) => x.path === (OLD_PATHS[p] ?? p))
   return g ? { page: 'game', info: g } : { page: 'game', info: cangua }
 }
 

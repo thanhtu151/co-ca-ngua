@@ -12,6 +12,7 @@ import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
 import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
+import { HOMOT_CALL } from '../games/homot/name'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
@@ -23,6 +24,9 @@ import {
 } from '../games/giandiep'
 import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
+import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
+import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
+import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -86,7 +90,7 @@ const KINDS: Record<GameKind, KindCfg> = {
       <ul>
         <li>Mỗi người 7 lá. Đánh lá cùng hệ (Mai, Đào, Trúc, Sen) hoặc cùng số/cùng chức năng với lá trên cùng.</li>
         <li>Bỏ lượt, Đổi chiều, Thêm 2; Lì xì cho chọn hệ; Pháo +4 cho chọn hệ và người kế rút 4.</li>
-        <li>Không đánh được thì rút 1 lá. Còn 2 lá thì bấm “Hô Một!” trước khi đánh, quên hô mà bị bắt lỗi thì rút 2.</li>
+        <li>Không đánh được thì rút 1 lá. Còn 2 lá thì bấm “{HOMOT_CALL}” trước khi đánh, quên hô mà bị bắt lỗi thì rút 2.</li>
         <li>Ai hết bài trước thì thắng; những người còn lại xếp theo điểm bài trên tay.</li>
       </ul>
     ),
@@ -142,6 +146,25 @@ const KINDS: Record<GameKind, KindCfg> = {
       </ul>
     ),
   },
+  baobo: {
+    def: BaoBo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => bbDeadline(s as BBState),
+    defaults: { rounds: 3 },
+    rules: (
+      <ul>
+        <li>Mỗi chặng dài 60 mét, ai về trước được nhiều điểm hơn. Hết các chặng, ai nhiều điểm nhất thì vô địch.</li>
+        <li>Nhấn giữ phím cách (hoặc giữ nút trên điện thoại) để lấy đà rồi thả ra để nhảy. Giữ càng lâu nhảy càng xa, nhưng quá vạch đỏ thì ngã.</li>
+        <li>Mỗi giây chỉ cần nhấn khoảng một lần. Đập phím liên tục chỉ nhảy được bước ngắn, chậm hơn hẳn.</li>
+        <li>Nhấn lại đúng lúc vừa chạm đất thì được tính đúng nhịp, lần sau lấy đà nhanh hơn. Đúng nhịp liên tiếp thì càng nhanh.</li>
+        <li>Rơi vào vũng bùn thì mất hơn một giây để bò lên. Lỡ ngã thì nhấn vài cái để vùng dậy sớm.</li>
+        <li>Đáp trúng giỏ quà thì được vỏ chuối. Bấm phím → để ném xuống trước mặt người ngay phía trước bạn; đang dẫn đầu thì ném người bám sát nhất.</li>
+        <li>Khi có người về đích, mọi người còn 12 giây để về theo. Không kịp về thì chặng đó không có điểm.</li>
+      </ul>
+    ),
+  },
   noitu: {
     def: NoiTu,
     seats: 8,
@@ -180,6 +203,25 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Sọt vỡ có thể rơi ra đồ: thêm bom, bắn xa hơn, dép chạy nhanh, nón lá đỡ một lần, đá được bom.</li>
         <li>Từ 3 người, ai bị loại sẽ thành hồn ma chạy quanh sân và ném bom vào.</li>
         <li>Sau 70 giây, gạch rơi dần từ ngoài vào trong, nên đừng núp mãi ở góc.</li>
+      </ul>
+    ),
+  },
+  tatlon: {
+    def: TatLon,
+    seats: 6,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // trận chạy theo đồng hồ riêng trên bàn chơi
+    defaults: { minutes: DEFAULT_MINUTES },
+    rules: (
+      <ul>
+        <li>Một người canh lon, những người còn lại đứng sau vạch, mỗi người một đôi dép để ném cho lon đổ.</li>
+        <li>Lon đổ thì chạy lên nhặt dép đem về sau vạch. Người canh phải nhặt lon, đem về vòng phấn dựng lại rồi mới được bắt.</li>
+        <li>Lon đang dựng mà bạn ở ngoài vạch thì có thể bị bắt. Bị bắt là tới lượt bạn canh. Canh quá 40 giây thì tự đổi người.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để chạy, giữ chuột hoặc phím cách để ngắm rồi thả ra để ném. Điện thoại: cần gạt bên trái, giữ nút dép bên phải, kéo để đổi hướng.</li>
+        <li>Lúc không ném được, nút đó là chạy vọt. Chạm vào lon đang nằm thì sút nó đi xa hơn, tối đa 2 lần mỗi lượt lon đổ.</li>
+        <li>Trúng lon 1 điểm, mỗi chiếc dép đem về 2 điểm, người canh bắt được 1 người 3 điểm. 30 giây cuối nhân đôi điểm.</li>
+        <li>Hết dép mà không dám lên nhặt thì chờ 12 giây để được mượn một chiếc.</li>
       </ul>
     ),
   },
@@ -484,6 +526,9 @@ function GameRoomView({
   }, [pop])
   useEffect(() => (kind === 'vedoan' ? conn.onStrokes(setRawStrokes) : undefined), [conn, kind])
 
+  // giữ nguyên mảng khi danh sách không đổi, vì bàn chơi dùng nó trong vòng lặp hoạt cảnh
+  const absentKey = room ? room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : [])).join() : ''
+  const absentSeats = useMemo(() => (absentKey ? absentKey.split(',').map(Number) : []), [absentKey])
   const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
   const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
   const isHost = room?.hostId === myId
@@ -583,9 +628,15 @@ function GameRoomView({
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
 
+  // nhảy bao bố
+  const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
+  const sendRun = useCallback((seat: number, m: Parameters<GameConn['sendRun']>[1]) => conn.sendRun(seat, m), [conn])
+
   // đặt bom: mỗi hiệp một đường riêng
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
+
+  const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
 
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
@@ -749,6 +800,21 @@ function GameRoomView({
           onAction={(a: KCAction) => act(mySeat, a)}
         />
       )
+    else if (kind === 'baobo')
+      board = (
+        <BaoBoBoard
+          state={state as BBState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          onRuns={onRuns}
+          sendRun={sendRun}
+          onAction={(a: BBAction) => act(mySeat >= 0 ? mySeat : (state as BBState).players[0], a)}
+        />
+      )
     else if (kind === 'noitu')
       board = <NoiTuBoard state={state as NTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: NTAction) => act(mySeat, a)} />
     else if (kind === 'giandiep') {
@@ -782,6 +848,21 @@ function GameRoomView({
           arena={arena}
           clearArenas={clearArenas}
           onAction={(a: DBAction) => act(mySeat >= 0 ? mySeat : (state as DBState).players[0], a)}
+        />
+      )
+    else if (kind === 'tatlon')
+      board = (
+        <TatLonBoard
+          state={state as TLState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : []))}
+          arena={lonArena}
+          clearArenas={clearArenas}
+          onAction={(a: TLAction) => act(mySeat >= 0 ? mySeat : (state as TLState).players[0], a)}
         />
       )
     else if (kind === 'doannhac')
@@ -1119,6 +1200,29 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'baobo' && (
+              <div className="gh-opts">
+                <label>
+                  Số chặng
+                  <select
+                    value={Number(room.opts.rounds || 3)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 3, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n} chặng
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             {kind === 'noitu' && (
               <div className="gh-opts">
                 <label>
@@ -1178,6 +1282,29 @@ function GameRoomView({
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
                         thắng {n} hiệp
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'tatlon' && (
+              <div className="gh-opts">
+                <label>
+                  Thời gian trận
+                  <select
+                    value={Number(room.opts.minutes || DEFAULT_MINUTES)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, minutes: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {MINUTES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} phút
                       </option>
                     ))}
                   </select>

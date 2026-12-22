@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { HOMOT_PATH } from '../src/games/homot/name'
 import { isHubHost, routeFor } from '../src/hub/games'
 
 const kind = (r: ReturnType<typeof routeFor>) => (r.page !== 'game' ? r.page : r.info.kind)
@@ -21,10 +22,14 @@ describe('định tuyến sảnh', () => {
       expect(kind(routeFor('/admin', '', h))).toBe('admin')
       expect(kind(routeFor('/co-ca-ngua/', '', h))).toBe('cangua')
       expect(kind(routeFor('/o-an-quan', '', h))).toBe('oanquan')
+      expect(kind(routeFor(HOMOT_PATH, '', h))).toBe('homot')
+      expect(kind(routeFor('/ho-mot/', '?room=ABCD', h))).toBe('homot') // link cũ trước khi đổi tên
       expect(kind(routeFor('/ho-mot', '', h))).toBe('homot')
       expect(kind(routeFor('/bau-cua', '', h))).toBe('baucua')
       expect(kind(routeFor('/keo-co', '', h))).toBe('keoco')
       expect(kind(routeFor('/dat-bom', '', h))).toBe('datbom')
+      expect(kind(routeFor('/tat-lon', '', h))).toBe('tatlon')
+      expect(kind(routeFor('/nhay-bao-bo', '', h))).toBe('baobo')
       expect(kind(routeFor('/doan-nhac', '', h))).toBe('hub') // đã gỡ khỏi sảnh
       expect(kind(routeFor('/ma-soi', '', h))).toBe('masoi')
       expect(kind(routeFor('/ve-doan', '', h))).toBe('vedoan')

@@ -1,12 +1,13 @@
-// "Hô Một!" — game bỏ bài theo chủ đề Tết (4 hệ: Mai, Đào, Trúc, Sen).
+// Bài đổi hệ (homot) — game bỏ bài theo chủ đề Tết (4 hệ: Mai, Đào, Trúc, Sen).
 // Toàn bộ trạng thái là JSON thuần để lưu trên Firebase.
 //
-// Lưu ý về hợp đồng GameDef: turn() chỉ trả một ghế, nhưng 'call' (Hô Một) và 'catch' (Bắt lỗi)
+// Lưu ý về hợp đồng GameDef: turn() chỉ trả một ghế, nhưng 'call' (hô) và 'catch' (Bắt lỗi)
 // có thể gửi từ ghế KHÔNG tới lượt. apply() chấp nhận hai hành động này từ mọi ghế đang chơi;
 // các hành động còn lại ('play', 'draw', 'pass') chỉ hợp lệ với ghế đang tới lượt.
 //
 // Nhật ký (log) dùng ký hiệu @0..@3 thay cho tên ghế; giao diện thay bằng tên qua formatLog().
 
+import { HOMOT_CALL, HOMOT_NAME } from './name'
 import type { GameDef } from '../types'
 
 export type Suit = 'mai' | 'dao' | 'truc' | 'sen'
@@ -52,7 +53,7 @@ export interface HMState {
   dir: 1 | -1
   turn: number // -1 khi hết ván
   drawn: string // lá vừa rút có thể đánh ngay ('' nếu không có); chỉ của ghế đang tới lượt
-  called: boolean[] // 4 phần tử: đã hô "Một!"
+  called: boolean[] // 4 phần tử: đã hô
   winner: number // -1 nếu chưa xong
   last: HMLast
   log: string[]
@@ -225,7 +226,7 @@ export function apply(s0: HMState, seat: number, a: HMAction, rnd: () => number)
     if (!canCall(s, seat)) return null
     s.called[seat] = true
     setLast(s, seat, 'call')
-    log(s, `@${seat} hô "Một!".`)
+    log(s, `@${seat} hô "${HOMOT_CALL}".`)
     return s
   }
 
@@ -234,7 +235,7 @@ export function apply(s0: HMState, seat: number, a: HMAction, rnd: () => number)
     if (typeof target !== 'number' || target === seat || !catchable(s, target)) return null
     const got = drawCards(s, target, 2, rnd)
     setLast(s, seat, 'catch', { target, n: got.length })
-    log(s, `@${seat} bắt lỗi @${target} quên hô "Một!": @${target} rút ${got.length} lá.`)
+    log(s, `@${seat} bắt lỗi @${target} quên hô "${HOMOT_CALL}": @${target} rút ${got.length} lá.`)
     return s
   }
 
@@ -430,7 +431,7 @@ export function formatLog(line: string, names: string[]): string {
 
 export const HoMot: GameDef<HMState, HMAction> = {
   id: 'homot',
-  name: 'Hô Một!',
+  name: HOMOT_NAME,
   minPlayers: 2,
   maxPlayers: 4,
   newState: (seats, rnd) => newState(seats, rnd),

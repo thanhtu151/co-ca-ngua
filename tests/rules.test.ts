@@ -13,6 +13,8 @@ import { NoiTu } from '../src/games/noitu/logic'
 import { KeoCo } from '../src/games/keoco/logic'
 import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
+import { TatLon } from '../src/games/tatlon/logic'
+import { BaoBo } from '../src/games/baobo/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -269,6 +271,32 @@ describe('database rules', () => {
     await assertSucceeds(db('mallory').ref('gpull/KEOCO').once('value')) // người xem đọc được
   })
 
+  it('nhảy bao bố: mỗi người ghi cú nhảy của mình, ghế máy thì ai trong phòng cũng ghi thay được', async () => {
+    const g = BaoBo.newState([0, 1, 2], Math.random, { now: Date.now() - 24_000, bots: [2] })
+    const room: GRoom = { code: 'BAOBO', kind: 'baobo', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'M', bot: true }, null, null, null, null, null], opts: { rounds: 3 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/BAOBO').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/BAOBO').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BAOBO/' + u).set(TS))
+    const send = (u: string, seat: number, m: object = {}) => db(u).ref('gsack/BAOBO/' + seat).set({ k: g.t0, n: 5, t: 9000, x: 12.5, d: 2.8, o: 0, c: 1, i: 1, ...m })
+    await assertSucceeds(send('bob', 1))
+    await assertSucceeds(send('bob', 1, { p: [{ o: 0, x: 20, t: 9100 }] }))
+    await assertSucceeds(send('alice', 2, { n: 1, t: 0, x: 0, d: 0, p: [{ o: 1, x: 22, t: 9500 }] })) // ghế máy
+    await assertFails(send('alice', 1, { n: 6 }))
+    await assertFails(send('mallory', 1, { n: 6 }))
+    await assertFails(send('mallory', 2, { n: 6 }))
+    await assertFails(send('bob', 1, { n: 4 })) // không lùi lại được
+    await assertFails(send('bob', 1, { n: 6, k: g.t0 - 1 }))
+    await assertFails(send('bob', 1, { n: 6, x: 55 })) // nhanh quá mức có thể
+    await assertFails(send('bob', 1, { n: 6, d: 9 }))
+    await assertFails(send('bob', 1, { n: 6, t: 9e6 }))
+    await assertFails(send('bob', 1, { n: 6, z: 1 }))
+    await assertFails(send('bob', 1, { n: 6, p: [{ o: 0, x: 20 }] }))
+    await assertFails(db('bob').ref('gsack/BAOBO/1').remove())
+    await assertSucceeds(db('mallory').ref('gsack/BAOBO').once('value')) // người xem đọc được
+  })
+
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
     const g = DatBom.newState([0, 1, 2], Math.random, { now: Date.now() - 20_000, bots: [2] })
     const room: GRoom = { code: 'DATBM', kind: 'datbom', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'M', bot: true }, null, null, null, null, null], opts: { need: 2 }, g }
@@ -303,6 +331,39 @@ describe('database rules', () => {
     await db('bob').ref('gpresence/DATBM/bob').remove()
     await assertSucceeds(ev('alice', { y: 'd', by: 0 })) // Bình rớt mạng
     await assertSucceeds(db('mallory').ref('gbomb/DATBM').once('value'))
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('tạt lon: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = TatLon.newState([0, 1, 5], Math.random, { now: Date.now() - 20_000, bots: [5] })
+    const bot = { id: 'bot5x', name: 'M', bot: true }
+    const room: GRoom = { code: 'TATLN', kind: 'tatlon', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, bot, null, null], opts: { minutes: 3 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/TATLN').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/TATLN').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/TATLN/' + u).set(TS))
+    const base = 'glon/TATLN/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 6.5, y: 9.1, a: 24, v: 10.23, t: 900, k: 0, c: 1, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, k: 0, e: 'q', i: 1, x: 6.5, y: 8.6, u: -2.4, v: 0.1, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 5)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 5))
+    await assertFails(mv('bob', 1, { x: 40 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, {}, 'glon/TATLN/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('alice', { s: 5, e: 'b' }))
+    await assertFails(ev('alice'))
+    await assertFails(ev('mallory'))
+    await assertFails(ev('bob', { e: 'z' }))
+    await assertFails(ev('bob', { u: 99 }))
+    const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 's', x: 3 })
+    await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 's', x: 3 })) // không sửa được
+    await assertSucceeds(db('mallory').ref('glon/TATLN').once('value'))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
