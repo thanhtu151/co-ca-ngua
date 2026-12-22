@@ -265,7 +265,7 @@
           ".validate": "newData.isString()"
         },
         "kind": {
-          ".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo|tiphu|covua|bancung|cotuong|caulong|cuopco|banbi)$/)"
+          ".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo|tiphu|covua|bancung|cotuong|caulong|cuopco|banbi|sungnuoc)$/)"
         },
         "hostId": {
           ".validate": "newData.isString() && newData.val().length <= 64"
@@ -866,6 +866,96 @@
               },
               "i": {
                 ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9"
+              },
+              "$o": {
+                ".validate": false
+              }
+            }
+          },
+          "$o": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "gwater": {
+      "$code": {
+        ".read": "auth != null",
+        "$rid": {
+          ".write": "auth != null && !newData.exists() && (root.child('grooms/' + $code).child('hostId').val() === auth.uid || root.child('grooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/5/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/6/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/7/id').val() === auth.uid)",
+          ".validate": "$rid.length <= 16",
+          "m": {
+            "$seat": {
+              ".write": "auth != null && newData.exists() && root.child('grooms/' + $code + '/g/rid').val() === $rid && (root.child('grooms/' + $code + '/seats/' + $seat + '/id').val() === auth.uid || (root.child('grooms/' + $code + '/seats/' + $seat + '/id').val() !== null && !root.child('gpresence/' + $code + '/' + root.child('grooms/' + $code + '/seats/' + $seat + '/id').val()).exists() && (root.child('grooms/' + $code).child('hostId').val() === auth.uid || root.child('grooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/5/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/6/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/7/id').val() === auth.uid)))",
+              ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['x', 'y', 'a', 'v', 'f', 'g', 'h', 'w', 'k', 't'])",
+              "x": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 26"
+              },
+              "y": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 18"
+              },
+              "a": {
+                ".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 31"
+              },
+              "v": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 6"
+              },
+              "f": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 63"
+              },
+              "g": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+              },
+              "h": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+              },
+              "w": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+              },
+              "k": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999"
+              },
+              "t": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now - root.child('grooms/' + $code + '/g/t0').val() + 2000"
+              },
+              "$o": {
+                ".validate": false
+              }
+            }
+          },
+          "e": {
+            "$id": {
+              ".write": "auth != null && !data.exists() && newData.exists() && root.child('grooms/' + $code + '/g/rid').val() === $rid && (root.child('grooms/' + $code + '/seats/' + newData.child('s').val() + '/id').val() === auth.uid || (root.child('grooms/' + $code + '/seats/' + newData.child('s').val() + '/id').val() !== null && !root.child('gpresence/' + $code + '/' + root.child('grooms/' + $code + '/seats/' + newData.child('s').val() + '/id').val()).exists() && (root.child('grooms/' + $code).child('hostId').val() === auth.uid || root.child('grooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/5/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/6/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/7/id').val() === auth.uid)))",
+              ".validate": "$id.length <= 24 && newData.hasChildren(['s', 't', 'k', 'e'])",
+              "s": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
+              },
+              "t": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now - root.child('grooms/' + $code + '/g/t0').val() + 2000"
+              },
+              "k": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999"
+              },
+              "e": {
+                ".validate": "newData.isString() && newData.val().matches(/^[unqm]$/)"
+              },
+              "by": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 7"
+              },
+              "i": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9"
+              },
+              "x": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 26"
+              },
+              "y": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 18"
+              },
+              "u": {
+                ".validate": "newData.isNumber() && newData.val() >= -7 && newData.val() <= 33"
+              },
+              "v": {
+                ".validate": "newData.isNumber() && newData.val() >= -7 && newData.val() <= 25"
               },
               "$o": {
                 ".validate": false

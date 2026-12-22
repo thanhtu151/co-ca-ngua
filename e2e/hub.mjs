@@ -1359,6 +1359,158 @@ async function playFlagDrop() {
   await B.context().close()
 }
 
+/** Bắn Súng Nước: chuột, phím, cảm ứng, máy; mở lại trang và chủ phòng rời đi giữa trận */
+const waterNow = (P) => P.evaluate(() => window.__ccnNuoc?.())
+async function waterUntil(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const b = await waterNow(P); if (b && f(b)) return b; await sleep(50) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playWater() {
+  log('== Bắn Súng Nước: 3 người + 1 máy ==')
+  const { A, others } = await setup('/ban-sung-nuoc', 3, -1, 1)
+  const [B, C] = others // B: điện thoại nhỏ cảm ứng
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=1', '2')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/sungnuoc-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await waterUntil(A, (b) => b.t > -2500, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/sungnuoc-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
+  await waterUntil(A, (b) => b.t > 200, 'vào trận')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.sn-pad', '.sn-throw', '.sn-shoot', '.sn-moods', '.sn-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'nước: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const mid = async (q) => { const r = await B.locator(q).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
+  const [gx, gy] = await mid('.sn-pad'), [fx, fy] = await mid('.sn-shoot'), [tx, ty] = await mid('.sn-throw')
+
+  // chạy bằng phím và cần gạt, máy kia thấy theo
+  const s0 = (await waterNow(A)).pos
+  await A.keyboard.down('KeyS')
+  await touch('touchStart', [{ x: gx, y: gy, id: 1 }])
+  await touch('touchMove', [{ x: gx, y: gy + (s0[1].y > 9 ? -45 : 45), id: 1 }])
+  const moved = (i) => (x) => near(x.pos[i], s0[i], 0.7) === false || x.world.downs[i] > 0
+  await waterUntil(B, moved(0), 'A chạy bằng phím')
+  await waterUntil(A, moved(1), 'B chạy bằng cần gạt')
+  await sleep(250)
+  const [p, q] = await Promise.all([waterNow(A), waterNow(B)])
+  assert([0, 1, 2, 3].every((i) => p.world.downs[i] !== q.world.downs[i] || near(p.pos[i], q.pos[i], 1.4)), 'nước: hai máy thấy mọi người cùng chỗ')
+  await A.keyboard.up('KeyS')
+  // hai ngón cùng lúc: vừa chạy vừa bắn
+  await touch('touchStart', [{ x: gx, y: gy - 40, id: 1 }, { x: fx, y: fy, id: 2 }])
+  await touch('touchMove', [{ x: gx, y: gy - 40, id: 1 }, { x: fx + 40, y: fy, id: 2 }])
+  await waterUntil(A, (b) => b.look[1].fire || b.world.downs[1] > 0, 'A thấy B bắn', 5000)
+  assert(true, 'nước: điện thoại vừa chạy vừa bắn bằng hai cần')
+  await B.screenshot({ path: `${OUT}/sungnuoc-phone.png` })
+  await touch('touchEnd', [])
+
+  // khung vẽ không được dựng lại giữa trận (mỗi lần dựng là một khung hình trắng)
+  const top0 = await C.evaluate(() => scrollY)
+  const flash = await A.evaluate(() => new Promise((ok) => {
+    const cv = document.querySelector('.sn-field canvas')
+    const d = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')
+    let resets = 0
+    Object.defineProperty(cv, 'width', { configurable: true, get: () => d.get.call(cv), set: (v) => (resets++, d.set.call(cv, v)) })
+    setTimeout(() => (delete cv.width, ok(resets)), 1500)
+  }))
+  assert(!flash, 'nước: màn hình không bị nháy')
+
+  // A đuổi theo người gần nhất: chuột để ngắm, giữ để bắn; C bắn bằng phím cách; B chạm giữ để tự ngắm
+  const cv = await A.locator('.sn-field > canvas').boundingBox()
+  const seen = new Set()
+  const shots = {}
+  const poke = (type, pts) => touch(type, pts).catch(() => {}) // nhấc tay khi chưa chạm thì Chrome báo lỗi, bỏ qua
+  const end = Date.now() + 125_000
+  let held = '', n = 0
+  await C.keyboard.down('Space')
+  while (Date.now() < end && (await groom(A)).status !== 'over') {
+    const b = await waterNow(A)
+    n++
+    const me = b.pos[0]
+    const foe = [1, 2, 3].filter((i) => b.t > b.world.bornAt[i]).map((i) => ({ i, d: Math.hypot(b.pos[i].x - me.x, b.pos[i].y - me.y) })).sort((x, y) => x.d - y.d)[0]
+    const jar = [[13, 9], [1.6, 1.6], [24.4, 16.4], [24.4, 1.6], [1.6, 16.4]].map(([x, y]) => ({ x, y, d: Math.hypot(x - me.x, y - me.y) })).sort((x, y) => x.d - y.d)[0]
+    const dry = b.look[0].water < 20 || (seen.has('refilling') && b.look[0].water < 80)
+    if (dry) seen.add('refilling'); else seen.delete('refilling')
+    const to = dry ? jar : foe && b.pos[foe.i]
+    if (to) {
+      const f = dry ? to : { x: to.x, y: to.y - 0.42 }
+      await A.mouse.move(cv.x + Math.min(0.98, Math.max(0.02, (f.x - b.cam.x) / b.cam.w)) * cv.width, cv.y + Math.min(0.98, Math.max(0.02, (f.y - b.cam.y) / b.cam.h)) * cv.height)
+      const want = (dry ? jar.d > 1.2 : foe.d > 3) ? (n % 5 === 4 ? ['KeyW', 'KeyA', 'KeyS', 'KeyD'][n % 4] : Math.abs(to.x - me.x) > Math.abs(to.y - me.y) ? (to.x > me.x ? 'KeyD' : 'KeyA') : to.y > me.y ? 'KeyS' : 'KeyW') : ''
+      if (want !== held) { if (held) await A.keyboard.up(held); if (want) await A.keyboard.down(want); held = want }
+      if (!dry && foe.d < 5.5) { await A.mouse.down(); seen.add('mouse') } else await A.mouse.up()
+      if (!dry && foe.d < 5 && b.world.balloons[0] && n % 7 === 0) await A.keyboard.press('KeyE')
+    }
+    if (n % 12 === 3) await poke('touchStart', [{ x: fx, y: fy, id: 3 }])
+    if (n % 12 === 8) { await poke('touchEnd', []); await poke('touchStart', [{ x: tx, y: ty, id: 4 }]); await poke('touchEnd', []) }
+    if (n % 12 === 9) { await poke('touchStart', [{ x: gx, y: gy, id: 5 }]); await poke('touchMove', [{ x: gx + (n % 24 > 12 ? 40 : -40), y: gy + 20, id: 5 }]) }
+    if (n % 12 === 2) await poke('touchEnd', [])
+    if (n % 30 === 15) await A.keyboard.press('Digit' + (1 + (n % 6)))
+    if (n % 30 === 5) await B.locator('.sn-moods button').nth(n % 6).click({ timeout: 500 }).catch(() => {})
+    if (n % 10 === 0) { const k = ['KeyD', 'KeyS', 'KeyA', 'KeyW'][(n / 10) % 4]; await C.keyboard.down(k); setTimeout(() => C.keyboard.up(k).catch(() => {}), 900) }
+    if (n % 40 === 20) { await C.keyboard.up('Space'); await sleep(50) }
+    if (n % 40 === 30) await C.keyboard.down('Space')
+    for (const [k, ok] of [['fight', foe && foe.d < 4 && b.look[0].fire], ['down', b.t < b.world.bornAt[0] && b.world.downs[0]], ['balloon', b.world.shots.some((h) => b.t > h.t0 && b.t < h.t1 && Math.hypot(h.x - me.x, h.y - me.y) < 5)]])
+      if (ok && (shots[k] = (shots[k] || 0) + 1) <= 3) { await A.screenshot({ path: `${OUT}/sungnuoc-${k}${shots[k]}.png` }); await B.screenshot({ path: `${OUT}/sungnuoc-${k}${shots[k]}-phone.png` }) }
+    await sleep(60)
+  }
+  await C.keyboard.up('Space')
+  await A.mouse.up() // còn giữ chuột trên sân thì cú bấm sau vẫn thuộc về sân
+  assert(seen.has('mouse'), 'nước: bắn được bằng chuột')
+  const r = await groom(A)
+  assert(r.status === 'over', 'nước: hết giờ thì chốt trận')
+  await sleep(1200)
+  const all = await Promise.all([A, B, C].map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(all[0].g)), 'nước: ba máy cùng điểm ' + JSON.stringify(all[0].g.score))
+  const w = await Promise.all([A, B, C].map(waterNow))
+  assert(w.every((x) => JSON.stringify(x.world) === JSON.stringify(w[0].world)), 'nước: ba máy dựng ra cùng một trận')
+  const c = (e, i) => w[0].evs.filter((x) => x.e === e && (i === undefined || x.s === i)).length
+  log('  ướt sũng', c('u'), 'nhặt đồ', c('n'), 'ném bóng', c('q'), 'sự kiện', w[0].evs.length)
+  assert(c('u') > 0 && c('q', 1) > 0 && c('q', 0) > 0, 'nước: có người ướt sũng, ném được bóng bằng phím và nút')
+  assert(c('m', 0) > 0 && c('m', 1) > 0, 'nước: thả cảm xúc bằng phím và nút')
+  assert(JSON.stringify(all[0].g.score) === JSON.stringify(w[0].world.score), 'nước: điểm chốt đúng với diễn biến')
+  assert(!(await A.inputValue('.chat-form input')).trim() && (await C.evaluate(() => scrollY)) === top0, 'nước: phím chơi không lọt vào ô chat, không cuộn trang')
+  await A.screenshot({ path: `${OUT}/sungnuoc-over.png` })
+  await B.screenshot({ path: `${OUT}/sungnuoc-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  const t0 = Date.now()
+  await B.waitForFunction(() => window.__ccnGRoom?.status === 'lobby', null, { timeout: 5000 })
+  assert(true, `nước: về phòng chờ (${Date.now() - t0} ms)`)
+  for (const P of [A, B, C]) await P.context().close()
+}
+
+async function playWaterDrop() {
+  log('== Bắn Súng Nước: 8 ghế chia đội, mở lại trang, chủ phòng rời đi ==')
+  const { A, others } = await setup('/ban-sung-nuoc', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', 'team')
+  await A.selectOption('.gh-opts select >> nth=1', '2')
+  await sleep(400)
+  assert((await A.textContent('.gh-seat >> nth=1')).includes('Đội Xanh'), 'nước: phòng chờ ghi rõ đội')
+  await A.screenshot({ path: `${OUT}/sungnuoc-team-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await waterUntil(B, (b) => b.t > 9000, 'vào trận')
+  await A.screenshot({ path: `${OUT}/sungnuoc-team.png` })
+  await B.screenshot({ path: `${OUT}/sungnuoc-team-phone.png` })
+  const before = await waterNow(B)
+  await B.reload()
+  const back = await waterUntil(B, (b) => b.t > before.t + 500 && b.evs.length >= before.evs.length, 'B mở lại trang', 20000)
+  assert(back.rid === before.rid && (back.world.downs[1] !== before.world.downs[1] || near(back.pos[1], before.pos[1], 1.2)), 'nước: mở lại trang vẫn vào đúng trận, đúng chỗ')
+  await A.context().close()
+  const n = (await waterNow(B)).evs.length
+  await waterUntil(B, (b) => b.evs.length > n + 6, 'B chơi hộ các máy', 40000)
+  assert(true, 'nước: chủ phòng rời đi, máy vẫn chơi tiếp')
+  const end = Date.now() + 130_000
+  while (Date.now() < end && (await groom(B)).status !== 'over') await sleep(300)
+  const r = await groom(B)
+  assert(r.status === 'over', 'nước: chủ phòng rời đi, trận vẫn chốt ' + JSON.stringify(r.g.score))
+  await sleep(600)
+  await B.screenshot({ path: `${OUT}/sungnuoc-team-over-phone.png`, fullPage: true })
+  await B.context().close()
+}
+
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
 async function playSongsListen() {
   log('== Đoán Bài Hát: nghe và đoán ==')
@@ -1926,6 +2078,7 @@ async function playRich() {
   await A.click('.tp-guess button >> nth=2')
   await A.waitForFunction(() => document.querySelector('.tp-guess button.on'), null, { timeout: 3000 })
   await C.click('.tp-emos button >> nth=3')
+  if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   await A.waitForSelector('.tp-pl[data-seat="2"] .tp-emo', { timeout: 3000 })
   assert(true, 'tỉ phú: thả cảm xúc sang máy khác')
   // xây nhà bằng cách chạm
