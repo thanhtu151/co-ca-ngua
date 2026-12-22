@@ -4,6 +4,7 @@ import { Bunting, ChatBox } from '../App'
 import { getItem, setItem } from '../storage'
 import { connectGame, createGameRoom, ensureGameAuth, MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
 import { friendlyError, onlineEnabled, type ChatMsg } from '../net/store'
+import { useAway, useLobby } from '../net/useLobby'
 import type { GameDef } from '../games/types'
 import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
@@ -275,7 +276,14 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
       setBusy(true)
       try {
         const uid = await ensureGameAuth(kind)
-        setRoom({ conn: connectGame(kind, code, uid), code, me: uid })
+        setRoom({ conn: connectGame(kind, code, uid, (old) => ({
+            ...old,
+            hostId: uid,
+            createdAt: Date.now(),
+            status: 'lobby',
+            seats: [{ id: uid, name: getName().trim() || 'Người chơi' }, ...Array(MAX_GSEATS - 1).fill(null)],
+            g: undefined,
+          })), code, me: uid })
         const url = new URL(location.href)
         url.searchParams.set('room', code)
         history.replaceState(null, '', url)
@@ -415,7 +423,9 @@ function GameRoomView({
   const cfg = KINDS[kind]
   const [room, setRoom] = useState<GRoom | null | undefined>(undefined)
   const [present, setPresent] = useState<Set<string>>(new Set())
-  const [chat, setChat] = useState<ChatMsg[]>([])
+  const [allChat, setChat] = useState<ChatMsg[]>([])
+  // phòng được làm mới thì không hiện tin nhắn của nhóm trước
+  const chat = useMemo(() => allChat.filter((m) => m.t >= (room?.resetAt ?? 0)), [allChat, room?.resetAt])
   const [pop, setPop] = useState<ChatMsg | null>(null)
   const [now, setNow] = useState(conn.now())
   const [connOk, setConnOk] = useState(true)
@@ -424,7 +434,6 @@ function GameRoomView({
   const [copied, setCopied] = useState(false)
   const [rawStrokes, setRawStrokes] = useState<{ key: string; data: unknown }[]>([])
   const lastChatId = useRef<string | null>(null)
-  const joined = useRef(false)
 
   useEffect(() => conn.subscribe(setRoom), [conn])
   useEffect(() => conn.onPresence(setPresent), [conn])
@@ -475,26 +484,16 @@ function GameRoomView({
   }, [pop])
   useEffect(() => (kind === 'vedoan' ? conn.onStrokes(setRawStrokes) : undefined), [conn, kind])
 
-  // tự vào ghế trống khi mở link (một lần, khi phòng đang chờ)
-  useEffect(() => {
-    if (!room || joined.current) return
-    joined.current = true
-    if (room.status !== 'lobby' || room.seats.some((s) => s?.id === myId)) return
-    conn.mutate((r) => {
-      if (r.status !== 'lobby' || r.seats.some((s) => s?.id === myId)) return
-      const i = r.seats.slice(0, seatCount(kind, r.opts)).findIndex((s) => !s)
-      if (i < 0) return
-      r.seats[i] = { id: myId, name: myName }
-      return r
-    })
-  }, [room, conn, myId, myName, kind])
-
   const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
   const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
   const isHost = room?.hostId === myId
   const hostPresent = room ? present.has(room.hostId) : false
   const seatedPresent = room ? [...present].filter((id) => room.seats.some((s) => s && s.id === id)).sort() : []
   const driver = hostPresent ? isHost : seatedPresent[0] === myId
+
+  const away = useAway(present, room ? [room.hostId, ...room.seats.flatMap((s) => (s && !s.bot ? [s.id] : []))] : [], now, connOk)
+  const hostAway = !isHost && !!room && away(room.hostId) > 3000
+  const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
 
   // áp dụng hành động lên trạng thái chung (mọi máy dùng cùng luật)
   const act = useCallback(
@@ -913,12 +912,13 @@ function GameRoomView({
                       <button
                         className="btn xs ghost"
                         title="Rời ghế"
-                        onClick={() =>
+                        onClick={() => {
+                          if (s.id === myId) stand()
                           mutateLobby((r) => {
                             r.seats[i] = null
                             return r
                           })
-                        }
+                        }}
                       >
                         ✕
                       </button>
@@ -1244,7 +1244,7 @@ function GameRoomView({
                 Bắt đầu
               </button>
             ) : (
-              <p className="muted center">Đang chờ chủ phòng bắt đầu…</p>
+              <p className="muted center">{hostAway ? 'Chủ phòng đang vắng. Phòng vẫn giữ chỗ và đợi chủ phòng quay lại.' : 'Đang chờ chủ phòng bắt đầu…'}</p>
             )}
             <div className="gh-invite">
               Mời đồng nghiệp: gửi link <code>{link.replace(/^https?:\/\//, '')}</code>
@@ -1275,6 +1275,7 @@ function GameRoomView({
                 Về phòng chờ, chơi ván mới
               </button>
             )}
+            {room.status === 'over' && hostAway && <p className="muted center">Chủ phòng đang vắng. Đợi chủ phòng quay lại để chơi ván mới.</p>}
             {room.status === 'playing' && isHost && <EndButton onEnd={backToLobby} />}
             <ChatBox chat={chat} myId={myId} onSend={sendChat} />
             <div className="gh-legend" aria-hidden>

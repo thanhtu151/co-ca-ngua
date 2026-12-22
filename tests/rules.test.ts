@@ -129,6 +129,7 @@ d('database rules', () => {
     const seats = [...r.seats]
     seats[5] = { id: 'bob', name: 'Bob' }
     await assertSucceeds(ref('bob').set(serialize({ ...r, seats })))
+    await assertSucceeds(db('bob').ref(`presence/${r.code}/bob`).set(TS))
     // người lạ không giành được ghế đang có người
     await assertFails(ref('mallory').set(serialize({ ...r, seats: [...seats.slice(0, 5), { id: 'mallory', name: 'M' }] })))
     await assertFails(ref('alice').set(serialize({ ...r, seats: [...seats, { id: 'bot7', name: 'Máy', bot: true }] })))
@@ -355,6 +356,66 @@ d('database rules', () => {
     await assertFails(see('tu'))
     await assertSucceeds(db('tu').ref('admins/tu').remove())
   })
+
+  for (const [root, pres, seen] of [
+    ['rooms', 'presence', 'seen'],
+    ['grooms', 'gpresence', 'gseen'],
+  ] as const)
+    it(`${root}: phòng trống quá 10 phút thì người vào sau được làm mới, còn người hoặc chưa đủ giờ thì không`, async () => {
+      const code = 'RENEW'
+      const min = 60_000
+      const admin = (f: (r: (p: string) => ReturnType<ReturnType<typeof db>['ref']>) => Promise<unknown>) =>
+        env.withSecurityRulesDisabled(async (c) => void (await f((p) => c.database().ref(p) as never)))
+      const make = (hostId: string, extra: object = {}) => {
+        const base = { ...lobby(code, hostId), createdAt: Date.now() - 60 * min, ...extra }
+        if (root === 'rooms') return serialize(base as Room)
+        const { settings: _s, ...rest } = base
+        return serializeGRoom({ ...rest, kind: 'keoco', opts: { v: 1 }, seats: [...base.seats, null, null, null, null] } as GRoom)
+      }
+      const old = make('alice', { seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'Máy', bot: true }, null] })
+      const fresh = { ...make('carol'), resetAt: TS }
+      const setup = (ago: number | null, here: string[] = [], patch: object = {}) =>
+        admin(async (r) => {
+          await r(`${root}/${code}`).set({ ...old, status: 'playing', ...patch })
+          await r(`${seen}/${code}`).set(ago === null ? null : Date.now() - ago)
+          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, 1])) : null)
+        })
+      const take = () => db('carol').ref(`${root}/${code}`).set(fresh)
+      await setup(9 * min)
+      await assertFails(take())
+      await setup(11 * min, ['bob'])
+      await assertFails(take())
+      await setup(11 * min, ['alice'])
+      await assertFails(take())
+      // người xem không tính là còn thành viên
+      await setup(11 * min, ['dave', 'carol'])
+      await assertFails(db('carol').ref(`${root}/${code}`).set(make('carol'))) // thiếu mốc làm mới
+      await assertFails(db('carol').ref(`${root}/${code}`).set({ ...fresh, hostId: 'dave' }))
+      await assertSucceeds(take())
+      // vừa được làm mới thì người khác không giành lại được
+      await assertFails(db('dave').ref(`${root}/${code}`).set({ ...make('dave'), resetAt: TS }))
+      // phòng từ bản cũ chưa có mốc: tính theo lúc tạo
+      await setup(null)
+      await assertSucceeds(take())
+      await setup(null, [], { createdAt: Date.now() - 5 * min })
+      await assertFails(take())
+      // mốc rời phòng: chỉ thành viên ghi, đúng giờ máy chủ
+      await setup(11 * min)
+      await assertFails(db('mallory').ref(`${seen}/${code}`).set(TS))
+      await assertFails(db('bob').ref(`${seen}/${code}`).set(5))
+      await assertSucceeds(db('bob').ref(`${seen}/${code}`).set(TS))
+      await assertSucceeds(db('bob').ref(`${seen}/${code}`).onDisconnect().set(TS))
+
+      // phòng chờ: người mới ngồi được vào ghế người đã mất kết nối, trừ ghế chủ phòng và ghế máy
+      const sit = (i: number) => db('carol').ref(`${root}/${code}`).set({ ...old, seats: { ...old.seats, [i]: { id: 'carol', name: 'C' } } })
+      await setup(0, ['bob'], { status: 'lobby' })
+      await assertFails(sit(1))
+      await assertFails(sit(0))
+      await assertFails(sit(2))
+      await setup(0, [], { status: 'lobby' })
+      await assertFails(sit(0))
+      await assertSucceeds(sit(1))
+    })
 
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
     await createAs('alice', lobby('EEEEE', 'alice'))
