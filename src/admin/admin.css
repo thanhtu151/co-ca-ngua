@@ -1,0 +1,54 @@
+/* Trang quản trị (lớp ad-) */
+.ad { max-width: 980px; margin: 0 auto; padding: 20px 14px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ad-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.ad-head h1 { margin: 0; text-align: left; font-size: 1.8rem; }
+.ad-head nav { display: flex; gap: 8px; }
+.ad-head a { text-decoration: none; }
+.ad-live { margin: 2px 0 0; color: #5b4628; }
+.ad-live.off { color: #8f2219; font-weight: 700; }
+.ad-card, .ad-tile { background: var(--card); border: 2px solid var(--ink); border-radius: 18px; padding: 16px; min-width: 0; }
+.ad-card h2 { margin: 0 0 10px; font-size: 1.1rem; }
+.ad-card p { margin: 0; }
+.ad-card .muted { color: #6f5a3e; font-size: .9rem; }
+.ad-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ad-tile { display: flex; flex-direction: column; }
+.ad-tile span { font-weight: 700; }
+.ad-tile b { font-size: 2.6rem; line-height: 1.15; }
+.ad-tile small { color: #6f5a3e; }
+.ad-scroll { overflow-x: auto; }
+.ad table { width: 100%; border-collapse: collapse; }
+.ad th, .ad td { padding: 9px 8px; text-align: left; border-top: 1px solid var(--line); }
+.ad thead th { border-top: 0; font-size: .82rem; color: #6f5a3e; white-space: nowrap; }
+.ad tbody th { white-space: nowrap; }
+.ad-games td:not(.ad-barcol), .ad-games thead th:nth-child(n + 3) { text-align: right; font-variant-numeric: tabular-nums; width: 1%; white-space: nowrap; }
+.ad-games .zero { color: #6f5a3e; }
+.ad-games .zero th { font-weight: 500; }
+.ad-barcol { width: 45%; }
+.ad-bar { display: flex; align-items: center; gap: 8px; padding-right: 28px; }
+.ad-bar i { display: block; height: 14px; background: #2a78d6; border-radius: 0 4px 4px 0; transition: width .3s; }
+.ad-bar b { margin-right: -28px; font-variant-numeric: tabular-nums; }
+.ad-names { overflow-wrap: anywhere; min-width: 160px; }
+.ad-rooms td:nth-child(2), .ad-rooms td:nth-child(3), .ad-rooms td:nth-child(5) { white-space: nowrap; }
+.ad-quota { margin-bottom: 12px; }
+.ad-meter { height: 10px; margin-top: 6px; border-radius: 5px; background: #cde2fb; overflow: hidden; }
+.ad-meter i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: #2a78d6; }
+.ad-meter.hot { background: #f6d3d1; }
+.ad-meter.hot i { background: #d03b3b; }
+@media (max-width: 560px) {
+  .ad-tiles { gap: 8px; }
+  .ad-tile { padding: 10px; }
+  .ad-tile b { font-size: 2rem; }
+  .ad-tile small { display: none; }
+  .ad-card { padding: 14px 10px; }
+  .ad th, .ad td { padding: 9px 4px; font-size: .88rem; }
+  .ad thead th { font-size: .76rem; }
+  .ad-games thead th:nth-child(n) { white-space: normal; vertical-align: bottom; }
+  .ad-games .ad-barcol { width: 1%; text-align: right; }
+  .ad-bar { display: block; padding: 0; }
+  .ad-bar i { display: none; }
+  .ad-bar b { margin: 0; }
+  .ad-rooms td:nth-child(n) { white-space: normal; }
+  .ad-rooms th:nth-child(5), .ad-rooms td:nth-child(5) { display: none; }
+  .ad-names { min-width: 90px; }
+}
+@media (prefers-reduced-motion: reduce) { .ad-bar i { transition: none; } }

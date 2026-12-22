@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isHubHost, routeFor } from '../src/hub/games'
 
-const kind = (r: ReturnType<typeof routeFor>) => (r.page === 'hub' ? 'hub' : r.info.kind)
+const kind = (r: ReturnType<typeof routeFor>) => (r.page !== 'game' ? r.page : r.info.kind)
 
 describe('định tuyến sảnh', () => {
   it('tên miền cũ giữ "/" là cờ cá ngựa', () => {
@@ -18,6 +18,7 @@ describe('định tuyến sảnh', () => {
   it('đường dẫn riêng chạy trên mọi tên miền', () => {
     for (const h of ['co-ca-ngua-lilac.vercel.app', 'sanh-game.vercel.app']) {
       expect(kind(routeFor('/sanh', '', h))).toBe('hub')
+      expect(kind(routeFor('/admin', '', h))).toBe('admin')
       expect(kind(routeFor('/co-ca-ngua/', '', h))).toBe('cangua')
       expect(kind(routeFor('/o-an-quan', '', h))).toBe('oanquan')
       expect(kind(routeFor('/ho-mot', '', h))).toBe('homot')

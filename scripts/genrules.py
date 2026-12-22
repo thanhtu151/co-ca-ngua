@@ -83,10 +83,17 @@ groom = {
 gplayer = "auth != null && !data.exists() && newData.exists() && (" + " || ".join([f"(root.child('grooms/' + $code + '/g/performer').val() === {i} && root.child('grooms/' + $code + '/seats/{i}/id').val() === auth.uid)" for i in range(8)]) + ")"
 gturn = "root.child('grooms/' + $code + '/g/phase').val() === 'play' && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && newData.child('seat').val() === root.child('grooms/' + $code + '/g/performer').val()"
 
+# quản trị: máy nào ghi đúng adminKey (đặt tay trong Firebase Console, không ai đọc được) thì xem được danh sách người đang online.
+# Đổi hoặc xoá adminKey là mọi máy đã mở khoá mất quyền ngay.
+goodkey = "root.child('adminKey').isString() && root.child('adminKey').val().length >= 10"
+admin = "auth != null && " + goodkey + " && root.child('admins/' + auth.uid).val() === root.child('adminKey').val()"
+
 rules = {"rules": {
   ".read": False, ".write": False,
+  "adminKey": {".read": False, ".write": False},
+  "admins": {"$uid": {".write": "auth != null && $uid === auth.uid && (!newData.exists() || (" + goodkey + " && newData.val() === root.child('adminKey').val()))"}},
   "rooms": {"$code": room},
-  "presence": {"$code": {".read": "auth != null",
+  "presence": {".read": admin, "$code": {".read": "auth != null",
      "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
   "fx": {"$code": {".read": "auth != null",
      ".write": "auth != null && newData.exists() && root.child('rooms/' + $code).exists()",
@@ -105,7 +112,7 @@ rules = {"rules": {
        "t": num,
        "$o": no}}},
   "grooms": {"$code": groom},
-  "gpresence": {"$code": {".read": "auth != null",
+  "gpresence": {".read": admin, "$code": {".read": "auth != null",
      "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
   "gchat": {"$code": {".read": "auth != null",
      "$id": {".write": "auth != null && !data.exists() && newData.exists() && " + gmember("root.child('grooms/' + $code)"),

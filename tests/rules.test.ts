@@ -244,6 +244,35 @@ d('database rules', () => {
     await assertSucceeds(db('bob').ref('gnotes/DNHAC').remove()) // người trong phòng dọn được để sang lượt
   })
 
+  it('chỉ máy nhập đúng mật khẩu quản trị mới xem được toàn bộ người đang online', async () => {
+    const key = (v: unknown) => env.withSecurityRulesDisabled(async (c) => c.database().ref('adminKey').set(v))
+    const see = (u?: string) => Promise.all(['presence', 'gpresence'].map((p) => db(u).ref(p).once('value')))
+    // chưa đặt mật khẩu: không ai mở được, kể cả ghi giá trị rỗng
+    await key(null)
+    await assertFails(see('tu'))
+    await assertFails(db('tu').ref('admins/tu').set('bat-ky-gi-do'))
+    // mật khẩu quá ngắn hoặc không phải chuỗi: coi như chưa đặt
+    await key('ngan')
+    await assertFails(db('tu').ref('admins/tu').set('ngan'))
+    await key(1234567890123)
+    await assertFails(db('tu').ref('admins/tu').set(1234567890123))
+    await key('mat-khau-rat-dai')
+    await assertFails(db('tu').ref('admins/tu').set('sai-mat-khau-roi'))
+    await assertFails(see('tu'))
+    await assertFails(db('mallory').ref('admins/tu').set('mat-khau-rat-dai')) // mở khoá hộ người khác
+    await assertSucceeds(db('tu').ref('admins/tu').set('mat-khau-rat-dai'))
+    await assertSucceeds(see('tu'))
+    await assertFails(see('mallory'))
+    await assertFails(see())
+    // không ai đọc hay đổi được mật khẩu, không liệt kê được phòng
+    for (const p of ['adminKey', 'admins', 'admins/tu', 'rooms', 'grooms']) await assertFails(db('tu').ref(p).once('value'))
+    await assertFails(db('tu').ref('adminKey').set('mat-khau-moi-ne'))
+    // đổi mật khẩu thì máy cũ mất quyền; tự khoá lại được
+    await key('mat-khau-da-doi')
+    await assertFails(see('tu'))
+    await assertSucceeds(db('tu').ref('admins/tu').remove())
+  })
+
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
     await createAs('alice', lobby('EEEEE', 'alice'))
     await assertSucceeds(db('alice').ref('presence/EEEEE/alice').set(TS))

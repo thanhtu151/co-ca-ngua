@@ -1,6 +1,6 @@
 // Sảnh game: 3 game mới chơi online nhiều trình duyệt trên Firebase emulator
 import { chromium } from 'playwright-core'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 const BASE = (process.env.BASE || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const OUT = 'e2e/shots/hub'
 mkdirSync(OUT, { recursive: true })
@@ -563,6 +563,56 @@ async function playSongs() {
   await A.context().close(); await B.context().close()
 }
 
+/** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
+async function playAdmin() {
+  log('== Trang quản trị ==')
+  const dbUrl = (p) => `http://127.0.0.1:9000/${p}.json?ns=demo-cacangua`
+  // emulator chỉ nạp luật cho namespace mặc định, nên nạp luật thật cho namespace của bản thử
+  const rules = await fetch(dbUrl('.settings/rules'), { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: readFileSync('database.rules.json', 'utf8') })
+  assert(rules.ok, 'quản trị: nạp luật database thật')
+  const put = await fetch(dbUrl('adminKey'), { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify('mat-khau-thu-nghiem') })
+  assert(put.ok, 'quản trị: đặt adminKey như trong Firebase Console')
+  const T = await player('Tu')
+  await T.goto(BASE + '/admin')
+  await T.waitForSelector('input[type=password]', { timeout: 20000 })
+  assert((await T.locator('.ad').count()) === 0, 'quản trị: chưa nhập mật khẩu thì không thấy số liệu')
+  await T.fill('input[type=password]', 'sai-mat-khau-roi')
+  await T.click('text=Mở trang quản trị')
+  await T.waitForSelector('.error')
+  await T.screenshot({ path: `${OUT}/admin-login.png` })
+  await T.fill('input[type=password]', 'mat-khau-thu-nghiem')
+  await T.click('text=Mở trang quản trị')
+  await T.waitForSelector('.ad')
+  const cells = (k) => T.locator(`tr[data-kind=${k}] td:not(.ad-barcol)`).allTextContents().then((x) => x.join(','))
+  const wait = async (f, m) => {
+    for (let i = 0; i < 50; i++) { if (await f()) return assert(true, m); await sleep(200) }
+    assert(false, m)
+  }
+  assert((await cells('keoco')) === '0,0,0', 'quản trị: chưa ai chơi thì hiện 0')
+  // Kéo Co 2 người đang đấu, cờ cá ngựa 2 người ở phòng chờ
+  const K = await setup('/keo-co', 2)
+  const C = await setup('/', 2)
+  await wait(async () => (await cells('keoco')) === '0,2,0' && (await cells('cangua')) === '0,2,0', 'quản trị: hai phòng chờ, mỗi phòng 2 người')
+  await K.A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await wait(async () => (await cells('keoco')) === '2,0,0', 'quản trị: bắt đầu ván thì chuyển sang đang chơi')
+  assert((await T.textContent('.ad-rooms')).includes(K.code), 'quản trị: thấy mã phòng đang chơi')
+  await T.screenshot({ path: `${OUT}/admin.png`, fullPage: true })
+  await T.setViewportSize({ width: 390, height: 844 })
+  assert(await T.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.ad-scroll')].every((x) => x.scrollWidth <= x.clientWidth)), 'quản trị: vừa màn hình điện thoại')
+  await T.screenshot({ path: `${OUT}/admin-phone.png`, fullPage: true })
+  await K.others[0].context().close()
+  await wait(async () => (await cells('keoco')) === '1,0,0', 'quản trị: một người đóng trang thì số giảm ngay')
+  await K.A.context().close()
+  await wait(async () => (await cells('keoco')) === '0,0,0', 'quản trị: phòng bỏ dở không còn tính là đang chơi')
+  await T.reload()
+  await T.waitForSelector('.ad', { timeout: 20000 })
+  assert(true, 'quản trị: mở lại trang không phải nhập lại mật khẩu')
+  await T.click('text=Khoá máy này')
+  await T.waitForSelector('input[type=password]')
+  assert(true, 'quản trị: khoá lại được')
+  for (const P of [C.A, ...C.others, T]) await P.context().close()
+}
+
 try {
   // trang chủ cờ cá ngựa có dải sảnh, link sang game khác
   const H = await player('home')
@@ -585,6 +635,8 @@ try {
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
+  // chạy cuối vì nạp luật thật cho cả emulator
+  if (!process.env.ONLY || process.env.ONLY === 'admin') await playAdmin()
 } catch (e) {
   ok = false
   console.log(e)
