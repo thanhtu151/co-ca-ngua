@@ -1,6 +1,9 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, connectAuthEmulator, type Auth } from 'firebase/auth'
+import { CLOUD_CODE, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import {
+  cloudDb,
+  cloudNow,
   getDatabase,
   push,
   update,
@@ -13,7 +16,7 @@ import {
   set,
   serverTimestamp,
   type Database,
-} from 'firebase/database'
+} from './rtdb'
 
 /** Thông báo thân thiện khi máy chủ quá tải / mất mạng */
 export const BUSY_MSG = 'Máy chủ đang đông người chơi, bạn thử lại sau ít phút nhé.'
@@ -128,8 +131,9 @@ export function watchConnected(cb: (c: boolean) => void): () => void {
 }
 
 let authPromise: Promise<string> | null = null
-/** Đăng nhập ẩn danh (mỗi trình duyệt một mã cố định); trả về uid */
-export function ensureAuth(): Promise<string> {
+/** Đăng nhập ẩn danh (mỗi trình duyệt một mã cố định); trả về uid. Không có mã phòng = sắp tạo phòng mới. */
+export function ensureAuth(code?: string): Promise<string> {
+  if (code ? isCloudCode(code) : cloudHosts('cangua')) return cloudUid()
   if (!authPromise) {
     if (!auth) {
       auth = getAuth(getApp())
@@ -152,35 +156,39 @@ function clone<T>(x: T): T {
   return JSON.parse(JSON.stringify(x))
 }
 
-export function randomCode() {
+export function randomCode(length = 5) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let s = ''
-  const a = new Uint32Array(5)
+  const a = new Uint32Array(length)
   crypto.getRandomValues(a)
   for (const v of a) s += chars[v % chars.length]
   return s
 }
 
-/** Tạo phòng online mới; trả về mã phòng */
-export async function createOnlineRoom(uid: string, make: (code: string) => Room): Promise<string> {
-  const d = getDb()
-  try {
-    // giới hạn tạo phòng (luật database: mỗi người tối đa 1 phòng / 8 giây)
-    await withTimeout(set(ref(d, 'limits/' + uid), serverTimestamp()), 12000, BUSY_MSG).catch((e) => {
+/** Ghi phòng mới vào nhánh `branch`, trên Cloudflare hoặc Firebase; trả về mã phòng */
+export async function createRoom(branch: 'rooms' | 'grooms', firebase: (() => Database) | null, uid: string, make: (code: string) => object): Promise<string> {
+  // giới hạn tạo phòng (luật database: mỗi người tối đa 1 phòng / 8 giây)
+  const mark = (d: Database) =>
+    withTimeout(set(ref(d, 'limits/' + uid), serverTimestamp()), 12000, BUSY_MSG).catch((e) => {
       if (/permission|denied/i.test(String(e?.message))) throw new Error('Bạn vừa tạo phòng, đợi vài giây rồi thử lại nhé.')
       throw e
     })
+  try {
+    if (firebase) await mark(firebase())
     for (let i = 0; i < 5; i++) {
-      const code = randomCode()
-      const res = await withTimeout(
-        runTransaction(ref(d, 'rooms/' + code), (cur) => {
-          if (cur) return // đã tồn tại → huỷ
-          return serialize(make(code))
-        }),
-        12000,
-        BUSY_MSG,
-      )
-      if (res.committed) return code
+      const code = randomCode(firebase ? 5 : CLOUD_CODE)
+      const d = firebase ? firebase() : cloudDb(code)
+      try {
+        if (!firebase) await mark(d)
+        const res = await withTimeout(
+          runTransaction(ref(d, `${branch}/${code}`), (cur) => (cur ? undefined : make(code))),
+          12000,
+          BUSY_MSG,
+        )
+        if (res.committed) return code
+      } finally {
+        if (!firebase) releaseCloudRoom(code)
+      }
     }
   } catch (e) {
     const m = String((e as Error)?.message || '')
@@ -189,16 +197,23 @@ export async function createOnlineRoom(uid: string, make: (code: string) => Room
   throw new Error('Không tạo được phòng, thử lại nhé.')
 }
 
+/** Tạo phòng online mới; trả về mã phòng */
+export function createOnlineRoom(uid: string, make: (code: string) => Room): Promise<string> {
+  return createRoom('rooms', cloudHosts('cangua') ? null : getDb, uid, (code) => serialize(make(code)))
+}
+
 /** `renewed`: phòng chờ mới thay cho phòng cũ đã bỏ trống quá lâu */
 export function connectOnline(code: string, myId: string, renewed: (old: Room) => Room): RoomConn {
-  const d = getDb()
+  const cloud = isCloudCode(code) ? cloudDb(code) : null
+  const d = cloud || getDb()
+  const now = () => (cloud ? cloudNow(cloud) : Date.now() + offset)
   const roomRef = ref(d, 'rooms/' + code)
   const errSubs = new Set<(m: string) => void>()
   const life = keepPresence(
     d,
     { room: 'rooms/' + code, presence: 'presence/' + code, seen: 'seen/' + code },
     myId,
-    () => Date.now() + offset,
+    now,
     (old) => serialize(renewed(normalizeRoom(old)!)),
   )
 
@@ -226,7 +241,7 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
         errSubs.forEach((cb) => cb(m))
       }
     },
-    onConnected: watchConnected,
+    onConnected: cloud ? (cb) => onValue(ref(cloud, '.info/connected'), (s) => cb(s.val() === true)) : watchConnected,
     onError(cb) {
       errSubs.add(cb)
       return () => errSubs.delete(cb)
@@ -282,9 +297,7 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
         () => {},
       )
     },
-    now() {
-      return Date.now() + offset
-    },
+    now,
     close() {
       // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
       life.close(() =>
@@ -294,6 +307,7 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
           return r
         }),
       )
+      if (cloud) releaseCloudRoom(code)
     },
   }
   return conn

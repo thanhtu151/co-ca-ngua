@@ -275,7 +275,7 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
       setErr('')
       setBusy(true)
       try {
-        const uid = await ensureGameAuth(kind)
+        const uid = await ensureGameAuth(kind, code)
         setRoom({ conn: connectGame(kind, code, uid, (old) => ({
             ...old,
             hostId: uid,

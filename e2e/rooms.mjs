@@ -8,9 +8,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const errors = []
 let ok = true
 const assert = (c, m) => { if (!c) { ok = false; throw new Error('SAI: ' + m) } else console.log(new Date().toISOString().slice(11, 19), '  ✓', m) }
+const url = (p) => (process.env.CLOUD ? `${process.env.CLOUD}/debug/${p}` : `http://127.0.0.1:9000/${p}.json?ns=demo-cacangua`)
 const api = (p, method = 'GET', body) =>
-  fetch(`http://127.0.0.1:9000/${p}.json?ns=demo-cacangua`, { method, headers: { Authorization: 'Bearer owner' }, body }).then((r) => { if (!r.ok) throw new Error(p + ' ' + r.status); return r.json() })
-await api('.settings/rules', 'PUT', readFileSync('database.rules.json', 'utf8'))
+  fetch(url(p), { method, headers: { Authorization: 'Bearer owner' }, body }).then((r) => { if (!r.ok) throw new Error(p + ' ' + r.status); return r.json() })
+if (!process.env.CLOUD) await api('.settings/rules', 'PUT', readFileSync('database.rules.json', 'utf8'))
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--mute-audio'] })
 
 async function person(name) {

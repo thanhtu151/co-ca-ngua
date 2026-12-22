@@ -5,6 +5,8 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, connectAuthEmulator } from 'firebase/auth'
 import {
+  cloudDb,
+  cloudNow,
   getDatabase,
   connectDatabaseEmulator,
   ref,
@@ -22,8 +24,9 @@ import {
   serverTimestamp,
   type Database,
   type DataSnapshot,
-} from 'firebase/database'
-import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
+} from './rtdb'
+import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyError, type ChatMsg } from './store'
+import { cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { keepPresence } from './life'
 
 export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom'
@@ -149,7 +152,9 @@ export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db:
   })
 }
 
-export function ensureGameAuth(kind: GameKind): Promise<string> {
+/** Không có mã phòng = sắp tạo phòng mới */
+export function ensureGameAuth(kind: GameKind, code?: string): Promise<string> {
+  if (code ? isCloudCode(code) : cloudHosts(kind)) return cloudUid()
   return backend(kind).auth
 }
 
@@ -189,27 +194,8 @@ export function serializeGRoom(r: GRoom) {
   return plain
 }
 
-export async function createGameRoom(kind: GameKind, uid: string, make: (code: string) => GRoom): Promise<string> {
-  const b = backend(kind)
-  try {
-    await withTimeout(set(ref(b.db, 'limits/' + uid), serverTimestamp()), 12000, BUSY_MSG).catch((e) => {
-      if (/permission|denied/i.test(String(e?.message))) throw new Error('Bạn vừa tạo phòng, đợi vài giây rồi thử lại nhé.')
-      throw e
-    })
-    for (let i = 0; i < 5; i++) {
-      const code = randomCode()
-      const res = await withTimeout(
-        runTransaction(ref(b.db, 'grooms/' + code), (cur) => (cur ? undefined : serializeGRoom(make(code)))),
-        12000,
-        BUSY_MSG,
-      )
-      if (res.committed) return code
-    }
-  } catch (e) {
-    const m = String((e as Error)?.message || '')
-    throw new Error(m.startsWith('Bạn vừa') ? m : friendlyError(e))
-  }
-  throw new Error('Không tạo được phòng, thử lại nhé.')
+export function createGameRoom(kind: GameKind, uid: string, make: (code: string) => GRoom): Promise<string> {
+  return createRoom('grooms', cloudHosts(kind) ? null : () => backend(kind).db, uid, (code) => serializeGRoom(make(code)))
 }
 
 export interface GStroke {
@@ -272,8 +258,10 @@ export interface GameConn {
 
 /** `renewed`: phòng chờ mới thay cho phòng cũ đã bỏ trống quá lâu */
 export function connectGame(kind: GameKind, code: string, myId: string, renewed: (old: GRoom) => GRoom): GameConn {
-  const b = backend(kind)
-  const d = b.db
+  const cloud = isCloudCode(code) ? cloudDb(code) : null
+  const b = cloud ? null : backend(kind)
+  const d = cloud || b!.db
+  const now = () => (b ? Date.now() + b.offset : cloudNow(cloud!))
   const roomRef = ref(d, 'grooms/' + code)
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
@@ -282,7 +270,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
     d,
     { room: 'grooms/' + code, presence: 'gpresence/' + code, seen: 'gseen/' + code },
     myId,
-    () => Date.now() + b.offset,
+    now,
     (old) => serializeGRoom(renewed(normalizeGRoom(old)!)),
   )
   const conn: GameConn = {
@@ -305,6 +293,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
       }
     },
     onConnected(cb) {
+      if (!b) return onValue(ref(d, '.info/connected'), (s) => cb(s.val() === true))
       b.connSubs.add(cb)
       cb(b.connected)
       return () => b.connSubs.delete(cb)
@@ -446,9 +435,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
         remove(ref(d, `gbomb/${code}/${rid}`)).catch(() => {})
       }
     },
-    now() {
-      return Date.now() + b.offset
-    },
+    now,
     close() {
       // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
       life.close(() =>
@@ -458,6 +445,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
           return r
         }),
       )
+      if (cloud) releaseCloudRoom(code)
     },
   }
   return conn

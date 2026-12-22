@@ -14,7 +14,10 @@
     "rules": "npx -y firebase-tools@14.27.0 emulators:exec --only database --project demo-cacangua 'npx vitest run tests/rules.test.ts'",
     "rooms": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/rooms.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "hex": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hex.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
-    "hub": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hub.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh"
+    "hub": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hub.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
+    "cloud:build": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 VITE_CF_URL=http://127.0.0.1:8787 VITE_CF_GAMES=all vite build",
+    "cloud": "npm run cloud:build && E2E_SCRIPT=${E2E_SCRIPT:-e2e/hub.mjs} ./e2e/cloud.sh",
+    "cloud:deploy": "tsc -p worker && wrangler deploy -c worker/wrangler.jsonc"
   },
   "dependencies": {
     "firebase": "13.5.1",
@@ -23,6 +26,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@firebase/rules-unit-testing": "6.0.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
@@ -34,6 +38,7 @@
     "typescript": "7.0.2",
     "vite": "8.4.4",
     "vite-plugin-singlefile": "2.3.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "^4.176.2"
   }
 }

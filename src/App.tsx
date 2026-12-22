@@ -78,7 +78,7 @@ export default function App() {
     setErr('')
     setBusy(true)
     try {
-      const uid = await ensureAuth()
+      const uid = await ensureAuth(code)
       const conn = connectOnline(code, uid, (old) => {
         // giữ luật và cỡ bàn của phòng cũ
         const fresh = emptyRoom(code, { id: uid, name: getItem('ccn_name')?.trim() || 'Người chơi' })

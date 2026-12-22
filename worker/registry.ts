@@ -1,0 +1,107 @@
+// Sổ chung (một Durable Object duy nhất): chống tạo phòng hàng loạt, và gom số người chơi cho trang /admin.
+import { DurableObject } from 'cloudflare:workers'
+import type { Node } from '../src/net/tree'
+import type { Env } from './index'
+
+export interface RoomInfo {
+  kind: string
+  status: string
+  seats: Node
+  people: Record<string, number>
+}
+
+const STALE_MS = 86400_000
+
+async function sign(secret: string): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('xom-game-admin')))
+  return [...h].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export class Registry extends DurableObject<Env> {
+  private creates = new Map<string, number[]>()
+  private fails = new Map<string, number[]>()
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'))
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
+  }
+
+  /** Mỗi người 3 phòng trong 24 giây; mỗi địa chỉ mạng 60 phòng trong 10 phút (cả công ty chung một địa chỉ) */
+  allowCreate(uid: string, ip: string): boolean {
+    return this.under(this.creates, 'u' + uid, 3, 24_000) && this.under(this.creates, 'i' + ip, 60, 600_000)
+  }
+
+  private under(m: Map<string, number[]>, key: string, max: number, ms: number): boolean {
+    const now = Date.now()
+    if (m.size > 5000) m.clear()
+    const list = (m.get(key) || []).filter((t) => t > now - ms)
+    if (list.length >= max) return false
+    m.set(key, [...list, now])
+    return true
+  }
+
+  report(code: string, info: string): void {
+    if (info) this.ctx.storage.sql.exec('INSERT OR REPLACE INTO rooms VALUES (?, ?, ?)', code, info, Date.now())
+    else this.ctx.storage.sql.exec('DELETE FROM rooms WHERE code = ?', code)
+    this.tell(JSON.stringify({ t: 'room', code, info: info ? JSON.parse(info) : null }))
+  }
+
+  private tell(text: string) {
+    for (const ws of this.ctx.getWebSockets('in')) {
+      try {
+        ws.send(text)
+      } catch {
+        /* vừa đứt */
+      }
+    }
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const { 0: client, 1: server } = new WebSocketPair()
+    const token = new URL(req.url).searchParams.get('token') || ''
+    if (token && (await this.valid(token))) {
+      this.ctx.acceptWebSocket(server, ['in'])
+      this.welcome(server, token)
+    } else {
+      // chưa có quyền: đợi mật khẩu
+      this.ctx.acceptWebSocket(server, ['door'])
+      server.serializeAttachment(req.headers.get('cf-connecting-ip') || '?')
+      server.send(JSON.stringify({ t: 'locked' }))
+    }
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  private async valid(token: string): Promise<boolean> {
+    const key = this.env.ADMIN_KEY || ''
+    return key.length >= 10 && token === (await sign(key))
+  }
+
+  private welcome(ws: WebSocket, token: string) {
+    this.ctx.storage.sql.exec('DELETE FROM rooms WHERE at < ?', Date.now() - STALE_MS)
+    const rooms: Record<string, RoomInfo> = {}
+    for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) rooms[r.code] = JSON.parse(r.info)
+    ws.send(JSON.stringify({ t: 'in', token, rooms }))
+  }
+
+  /** Người ở ngoài cửa gửi mật khẩu; đúng thì nhận mã nhớ máy rồi nối lại bằng mã đó */
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    if (typeof raw !== 'string' || raw.length > 500 || !this.ctx.getTags(ws).includes('door')) return
+    const ip = String(ws.deserializeAttachment())
+    const key = this.env.ADMIN_KEY || ''
+    const right = key.length >= 10 && (await sign(raw)) === (await sign(key))
+    if (!this.under(this.fails, ip, 10, 600_000)) return ws.send(JSON.stringify({ t: 'slow' }))
+    if (!right) return ws.send(JSON.stringify({ t: 'wrong', unset: key.length < 10 }))
+    this.fails.delete(ip)
+    ws.send(JSON.stringify({ t: 'token', token: await sign(key) }))
+  }
+
+  webSocketClose(ws: WebSocket) {
+    try {
+      ws.close(1000, 'bye')
+    } catch {
+      /* đã đóng */
+    }
+  }
+}

@@ -1,0 +1,465 @@
+// Kết nối tới phòng chơi trên Cloudflare (worker/). Mỗi phòng một WebSocket.
+// Giữ một bản sao dữ liệu phòng, ghi thì hiện ngay tại máy mình rồi mới đợi máy chủ duyệt (giống Firebase).
+import { clean, getAt, overlaps, same, setAt, split, type Node } from './tree'
+import { uidOf } from './uid'
+
+export const cloudUrl = ((import.meta.env.VITE_CF_URL as string | undefined) || '').replace(/\/$/, '')
+const cloudGames = ((import.meta.env.VITE_CF_GAMES as string | undefined) || '').split(',').map((s) => s.trim())
+
+/** Mã phòng Firebase có 5 chữ, mã phòng Cloudflare có 6: nhìn link là biết phòng nằm ở đâu, nên phòng cũ vẫn mở được */
+export const CLOUD_CODE = 6
+export const isCloudCode = (code: string) => !!cloudUrl && code.length === CLOUD_CODE
+/** Game này có tạo phòng mới trên Cloudflare không (VITE_CF_GAMES="all" hoặc "keoco,noitu,…") */
+export const cloudHosts = (kind: string) => !!cloudUrl && (cloudGames.includes('all') || cloudGames.includes(kind))
+
+const PING_MS = 20_000
+const PONG_MS = 10_000
+/** Phòng chỉ ghi xuống ổ khi có tin tới, nên sau nước đi cuối nhắc một lần */
+const NUDGE_MS = 5000
+
+function secret(): string {
+  try {
+    let k = localStorage.getItem('xg_key')
+    if (!k) localStorage.setItem('xg_key', (k = crypto.randomUUID() + crypto.randomUUID()))
+    return k
+  } catch {
+    return (memKey ||= crypto.randomUUID() + crypto.randomUUID())
+  }
+}
+let memKey = ''
+
+let uid: Promise<string> | null = null
+export const cloudUid = () => (uid ||= uidOf(secret()))
+
+interface Pending {
+  id: number
+  writes: [string[], Node][]
+  /** gửi lại sau khi nối lại được */
+  wire?: object
+  done: () => void
+  fail: (e: Error) => void
+}
+interface Listener {
+  path: string[]
+  fire: () => void
+  deny: (e: Error) => void
+}
+interface Reply {
+  t: 'ok' | 'no' | 'val' | 'gone'
+  v?: Node
+  r?: string
+}
+
+const denied = () => new Error('PERMISSION_DENIED: permission denied')
+
+export class CloudRoom {
+  readonly code: string
+  offset = 0
+  connected = false
+  private ws: WebSocket | null = null
+  private srv: Node = null
+  private view: Node = null
+  private pending: Pending[] = []
+  private rev = ''
+  private listeners = new Set<Listener>()
+  private subs = new Map<string, { n: number; ready: boolean }>()
+  private replies = new Map<number, (r: Reply) => void>()
+  private connSubs = new Set<() => void>()
+  private id = 0
+  private tries = 0
+  private closed = false
+  private retry?: ReturnType<typeof setTimeout>
+  private ping?: ReturnType<typeof setInterval>
+  private pong?: ReturnType<typeof setTimeout>
+  private nudge?: ReturnType<typeof setTimeout>
+  private txQueue: Promise<unknown> = Promise.resolve()
+
+  constructor(code: string) {
+    this.code = code
+    addEventListener('online', this.wake)
+    document.addEventListener('visibilitychange', this.wake)
+    this.open()
+  }
+
+  private wake = () => {
+    if (this.closed || document.visibilityState === 'hidden') return
+    if (!this.ws) this.open()
+    else if (this.connected) this.beat()
+  }
+
+  private open() {
+    clearTimeout(this.retry)
+    if (this.closed || this.ws) return
+    const ws = new WebSocket(`${cloudUrl.replace(/^http/, 'ws')}/r/${this.code}`)
+    this.ws = ws
+    const slow = setTimeout(() => ws.close(), 12_000)
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hi', key: secret() }))
+    ws.onmessage = (e) => {
+      if (ws !== this.ws) return
+      if (e.data === 'q') return clearTimeout(this.pong)
+      const m = JSON.parse(e.data)
+      if (m.t === 'hi') clearTimeout(slow)
+      this.receive(m)
+    }
+    ws.onclose = () => {
+      clearTimeout(slow)
+      if (ws === this.ws) this.lost()
+    }
+  }
+
+  private lost() {
+    this.ws = null
+    clearInterval(this.ping)
+    clearTimeout(this.pong)
+    const waiting = [...this.replies.values()]
+    this.replies.clear()
+    waiting.forEach((f) => f({ t: 'gone' }))
+    if (this.connected) {
+      this.connected = false
+      this.connSubs.forEach((f) => f())
+    }
+    if (this.closed) return
+    const wait = Math.min(10_000, 400 * 2 ** this.tries++) * (0.7 + Math.random() * 0.6)
+    this.retry = setTimeout(() => this.open(), wait)
+  }
+
+  private beat() {
+    clearTimeout(this.pong)
+    this.ws?.send('p')
+    this.pong = setTimeout(() => {
+      // im lặng: coi như đứt, không đợi hệ điều hành báo
+      const ws = this.ws
+      if (!ws) return
+      this.lost()
+      ws.close()
+    }, PONG_MS)
+  }
+
+  private receive(m: { t: string; i: number; p: string; v: Node; r?: string; now: number; c: [string, Node][] }) {
+    if (m.t === 'hi') {
+      this.offset = m.now - Date.now()
+      this.connected = true
+      this.tries = 0
+      let beats = 0
+      this.ping = setInterval(() => {
+        this.beat()
+        // 40 giây một tin thật để phòng dọn người đã rớt mạng
+        if (++beats % 2 === 0) this.send({ t: 'f' })
+      }, PING_MS)
+      for (const [p, s] of this.subs) {
+        s.ready = false
+        this.listen(p)
+      }
+      // việc chưa kịp duyệt trước khi đứt thì gửi lại
+      for (const p of this.pending) if (p.wire) this.sendPending(p)
+      this.connSubs.forEach((f) => f())
+    } else if (m.t === 'ch') {
+      for (const [p, v] of m.c) this.srv = setAt(this.srv, split(p), clean(v, 0))
+      if (m.p && m.r) this.rev = m.r
+      this.refresh(m.c.map(([p]) => split(p)))
+    } else {
+      const f = this.replies.get(m.i)
+      this.replies.delete(m.i)
+      f?.(m as unknown as Reply)
+    }
+  }
+
+  private send(x: object) {
+    if (this.connected && this.ws?.readyState === 1) this.ws.send(JSON.stringify(x))
+  }
+
+  /** Gửi và đợi trả lời; đứt kết nối thì nhận {t:'gone'} */
+  private ask(x: object, i = ++this.id): Promise<Reply> {
+    return new Promise((done) => {
+      if (!this.connected || this.ws?.readyState !== 1) return done({ t: 'gone' })
+      this.replies.set(i, done)
+      this.send({ ...x, i })
+    })
+  }
+
+  private listen(p: string) {
+    this.ask({ t: 'on', p }).then((r) => {
+      const s = this.subs.get(p)
+      if (!s) return
+      const path = split(p)
+      if (r.t === 'val') {
+        this.take(path, r)
+        s.ready = true
+        this.refresh([path])
+      } else if (r.t === 'no') this.listeners.forEach((l) => l.path.join('/') === p && l.deny(denied()))
+    })
+  }
+
+  private take(path: string[], r: Reply) {
+    this.srv = setAt(this.srv, path, clean(r.v, 0))
+    if (r.r) this.rev = r.r
+  }
+
+  /** Tính lại bản hiển thị = dữ liệu máy chủ + việc mình đang đợi duyệt */
+  private refresh(paths: string[][]) {
+    let v = this.srv
+    for (const p of this.pending) for (const [path, x] of p.writes) v = setAt(v, path, x)
+    this.view = v
+    for (const l of [...this.listeners]) if (this.listeners.has(l) && paths.some((p) => overlaps(p, l.path))) l.fire()
+  }
+
+  private ready(path: string[]) {
+    for (let i = path.length; i > 0; i--) if (this.subs.get(path.slice(0, i).join('/'))?.ready) return true
+    return false
+  }
+
+  value(path: string[]): Node {
+    return getAt(this.view, path)
+  }
+
+  /** cb nhận giá trị cũ và mới; gọi lần đầu khi máy chủ trả dữ liệu, sau đó chỉ khi có thay đổi */
+  watch(path: string[], cb: (now: Node, before: Node | undefined) => void, deny: (e: Error) => void = () => {}): () => void {
+    const p = path.join('/')
+    let last: Node | undefined
+    const l: Listener = {
+      path,
+      deny,
+      fire: () => {
+        if (!this.ready(path)) return
+        const v = this.value(path)
+        if (last !== undefined && same(v, last)) return
+        const before = last
+        last = v
+        cb(v, before)
+      },
+    }
+    this.listeners.add(l)
+    const s = this.subs.get(p)
+    if (s) {
+      s.n++
+      queueMicrotask(() => this.listeners.has(l) && l.fire())
+    } else {
+      this.subs.set(p, { n: 1, ready: false })
+      this.listen(p)
+    }
+    return () => {
+      if (!this.listeners.delete(l)) return
+      const s = this.subs.get(p)
+      if (!s || --s.n > 0) return
+      this.subs.delete(p)
+      this.send({ t: 'off', p, i: 0 })
+    }
+  }
+
+  watchConnected(cb: () => void): () => void {
+    this.connSubs.add(cb)
+    queueMicrotask(() => this.connSubs.has(cb) && cb())
+    return () => this.connSubs.delete(cb)
+  }
+
+  private now() {
+    return Date.now() + this.offset
+  }
+
+  private sendPending(p: Pending) {
+    this.ask(p.wire!, p.id).then((r) => {
+      if (r.t === 'gone') return // sẽ gửi lại khi nối được
+      this.settle(p)
+      if (r.t === 'ok') p.done()
+      else p.fail(denied())
+    })
+  }
+
+  private settle(p: Pending) {
+    this.pending = this.pending.filter((x) => x !== p)
+    this.refresh(p.writes.map(([path]) => path))
+    clearTimeout(this.nudge)
+    this.nudge = setTimeout(() => this.send({ t: 'f' }), NUDGE_MS)
+  }
+
+  write(w: [string, unknown][]): Promise<void> {
+    return new Promise((done, fail) => {
+      const p: Pending = {
+        id: ++this.id,
+        writes: w.map(([path, v]) => [split(path), clean(v, this.now())]),
+        wire: { t: 'w', w },
+        done,
+        fail,
+      }
+      this.pending.push(p)
+      this.refresh(p.writes.map(([path]) => path))
+      this.sendPending(p)
+    })
+  }
+
+  async get(path: string): Promise<Node> {
+    for (;;) {
+      await this.online()
+      const r = await this.ask({ t: 'get', p: path })
+      if (r.t === 'val') return clean(r.v, 0)
+      if (r.t === 'no') throw denied()
+    }
+  }
+
+  private online(): Promise<void> {
+    return new Promise((done) => {
+      if (this.connected) return done()
+      const off = this.watchConnected(() => {
+        if (!this.connected) return
+        off()
+        done()
+      })
+    })
+  }
+
+  /** Sửa phòng dựa trên bản mới nhất; người khác vừa sửa trước thì chạy lại trên bản mới. Lần lượt từng việc một. */
+  transact(path: string, fn: (cur: Node) => unknown, applyLocally: boolean): Promise<{ committed: boolean }> {
+    const job = this.txQueue.then(() => this.runTx(path, fn, applyLocally))
+    this.txQueue = job.catch(() => {})
+    return job
+  }
+
+  private async runTx(p: string, fn: (cur: Node) => unknown, applyLocally: boolean): Promise<{ committed: boolean }> {
+    const path = split(p)
+    let fresh = this.ready(path)
+    for (let i = 0; i < 25; i++) {
+      await this.online()
+      if (!fresh) {
+        const r = await this.ask({ t: 'get', p })
+        if (r.t === 'gone') continue
+        if (r.t === 'no') throw denied()
+        this.take(path, r)
+        this.refresh([path])
+        fresh = true
+      }
+      const out = fn(getAt(this.srv, path))
+      if (out === undefined) return { committed: false }
+      const job: Pending = { id: ++this.id, writes: applyLocally ? [[path, clean(out, this.now())]] : [], done() {}, fail() {} }
+      this.pending.push(job)
+      this.refresh([path])
+      const r = await this.ask({ t: 'tx', p, r: this.rev, v: out }, job.id)
+      if (r.t === 'val') this.take(path, r)
+      if (r.t === 'gone') fresh = false
+      this.settle(job)
+      if (r.t === 'ok') return { committed: true }
+      if (r.t === 'no') throw denied()
+      this.refresh([path])
+    }
+    throw new Error('too-many-retries')
+  }
+
+  /** Hẹn việc cho máy chủ làm khi mình đứt kết nối */
+  async onBye(p: string, v: unknown, cancel = false): Promise<void> {
+    const r = await this.ask({ t: 'bye', p, ...(cancel ? { x: true } : { v }) })
+    if (r.t === 'no') throw denied()
+  }
+
+  close() {
+    if (this.closed) return
+    this.closed = true
+    removeEventListener('online', this.wake)
+    document.removeEventListener('visibilitychange', this.wake)
+    clearTimeout(this.retry)
+    clearTimeout(this.nudge)
+    const ws = this.ws
+    this.lost()
+    ws?.close(1000)
+  }
+}
+
+const rooms = new Map<string, { room: CloudRoom; idle?: ReturnType<typeof setTimeout> }>()
+
+/** Mỗi phòng một kết nối, dùng chung cho cả trang */
+export function cloudRoom(code: string): CloudRoom {
+  let r = rooms.get(code)
+  if (!r) rooms.set(code, (r = { room: new CloudRoom(code) }))
+  clearTimeout(r.idle)
+  return r.room
+}
+
+/** Rời phòng: đợi gửi nốt việc trả ghế rồi mới ngắt */
+export function releaseCloudRoom(code: string) {
+  const r = rooms.get(code)
+  if (!r) return
+  clearTimeout(r.idle)
+  r.idle = setTimeout(() => {
+    rooms.delete(code)
+    r.room.close()
+  }, 3000)
+}
+
+export interface CloudAdmin {
+  access: 'checking' | 'locked' | 'open'
+  connected: boolean
+  rooms: Record<string, { kind: string; status: string; seats: unknown; people: Record<string, number> }>
+}
+const TOKEN = 'xg_admin'
+
+function adminSocket(token: string) {
+  return new WebSocket(`${cloudUrl.replace(/^http/, 'ws')}/admin?token=${encodeURIComponent(token)}`)
+}
+
+/** Gửi mật khẩu quản trị; đúng thì nhớ máy này */
+export function unlockCloud(password: string): Promise<void> {
+  return new Promise((done, fail) => {
+    const ws = adminSocket('')
+    const end = (e?: Error) => {
+      clearTimeout(t)
+      ws.onclose = null
+      ws.close()
+      if (e) fail(e)
+      else done()
+    }
+    const t = setTimeout(() => end(new Error('timeout')), 12_000)
+    ws.onclose = () => end(new Error('network'))
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data)
+      if (m.t === 'locked') ws.send(password)
+      else if (m.t === 'token') {
+        localStorage.setItem(TOKEN, m.token)
+        end()
+      } else end(m.t === 'slow' ? new Error('Bạn thử sai nhiều lần quá, đợi 10 phút rồi thử lại nhé.') : denied())
+    }
+  })
+}
+export const lockCloud = () => localStorage.removeItem(TOKEN)
+
+export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
+  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {} }
+  let ws: WebSocket | null = null
+  let closed = false
+  let tries = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+  const open = () => {
+    const w = (ws = adminSocket(localStorage.getItem(TOKEN) || ''))
+    w.onmessage = (e) => {
+      if (e.data === 'q') return
+      const m = JSON.parse(e.data)
+      tries = 0
+      s.connected = true
+      if (m.t === 'locked') {
+        s.access = 'locked'
+        closed = true
+        w.close()
+      } else if (m.t === 'in') {
+        s.access = 'open'
+        s.rooms = m.rooms
+      } else if (m.t === 'room') {
+        s.rooms = { ...s.rooms }
+        if (m.info) s.rooms[m.code] = m.info
+        else delete s.rooms[m.code]
+      }
+      cb({ ...s })
+    }
+    w.onclose = () => {
+      if (closed) return
+      s.connected = false
+      if (s.access === 'checking' && tries >= 2) s.access = 'locked'
+      cb({ ...s })
+      retry = setTimeout(open, Math.min(10_000, 500 * 2 ** tries++))
+    }
+  }
+  open()
+  const ping = setInterval(() => ws?.readyState === 1 && ws.send('p'), 25_000)
+  return () => {
+    closed = true
+    clearInterval(ping)
+    clearTimeout(retry)
+    ws?.close()
+  }
+}

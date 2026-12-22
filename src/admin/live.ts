@@ -1,8 +1,11 @@
 // Theo dõi trực tiếp ai đang online. Chỉ đọc danh sách online và vài trường của phòng đang có người, không tải cả ván.
 import { onValue, ref, remove, set, type Database } from 'firebase/database'
+import { cloudUrl, lockCloud, unlockCloud, watchCloudAdmin } from '../net/cloud'
 import { allBackends } from '../net/groom'
 import { GAMES } from '../hub/games'
 import { summarize, type Presence, type RoomMeta, type Source, type Summary } from './stats'
+
+export const CLOUD_NAME = 'cloudflare'
 
 export type Access = 'checking' | 'locked' | 'open'
 
@@ -10,12 +13,17 @@ const backends = () => allBackends(GAMES.map((g) => g.kind))
 
 /** Nhập mật khẩu quản trị cho máy này. Đúng hay sai do luật database quyết định. */
 export async function unlock(password: string): Promise<void> {
-  const res = await Promise.allSettled(backends().map(async (b) => set(ref(b.db, 'admins/' + (await b.auth)), password)))
+  // Firebase và Cloudflare có mật khẩu riêng; đúng ở nơi nào thì xem được số liệu nơi đó
+  const res = await Promise.allSettled([
+    ...backends().map(async (b) => set(ref(b.db, 'admins/' + (await b.auth)), password)),
+    ...(cloudUrl ? [unlockCloud(password)] : []),
+  ])
   if (res.some((r) => r.status === 'fulfilled')) return
   throw (res[0] as PromiseRejectedResult).reason
 }
 
 export async function lock(): Promise<void> {
+  lockCloud()
   await Promise.all(backends().map(async (b) => remove(ref(b.db, 'admins/' + (await b.auth)))))
 }
 
@@ -77,14 +85,32 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
     sources: ['rooms', 'grooms'].map((p): Source => ({ prefix: `${b.name}/${p}/`, project: b.name, presence: {}, meta: {} })),
   }))
   let error: string | undefined
+  const cloud = { access: (cloudUrl ? 'checking' : 'locked') as Access, connected: !cloudUrl }
+  // phòng trên Cloudflare: máy chủ gom sẵn, đổi về cùng dạng với hai nhánh của Firebase
+  const cloudSource: Source = { prefix: 'cloudflare/', project: CLOUD_NAME, presence: {}, meta: {} }
+  if (cloudUrl)
+    stops.push(
+      watchCloudAdmin((s) => {
+        cloud.access = s.access
+        cloud.connected = s.connected || s.access === 'locked'
+        const rooms = s.access === 'open' ? Object.entries(s.rooms) : []
+        cloudSource.presence = Object.fromEntries(rooms.map(([code, r]) => [code, r.people]))
+        cloudSource.meta = Object.fromEntries(rooms.map(([code, r]) => [code, r as RoomMeta]))
+        emit()
+      }),
+    )
   const emit = () => {
     if (closed) return
-    const access = items.some((i) => i.access === 'open') ? 'open' : items.some((i) => i.access === 'checking') ? 'checking' : 'locked'
+    const all = [...items.map((i) => i.access), cloud.access]
+    const access = all.includes('open') ? 'open' : all.includes('checking') ? 'checking' : 'locked'
     cb({
       access,
-      connected: items.every((i) => i.connected),
-      summary: summarize(items.flatMap((i) => i.sources)),
-      projects: items.map((i) => ({ name: i.b.name, connections: summarize(i.sources).connections, locked: i.access === 'locked' })),
+      connected: items.every((i) => i.connected) && cloud.connected,
+      summary: summarize([...items.flatMap((i) => i.sources), cloudSource]),
+      projects: [
+        ...items.map((i) => ({ name: i.b.name, connections: summarize(i.sources).connections, locked: i.access === 'locked' })),
+        ...(cloudUrl ? [{ name: CLOUD_NAME, connections: summarize([cloudSource]).connections, locked: cloud.access === 'locked' }] : []),
+      ],
       error,
     })
   }
