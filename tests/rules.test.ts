@@ -384,6 +384,10 @@ describe('database rules', () => {
     await assertFails(sig('bob', 1, { e: 40 }))
     await assertFails(sig('bob', 1, { z: 1 }))
     await assertSucceeds(db('alice').ref('gbi/BANBI').once('value'))
+    await assertFails(sig('alice', 1))
+    await assertSucceeds(db('bob').ref('gpresence/BANBI/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(sig('alice', 1))
+    await assertFails(sig('mallory', 1))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
@@ -492,6 +496,10 @@ describe('database rules', () => {
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, n: 0, x: 2, y: 1, u: 0, v: 0, c: 0, q: 0 })
     await assertFails(mine.update({ t: 2 })) // không sửa được
     await assertSucceeds(db('mallory').ref('gcau/CAULG').once('value'))
+    await assertSucceeds(db('bob').ref('gpresence/CAULG/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -522,6 +530,10 @@ describe('database rules', () => {
     await assertFails(ev('bob', { e: 'z' }))
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 'c' })
     await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 'c' })) // không sửa được
+    await assertSucceeds(db('bob').ref('gpresence/CUPCO/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -556,6 +568,10 @@ describe('database rules', () => {
     await assertFails(ev('bob', { e: 'z' }))
     await assertFails(ev('bob', { u: 99 }))
     await assertSucceeds(db('mallory').ref('gwater/NUOCC').once('value'))
+    await assertSucceeds(db('bob').ref('gpresence/NUOCC/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -587,6 +603,10 @@ describe('database rules', () => {
     await assertFails(ev('mallory'))
     await assertFails(ev('bob', { e: 'z' }))
     await assertFails(ev('bob', { u: 8 }))
+    await assertSucceeds(db('bob').ref('gpresence/NAMMU/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })

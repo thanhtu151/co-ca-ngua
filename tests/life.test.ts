@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { EMPTY_MS, findSeat, isAbandoned, sweepSeats, toHuman, toMachine } from '../src/net/life'
 
@@ -36,5 +37,15 @@ describe('vòng đời phòng', () => {
     expect(check([], null)).toBe(true)
     expect(check([], null, { createdAt: now - 5 })).toBe(false)
     expect(check([], old, { resetAt: now - 5 })).toBe(false)
+  })
+})
+
+describe('luật database', () => {
+  it('chỗ nào hỏi "còn có mặt" cũng phải xét lần báo gần nhất, vì tab ngủ vẫn để lại tên', () => {
+    const rules = readFileSync('database.rules.json', 'utf8')
+    // mỗi điều kiện presence .exists() phải đi liền với .val() > now - ... (hàm here trong scripts/genrules.py)
+    const bare = [...rules.matchAll(/root\.child\('g?presence\/' \+ \$code \+ '\/' \+ (.{0,120}?)\)\.exists\(\)(.{0,40})/g)].filter((m) => !m[2].startsWith(" && root.child('"))
+    expect(rules).toContain('> now - 180000')
+    expect(bare.map((m) => m[0])).toEqual([])
   })
 })

@@ -2239,8 +2239,6 @@ async function playRich() {
   await A.click('.tp-guess button >> nth=2')
   await A.waitForFunction(() => document.querySelector('.tp-guess button.on'), null, { timeout: 3000 })
   await C.click('.tp-emos button >> nth=3')
-  if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
-  if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   await A.waitForSelector('.tp-pl[data-seat="2"] .tp-emo', { timeout: 3000 })
   assert(true, 'tỉ phú: thả cảm xúc sang máy khác')
   // xây nhà bằng cách chạm
@@ -2702,6 +2700,8 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'caulong') await Promise.all([playShuttle(), playShuttleDouble(), playShuttleQueue()])
   if (!process.env.ONLY || process.env.ONLY === 'cuopco') await Promise.all([playFlag(), playFlagDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesPranks().then(playMarblesDrop)])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
   if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
