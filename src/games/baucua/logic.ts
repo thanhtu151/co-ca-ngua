@@ -9,8 +9,24 @@ export const SYM_NAMES = ['Bầu', 'Cua', 'Tôm', 'Cá', 'Gà', 'Nai'] as const
 export const CHIPS = [10, 50, 100, 200] as const
 export const START_BAL = 1000
 export const BET_MS = 20_000
-export const ROLL_MS = 3_500
+/** Mở bát xong: thời gian xem kết quả trên bát */
+export const ROLL_MS = 3_000
 export const RESULT_MS = 5_000
+/** Thời gian giành làm cái */
+export const CLAIM_MS = 7_000
+/** Nhà cái có chừng này để tự lắc bát (hết giờ máy lắc hộ) */
+export const SHAKE_WAIT_MS = 10_000
+/** Người mở bát có chừng này để tự mở (hết giờ tự mở) */
+export const OPEN_MS = 8_000
+/** Không ai mở bát (không ai đặt) thì tự mở sau chừng này */
+export const AUTO_OPEN_MS = 2_500
+/** Lắc tự động khi không có nhà cái (đầu pha mở bát) */
+export const AUTO_SHAKE_MS = 1_900
+export const MAX_SHAKES = 9
+/** Cần ít nhất chừng này xu mới được giành cái */
+export const MIN_BANKER = 300
+export const EMOTES = ['👏', '😂', '😱', '🔥', '🙏', '😤', '🧧', '🎉'] as const
+export const EMOTE_GAP = 600
 export const ROUND_CHOICES = [5, 10, 15] as const
 export const DEFAULT_ROUNDS = 10
 /** Mừng tuổi khi cháy túi (mỗi người một lần) */
@@ -23,7 +39,12 @@ export const LUCKY_MULT = 2
 export const LOG_MAX = 30
 export const HIST_MAX = 12
 
-export type Phase = 'bet' | 'roll' | 'result' | 'over'
+/** claim: giành cái · shake: nhà cái lắc · bet: đặt cược · open: chờ mở bát · roll: vừa mở bát */
+export type Phase = 'claim' | 'shake' | 'bet' | 'open' | 'roll' | 'result' | 'over'
+/** none: nhà chung trả · rotate: xoay vòng theo ghế · claim: ai giành trước người đó làm cái */
+export type BankerMode = 'none' | 'rotate' | 'claim'
+export const BANKER_MODES: BankerMode[] = ['claim', 'rotate', 'none']
+const PHASES: Phase[] = ['claim', 'shake', 'bet', 'open', 'roll', 'result', 'over']
 
 /** Kết quả ván gần nhất (giữ lại cho hiệu ứng) */
 export interface BCLast {
@@ -40,7 +61,7 @@ export interface BCState {
   v: 1
   players: number[] // ghế chơi, theo thứ tự ngồi
   bots: number[] // ghế máy (bot() chỉ tự đặt cược cho các ghế này)
-  bankerMode: boolean
+  bankerMode: BankerMode
   rounds: number
   round: number // 1-based
   phase: Phase
@@ -48,6 +69,10 @@ export interface BCState {
   dur: number
   banker: number // ghế nhà cái ván này, -1 nếu không có
   lucky: number // linh vật lì xì x2 ván này
+  shakes: number // số lần nhà cái đã lắc ván này
+  opener: number // ghế được mở bát (pha open), -1 = tự mở
+  emo: number[] // [8] cảm xúc gần nhất (chỉ số EMOTES + 1, 0 = chưa có)
+  emoT: number[] // [8] lúc thả cảm xúc (ms)
   bal: number[] // [8]
   bets: number[] // [8*6] bets[seat*6+sym]
   ready: number[] // [8] 1 = đã chốt
@@ -66,6 +91,11 @@ export type BCAction =
   | { t: 'unbet'; sym: number; now: number }
   | { t: 'clear'; now: number }
   | { t: 'ready'; now: number }
+  | { t: 'claim'; now: number }
+  | { t: 'shake'; now: number }
+  | { t: 'done'; now: number }
+  | { t: 'open'; now: number }
+  | { t: 'emote'; e: number; now: number }
 
 // ---------------------------------------------------------------- tiện ích
 
@@ -139,6 +169,8 @@ function clone(s: BCState): BCState {
     streak: s.streak.slice(),
     rescued: s.rescued.slice(),
     gift: s.gift.slice(),
+    emo: s.emo.slice(),
+    emoT: s.emoT.slice(),
     last: { ...s.last, dice: s.last.dice.slice(), delta: s.last.delta.slice(), bonus: s.last.bonus.slice(), staked: s.last.staked.slice() },
     hist: s.hist.slice(),
     log: s.log.slice(),
@@ -156,15 +188,36 @@ function emptyLast(): BCLast {
 
 // ---------------------------------------------------------------- các pha
 
-function startBet(s: BCState, now: number, rnd: () => number) {
-  s.phase = 'bet'
-  s.t0 = now
-  s.dur = BET_MS
+/** Đầu ván: dọn bàn, chọn linh vật lì xì, xác định nhà cái */
+function startRound(s: BCState, now: number, rnd: () => number) {
   s.bets = zeros(MAX_SEATS * SYMBOLS)
   s.ready = zeros()
   s.gift = zeros()
-  s.banker = s.bankerMode && s.players.length ? s.players[(s.round - 1) % s.players.length] : -1
+  s.shakes = 0
+  s.opener = -1
   s.lucky = pickInt(rnd, SYMBOLS)
+  s.banker = -1
+  if (s.bankerMode === 'rotate' && s.players.length) {
+    s.banker = s.players[(s.round - 1) % s.players.length]
+    enterShake(s, now)
+  } else if (s.bankerMode === 'claim' && s.players.length >= 2) {
+    s.phase = 'claim'
+    s.t0 = now
+    s.dur = CLAIM_MS
+  } else enterBet(s, now)
+}
+
+function enterShake(s: BCState, now: number) {
+  s.phase = 'shake'
+  s.t0 = now
+  s.dur = SHAKE_WAIT_MS
+  pushLog(s, `banker:${s.round}:${s.banker}`)
+}
+
+function enterBet(s: BCState, now: number) {
+  s.phase = 'bet'
+  s.t0 = now
+  s.dur = BET_MS
   // Cháy túi: không đủ một chip nhỏ nhất → được mừng tuổi một lần.
   // Có nhà cái thì nhà cái lì xì (tổng xu bảo toàn); không thì "nhà" tặng.
   for (const p of bettors(s)) {
@@ -177,6 +230,25 @@ function startBet(s: BCState, now: number, rnd: () => number) {
     }
   }
   pushLog(s, `bet:${s.round}:${s.lucky}:${s.banker}`)
+}
+
+/** Hết đặt cược: nhà cái mở bát; không có nhà cái thì người đặt nhiều nhất được mở */
+function enterOpen(s: BCState, now: number) {
+  let opener = s.banker
+  if (opener < 0) {
+    let best = 0
+    for (const p of bettors(s)) {
+      const st = stakedOf(s, p)
+      if (st > best) {
+        best = st
+        opener = p
+      }
+    }
+  }
+  s.opener = opener
+  s.phase = 'open'
+  s.t0 = now
+  s.dur = opener >= 0 ? OPEN_MS : AUTO_OPEN_MS
 }
 
 function startRoll(s: BCState, now: number, rnd: () => number) {
@@ -209,6 +281,7 @@ function startRoll(s: BCState, now: number, rnd: () => number) {
   s.phase = 'roll'
   s.t0 = now
   s.dur = ROLL_MS
+  s.opener = -1
   s.last = { round: s.round, dice, lucky: s.lucky, banker: s.banker, delta, bonus, staked }
   s.hist = [...s.hist, dice.join('')].slice(-HIST_MAX)
   pushLog(s, `roll:${s.round}:${dice.join('')}`)
@@ -231,7 +304,7 @@ function nextRound(s: BCState, now: number, rnd: () => number) {
     return
   }
   s.round++
-  startBet(s, now, rnd)
+  startRound(s, now, rnd)
 }
 
 function ensureClock(s: BCState, now: number): boolean {
@@ -251,7 +324,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     v: 1,
     players,
     bots: botsRaw.map(Number).filter((b) => players.includes(b)),
-    bankerMode: options?.banker === true && players.length >= 2,
+    bankerMode: players.length >= 2 ? bankerModeOf(options?.banker) : 'none',
     rounds: (ROUND_CHOICES as readonly number[]).includes(r) ? r : DEFAULT_ROUNDS,
     round: 1,
     phase: 'bet',
@@ -259,6 +332,10 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     dur: BET_MS,
     banker: -1,
     lucky: 0,
+    shakes: 0,
+    opener: -1,
+    emo: zeros(),
+    emoT: zeros(),
     bal: zeros().map((_, i) => (players.includes(i) ? START_BAL : 0)),
     bets: zeros(MAX_SEATS * SYMBOLS),
     ready: zeros(),
@@ -270,8 +347,14 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     log: [],
     seq: 0,
   }
-  startBet(s, Number.isFinite(now) && now > 0 ? now : 0, rnd)
+  startRound(s, Number.isFinite(now) && now > 0 ? now : 0, rnd)
   return s
+}
+
+/** Tuỳ chọn nhà cái: chấp nhận cả kiểu cũ true/false */
+export function bankerModeOf(x: unknown): BankerMode {
+  if (x === true) return 'rotate'
+  return x === 'rotate' || x === 'claim' ? x : 'none'
 }
 
 function arr(x: unknown): unknown[] {
@@ -305,15 +388,14 @@ function symIdx(x: unknown, d = 0): number {
 export function normalize(raw: unknown): BCState {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const players = [...new Set(arr(o.players).map((x) => num(x, -1)).filter((x) => Number.isInteger(x) && x >= 0 && x < MAX_SEATS))]
-  const phases: Phase[] = ['bet', 'roll', 'result', 'over']
-  const phase = phases.includes(o.phase as Phase) ? (o.phase as Phase) : 'bet'
+  const phase = PHASES.includes(o.phase as Phase) ? (o.phase as Phase) : 'bet'
   const l = (o.last && typeof o.last === 'object' ? o.last : {}) as Record<string, unknown>
   const rounds = num(o.rounds, DEFAULT_ROUNDS)
   return {
     v: 1,
     players,
     bots: arr(o.bots).map((x) => num(x, -1)).filter((x) => players.includes(x)),
-    bankerMode: o.bankerMode === true,
+    bankerMode: bankerModeOf(o.bankerMode),
     rounds: rounds > 0 ? rounds : DEFAULT_ROUNDS,
     round: Math.max(1, num(o.round, 1)),
     phase,
@@ -321,6 +403,10 @@ export function normalize(raw: unknown): BCState {
     dur: num(o.dur, phase === 'bet' ? BET_MS : 0),
     banker: num(o.banker, -1),
     lucky: symIdx(o.lucky),
+    shakes: num(o.shakes),
+    opener: num(o.opener, -1),
+    emo: dense(o.emo, MAX_SEATS),
+    emoT: dense(o.emoT, MAX_SEATS),
     bal: dense(o.bal, MAX_SEATS),
     bets: dense(o.bets, MAX_SEATS * SYMBOLS),
     ready: dense(o.ready, MAX_SEATS),
@@ -354,7 +440,12 @@ function tick(s0: BCState, now: number, rnd: () => number): BCState {
   let changed = ensureClock(s, now)
   if (now >= s.t0 + s.dur) {
     changed = true
-    if (s.phase === 'bet') startRoll(s, now, rnd)
+    if (s.phase === 'claim') enterBet(s, now) // không ai giành: nhà chung trả
+    else if (s.phase === 'shake') {
+      if (!s.shakes) s.shakes = 1 // nhà cái vắng: lắc hộ
+      enterBet(s, now)
+    } else if (s.phase === 'bet') enterOpen(s, now)
+    else if (s.phase === 'open') startRoll(s, now, rnd)
     else if (s.phase === 'roll') startResult(s, now)
     else nextRound(s, now, rnd)
   }
@@ -367,10 +458,53 @@ export function apply(s0: BCState, seat: number, a: BCAction, rnd: () => number)
   if (!a || typeof a !== 'object' || !validNow((a as { now?: unknown }).now)) return null
   const now = a.now
   if (a.t === 'tick') return tick(s0, now, rnd)
+  if (!s0.players.includes(seat)) return null
+  const expired = !!s0.t0 && now >= s0.t0 + s0.dur
+
+  if (a.t === 'emote') {
+    const e = a.e
+    if (!Number.isInteger(e) || e < 0 || e >= EMOTES.length) return null
+    if (now - s0.emoT[seat] < EMOTE_GAP) return null
+    const s = clone(s0)
+    s.emo[seat] = e + 1
+    s.emoT[seat] = now
+    s.seq++
+    return s
+  }
+  if (a.t === 'claim') {
+    if (s0.phase !== 'claim' || expired || s0.banker >= 0 || s0.bal[seat] < MIN_BANKER) return null
+    const s = clone(s0)
+    s.banker = seat
+    enterShake(s, now)
+    s.seq++
+    return s
+  }
+  if (a.t === 'shake' || a.t === 'done') {
+    if (s0.phase !== 'shake' || seat !== s0.banker) return null
+    const s = clone(s0)
+    ensureClock(s, now)
+    if (a.t === 'shake') {
+      if (s.shakes >= MAX_SHAKES) return null
+      s.shakes++
+    } else {
+      if (!s.shakes) return null
+      enterBet(s, now)
+    }
+    s.seq++
+    return s
+  }
+  if (a.t === 'open') {
+    if (s0.phase !== 'open' || seat !== s0.opener) return null
+    const s = clone(s0)
+    startRoll(s, now, rnd)
+    s.seq++
+    return s
+  }
+
   if (s0.phase !== 'bet') return null
-  if (!s0.players.includes(seat) || seat === s0.banker) return null
+  if (seat === s0.banker) return null
   if (s0.ready[seat]) return null
-  if (s0.t0 && now >= s0.t0 + s0.dur) return null // hết giờ: chờ tick chốt sổ
+  if (expired) return null // hết giờ: chờ tick chốt sổ
   const s = clone(s0)
   ensureClock(s, now)
 
@@ -391,7 +525,7 @@ export function apply(s0: BCState, seat: number, a: BCAction, rnd: () => number)
     for (let k = 0; k < SYMBOLS; k++) s.bets[seat * SYMBOLS + k] = 0
   } else if (a.t === 'ready') {
     s.ready[seat] = 1
-    if (bettors(s).every((p) => s.ready[p])) startRoll(s, now, rnd) // ai cũng chốt → mở bát sớm
+    if (bettors(s).every((p) => s.ready[p])) enterOpen(s, now) // ai cũng chốt → mở bát sớm
   } else return null
   s.seq++
   return s
@@ -414,13 +548,35 @@ export function botMove(s: BCState, seat: number, rnd: () => number, now?: numbe
 }
 
 /** Hành động thay/hết giờ cho ghế seat.
- * - Ghế máy (s.bots) chưa chốt trong pha đặt cược: đặt chip / chốt (botMove).
- * - Còn lại: tick tại hạn chót của pha để mọi máy ra cùng kết quả. */
-export function bot(s: BCState, seat: number, rnd: () => number): BCAction {
-  if (s.phase === 'bet' && s.bots.includes(seat) && seat !== s.banker && s.players.includes(seat) && !s.ready[seat]) {
-    return botMove(s, seat, rnd)
+ * - Ghế máy (s.bots): giành cái, tự lắc, đặt chip / chốt, mở bát, thỉnh thoảng thả cảm xúc.
+ * - Còn lại: tick tại hạn chót của pha để mọi máy ra cùng kết quả.
+ * `now` (nếu có) là giờ hiện tại: máy chờ một nhịp cho giống người. */
+export function bot(s: BCState, seat: number, rnd: () => number, now?: number): BCAction {
+  const tickAction: BCAction = { t: 'tick', now: s.t0 ? s.t0 + s.dur : Date.now() }
+  if (!s.bots.includes(seat) || !s.players.includes(seat) || s.phase === 'over') return tickAction
+  const live = now !== undefined
+  const at = now ?? (s.t0 ? s.t0 + 1 : Date.now())
+  const el = s.t0 ? at - s.t0 : 0
+  if (live && s.t0 && at >= s.t0 + s.dur) return tickAction
+  switch (s.phase) {
+    case 'claim':
+      // chừa cho người thật vài giây giành trước
+      if (live && s.banker < 0 && s.bal[seat] >= MIN_BANKER && el >= 2500 && rnd() < 0.25) return { t: 'claim', now: at }
+      break
+    case 'shake':
+      if (seat === s.banker && (!live || el >= 900)) return s.shakes < 2 ? { t: 'shake', now: at } : { t: 'done', now: at }
+      break
+    case 'bet':
+      if (seat !== s.banker && !s.ready[seat]) return botMove(s, seat, rnd, live ? at : undefined)
+      break
+    case 'open':
+      if (seat === s.opener && (!live || el >= (s.banker < 0 ? AUTO_SHAKE_MS + 700 : 1500))) return { t: 'open', now: at }
+      break
+    case 'result':
+      if (live && s.emoT[seat] < s.t0 && s.last.delta[seat] >= 150 && rnd() < 0.35) return { t: 'emote', e: rnd() < 0.5 ? 7 : 3, now: at }
+      break
   }
-  return { t: 'tick', now: s.t0 ? s.t0 + s.dur : Date.now() }
+  return tickAction
 }
 
 export function result(s: BCState): number[] | null {

@@ -1,10 +1,10 @@
 // Giao diện "Bầu Cua Tết" (thuần hiển thị; hành động gửi qua onAction). Chỉ là xu ảo.
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
 import type { BoardProps } from '../types'
 import { SymArt } from './Art'
-import { SEAT_COLORS, SHAKE_MS, SYM_COLORS, SYM_DEEP } from './look'
+import { SEAT_COLORS, SYM_COLORS, SYM_DEEP } from './look'
 import {
-  CHIPS, LUCKY_MULT, RESCUE, STREAK_BONUS, STREAK_N, SYMBOLS, SYM_NAMES,
+  AUTO_SHAKE_MS, CHIPS, EMOTES, LUCKY_MULT, MIN_BANKER, RESCUE, STREAK_BONUS, STREAK_N, SYMBOLS, SYM_NAMES,
   available, betOf, bettors, countHits, remainingMs, result, stakedOf,
   type BCAction, type BCState,
 } from './logic'
@@ -56,10 +56,12 @@ function Confetti({ n = 44 }: { n?: number }) {
   )
 }
 
-function Chip({ amt, color, on, disabled, onClick }: { amt: number; color: string; on: boolean; disabled: boolean; onClick(): void }) {
+function Chip({ amt, color, on, disabled, onClick, onDrag }: {
+  amt: number; color: string; on: boolean; disabled: boolean; onClick(): void; onDrag(e: RPointerEvent): void
+}) {
   return (
     <button type="button" className={`bc-chip ${on ? 'bc-on' : ''}`} style={{ '--c': color } as CSSProperties}
-      aria-pressed={on} disabled={disabled} onClick={onClick} aria-label={`Chip ${amt} xu`}>
+      aria-pressed={on} disabled={disabled} onClick={onClick} onPointerDown={onDrag} aria-label={`Chip ${amt} xu`}>
       <span>{amt}</span>
     </button>
   )
@@ -83,14 +85,16 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
   const shown = (p: number) => (p === me ? 'Bạn' : name(p))
   const left = remainingMs(s, now)
   const elapsed = s.t0 ? Math.max(0, now - s.t0) : 0
-  const shaking = s.phase === 'roll' && elapsed < SHAKE_MS
-  const revealed = (s.phase === 'roll' && !shaking) || s.phase === 'result'
+  // không có nhà cái: bát tự lắc ở đầu pha mở bát; có nhà cái thì nhà cái tự lắc (pha shake)
+  const shaking = s.phase === 'open' && s.banker < 0 && elapsed < AUTO_SHAKE_MS
+  const revealed = s.phase === 'roll' || s.phase === 'result'
+  const isOpener = me >= 0 && s.phase === 'open' && me === s.opener && !shaking
+  const shakeTurn = isBanker && s.phase === 'shake'
   const dice = s.last.dice
   const hits = (k: number) => (revealed ? countHits(dice, k) : 0)
   const myReady = me >= 0 && !!s.ready[me]
   const canBet = me >= 0 && !isBanker && s.phase === 'bet' && !myReady && left > 0
-  // Trong pha lắc, số dư đã được cộng/trừ nhưng chưa mở bát: hiện số cũ cho khỏi lộ.
-  const shownBal = (p: number) => (s.phase === 'roll' && !revealed ? s.bal[p] - s.last.delta[p] : s.bal[p])
+  const shownBal = (p: number) => s.bal[p]
   const avail = me >= 0 ? available(s, me) : 0
   const myStake = me >= 0 ? stakedOf(s, me) : 0
 
@@ -98,10 +102,75 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
   // chip đang chọn quá số xu → tự hạ xuống chip lớn nhất còn đặt được
   const pickChip = CHIPS.includes(chip as never) && chip <= avail ? chip : ([...CHIPS].reverse().find((c) => c <= avail) ?? chip)
 
-  const place = (k: number) => {
-    if (!canBet || pickChip > avail) return
-    onAction({ t: 'bet', sym: k, amt: pickChip, now })
+  const place = (k: number, amt = pickChip) => {
+    if (!canBet || amt > avail) return
+    onAction({ t: 'bet', sym: k, amt, now })
   }
+
+  // Kéo thả chip lên chiếu (chạm nhẹ vẫn là chọn chip)
+  const [drag, setDrag] = useState<{ amt: number; color: string; x: number; y: number; moved: boolean; over: number } | null>(null)
+  const placeRef = useRef(place)
+  useEffect(() => {
+    placeRef.current = place
+  })
+  const startDrag = (amt: number, color: string) => (e: RPointerEvent) => {
+    if (!canBet || amt > avail || e.button > 0) return
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let cur = { amt, color, x: x0, y: y0, moved: false, over: -1 }
+    const symAt = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y)?.closest('[data-sym]')
+      return el ? Number(el.getAttribute('data-sym')) : -1
+    }
+    const move = (ev: PointerEvent) => {
+      const moved = cur.moved || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8
+      cur = { ...cur, x: ev.clientX, y: ev.clientY, moved, over: moved ? symAt(ev.clientX, ev.clientY) : -1 }
+      if (moved) setDrag(cur)
+    }
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setDrag(null)
+      if (!cur.moved) return
+      const k = symAt(ev.clientX, ev.clientY)
+      if (k >= 0) {
+        setChip(amt)
+        placeRef.current(k, amt)
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
+  // Kéo nắp bát lên để mở (người được mở bát); chạm bát để lắc (nhà cái)
+  const [lift, setLift] = useState(0)
+  const liftStart = useRef<number | null>(null)
+  const openNow = () => {
+    if (isOpener) onAction({ t: 'open', now })
+  }
+  const bowlDown = (e: RPointerEvent) => {
+    if (shakeTurn) {
+      if (s.shakes < 9) onAction({ t: 'shake', now })
+      return
+    }
+    if (!isOpener) return
+    liftStart.current = e.clientY
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  }
+  const bowlMove = (e: RPointerEvent) => {
+    if (liftStart.current === null) return
+    setLift(Math.max(0, Math.min(70, liftStart.current - e.clientY)))
+  }
+  const bowlUp = () => {
+    if (liftStart.current === null) return
+    liftStart.current = null
+    if (lift > 40) openNow()
+    setLift(0)
+  }
+  const emote = (i: number) => me >= 0 && onAction({ t: 'emote', e: i, now })
+  const emoting = s.players.filter((p) => s.emo[p] > 0 && s.emoT[p] > 0 && now - s.emoT[p] < 2600)
 
   // Lời nhắn ngắn nổi lên khi bấm sai (không đủ xu)
   const [nudge, setNudge] = useState('')
@@ -124,19 +193,26 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
   // ---- dòng trạng thái
   let status: string
   if (over) status = 'Hết ván rồi! Cùng xem bảng vàng nhé 🏆'
-  else if (s.phase === 'bet') {
+  else if (s.phase === 'claim') status = me >= 0 ? 'Ai làm nhà cái ván này? Bấm “Giành cái” thật nhanh!' : 'Mọi người đang giành làm nhà cái…'
+  else if (s.phase === 'shake') status = isBanker ? 'Bạn là nhà cái! Chạm vào bát để lắc, xong thì mời mọi người đặt' : `🎩 ${shown(s.banker)} đang lắc bát…`
+  else if (s.phase === 'open') {
+    if (shaking) status = 'Lắc lắc lắc…'
+    else if (isOpener) status = 'Đến lượt bạn mở bát! Kéo nắp lên hoặc bấm “Mở bát”'
+    else if (s.opener >= 0) status = `${shown(s.opener)} ${s.opener === s.banker ? '(nhà cái)' : '(đặt nhiều nhất)'} chuẩn bị mở bát… hồi hộp chưa?`
+    else status = 'Mở bát nào…'
+  } else if (s.phase === 'bet') {
     if (me < 0) status = 'Mọi người đang đặt cược…'
-    else if (isBanker) status = 'Bạn làm nhà cái ván này. Ngồi chờ thu chi nhé!'
+    else if (isBanker) status = 'Bát đã lắc xong. Chờ mọi người đặt rồi bạn mở bát nhé!'
     else if (myReady) status = `Đã chốt! Chờ mọi người (${readyCount}/${bettorList.length})`
     else if (left <= 0) status = 'Hết giờ đặt cược!'
     else if (avail < CHIPS[0] && !myStake) status = 'Hết xu rồi… ván này ngồi xem nhé'
-    else status = 'Chọn chip rồi chạm vào linh vật để đặt'
-  } else if (shaking) status = 'Lắc lắc lắc…'
-  else status = `Mở bát: ${dice.map((d) => SYM_NAMES[d]).join(' · ')}`
+    else status = 'Kéo chip thả vào linh vật, hoặc chọn chip rồi chạm'
+  } else status = `Mở bát: ${dice.map((d) => SYM_NAMES[d]).join(' · ')}`
 
   const luckyName = SYM_NAMES[s.lucky]
   // đang lắc thì chưa được lộ kết quả ván này
-  const histShown = (s.phase === 'roll' && shaking ? s.hist.slice(0, -1) : s.hist).slice(-5)
+  const histShown = s.hist.slice(-5)
+  const timed = s.phase === 'claim' || s.phase === 'shake' || s.phase === 'bet' || s.phase === 'open'
 
   return (
     <div className={`bc-root bc-phase-${s.phase} ${shaking ? 'bc-shaking' : ''}`}>
@@ -149,7 +225,7 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
           <div className="bc-title">Bầu Cua Tết <span aria-hidden>🧧</span></div>
           <p className="bc-status" aria-live="polite">{status}</p>
         </div>
-        {s.phase === 'bet' ? <Ring left={left} total={s.dur} /> : <div className="bc-ring bc-ring-idle" aria-hidden>{over ? '🏆' : shaking ? '🥣' : '🎲'}</div>}
+        {timed ? <Ring left={left} total={s.dur} /> : <div className="bc-ring bc-ring-idle" aria-hidden>{over ? '🏆' : '🎲'}</div>}
       </header>
 
       <div className="bc-main">
@@ -161,7 +237,11 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
                 <span>Lì xì may mắn: <b>{luckyName}</b> ×{LUCKY_MULT}</span>
               </div>
             )}
-            <div className={`bc-bowl ${shaking ? 'bc-shake' : revealed ? 'bc-open' : 'bc-closed'}`}>
+            <div key={s.phase === 'shake' ? `sh${s.round}-${s.shakes}` : 'bowl'}
+              className={`bc-bowl ${shaking ? 'bc-shake' : revealed ? 'bc-open' : 'bc-closed'} ${s.phase === 'shake' && s.shakes > 0 ? 'bc-shake-once' : ''} ${shakeTurn || isOpener ? 'bc-bowl-touch' : ''}`}
+              onPointerDown={bowlDown} onPointerMove={bowlMove} onPointerUp={bowlUp} onPointerCancel={bowlUp}
+              role={shakeTurn || isOpener ? 'button' : undefined}
+              aria-label={shakeTurn ? 'Lắc bát' : isOpener ? 'Kéo nắp lên để mở bát' : undefined}>
               <div className="bc-plate" />
               <div className="bc-dice">
                 {revealed && dice.map((d, i) => (
@@ -171,12 +251,39 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
                   </div>
                 ))}
               </div>
-              <div className="bc-cover" aria-hidden>
+              <div className="bc-cover" aria-hidden style={lift ? { transform: `translateY(${-lift}px) rotate(${lift / 6}deg)`, transition: 'none', animation: 'none' } : undefined}>
                 <span className="bc-cover-knob" />
                 <span className="bc-cover-band" />
                 <span className="bc-cover-fu">福</span>
               </div>
             </div>
+            {shakeTurn && (
+              <div className="bc-stage-act">
+                <button type="button" className="bc-btn bc-btn-ghost" disabled={s.shakes >= 9} onClick={() => onAction({ t: 'shake', now })}>
+                  🥣 Lắc{s.shakes ? ` (${s.shakes})` : ''}
+                </button>
+                <button type="button" className="bc-btn bc-btn-go" disabled={!s.shakes} onClick={() => onAction({ t: 'done', now })}>Mời đặt cược</button>
+              </div>
+            )}
+            {isOpener && (
+              <div className="bc-stage-act">
+                <span className="bc-hint bc-hint-go">☝️ Kéo nắp lên</span>
+                <button type="button" className="bc-btn bc-btn-go bc-pulse" onClick={openNow}>Mở bát!</button>
+              </div>
+            )}
+            {s.phase === 'claim' && me >= 0 && (
+              <div className="bc-stage-act">
+                <button type="button" className="bc-btn bc-btn-go bc-pulse" disabled={s.bal[me] < MIN_BANKER || left <= 0}
+                  onClick={() => onAction({ t: 'claim', now })}>🎩 Giành cái</button>
+              </div>
+            )}
+            {s.phase === 'shake' && !isBanker && <div className="bc-hint">🎩 {shown(s.banker)} đang lắc{s.shakes ? ` (${s.shakes})` : ''}…</div>}
+            {emoting.map((p) => (
+              <span key={`${p}-${s.emoT[p]}`} className="bc-emo-fly" style={{ '--c': SEAT_COLORS[p % 8], left: `${12 + ((p * 37) % 76)}%` } as CSSProperties}>
+                <span>{EMOTES[s.emo[p] - 1]}</span>
+                <small>{shown(p)}</small>
+              </span>
+            ))}
             {jackpot && <div className="bc-jackpot">Bão {SYM_NAMES[dice[0]]}! 🎉</div>}
             {histShown.length > 0 && (
               <div className="bc-hist" aria-label="Lịch sử kết quả">
@@ -203,6 +310,7 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
                     <b>{shown(p)}{seats[p]?.bot ? ' 🤖' : ''}</b>
                     <small>{fmt(shownBal(p))} xu</small>
                   </div>
+                  {emoting.includes(p) && <span className="bc-emo" key={`e${s.emoT[p]}`}>{EMOTES[s.emo[p] - 1]}</span>}
                   <div className="bc-pl-tags">
                     {p === s.banker && !over && <span className="bc-tag bc-tag-banker" title="Nhà cái">🎩</span>}
                     {s.streak[p] > 0 && !over && <span className="bc-tag" title={`Thắng ${s.streak[p]} ván liên tiếp`}>🔥{s.streak[p]}</span>}
@@ -227,7 +335,7 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
               const lucky = k === (revealed ? s.last.lucky : s.lucky) && !over
               const myRes = revealed && mine > 0 ? (h > 0 ? mine * h * (k === s.last.lucky ? LUCKY_MULT : 1) : -mine) : 0
               return (
-                <div key={k} className={`bc-tile ${lucky ? 'bc-tile-lucky' : ''} ${revealed ? (h ? 'bc-hit' : 'bc-miss') : ''} ${mine ? 'bc-mine' : ''}`}
+                <div key={k} data-sym={k} className={`bc-tile ${lucky ? 'bc-tile-lucky' : ''} ${revealed ? (h ? 'bc-hit' : 'bc-miss') : ''} ${mine ? 'bc-mine' : ''} ${drag?.over === k ? 'bc-drop' : ''}`}
                   style={{ '--bg': SYM_COLORS[k], '--deep': SYM_DEEP[k], '--k': k } as CSSProperties}>
                   <button type="button" className="bc-tile-btn" disabled={!canBet}
                     onClick={() => (pickChip > avail ? setNudge('Không đủ xu cho chip này') : place(k))}
@@ -267,14 +375,20 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
                 </div>
                 {s.phase === 'bet' && myStake > 0 && <em>Đã đặt {fmt(myStake)}</em>}
               </div>
-              {isBanker ? (
+              {s.phase === 'claim' ? (
+                <p className="bc-banker-note">🎩 {s.bal[me] < MIN_BANKER ? `Cần ít nhất ${MIN_BANKER} xu để giành cái.` : 'Giành cái thì bạn tự lắc, tự mở bát; thu cửa trượt, chi cửa trúng.'}</p>
+              ) : shakeTurn ? (
+                <p className="bc-banker-note">🥣 Chạm vào bát (hoặc nút “Lắc”) để lắc, xong bấm “Mời đặt cược”.</p>
+              ) : isOpener ? (
+                <p className="bc-banker-note">☝️ Mọi người đang chờ bạn! Kéo nắp bát lên hoặc bấm “Mở bát!”.</p>
+              ) : isBanker ? (
                 <p className="bc-banker-note">🎩 Ván này bạn là <b>nhà cái</b>: ai trúng thì bạn chi, ai trượt thì bạn thu.</p>
               ) : (
                 <>
                   <div className="bc-chips" role="radiogroup" aria-label="Chọn chip">
                     {CHIPS.map((c, i) => (
                       <Chip key={c} amt={c} color={CHIP_COLORS[i]} on={pickChip === c && canBet} disabled={!canBet || c > avail}
-                        onClick={() => setChip(c)} />
+                        onClick={() => setChip(c)} onDrag={startDrag(c, CHIP_COLORS[i])} />
                     ))}
                   </div>
                   <div className="bc-actions">
@@ -287,6 +401,13 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
                   </div>
                 </>
               )}
+            </div>
+          )}
+          {me >= 0 && (
+            <div className="bc-emotes" role="group" aria-label="Thả cảm xúc">
+              {EMOTES.map((e, i) => (
+                <button key={e} type="button" className="bc-emote" onClick={() => emote(i)} aria-label={`Thả ${e}`}>{e}</button>
+              ))}
             </div>
           )}
           {me < 0 && !over && <p className="bc-watch">Bạn đang xem. Vào ghế ở ván sau để cùng chơi nhé!</p>}
@@ -315,6 +436,11 @@ export function BauCuaBoard({ state: s, seats, mySeat, onAction, now }: BauCuaBo
         </div>
       )}
       {nudge && <div className="bc-nudge">{nudge}</div>}
+      {drag?.moved && (
+        <span className="bc-chip bc-ghost" style={{ '--c': drag.color, left: drag.x, top: drag.y } as CSSProperties} aria-hidden>
+          <span>{drag.amt}</span>
+        </span>
+      )}
       {(bigWin || jackpot) && <Confetti key={`c${s.last.round}`} n={bigWin ? 48 : 28} />}
 
       {over && ranking && (

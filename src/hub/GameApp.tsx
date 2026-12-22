@@ -11,7 +11,7 @@ import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
 import { VeDoan, VeDoanBoard, deadline, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
-import { BauCua, BauCuaBoard, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
+import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import './hub.css'
 
@@ -64,13 +64,14 @@ const KINDS: Record<GameKind, KindCfg> = {
     bots: true,
     idleMs: 0,
     timed: (s) => bcDeadline(s as BCState),
-    defaults: { rounds: 10, banker: false },
+    defaults: { rounds: 10, banker: 'claim' },
     rules: (
       <ul>
         <li>Chơi bằng xu ảo, mỗi người bắt đầu với 1.000 xu. Không dùng tiền thật.</li>
-        <li>Mỗi ván có 20 giây đặt xu vào Bầu, Cua, Tôm, Cá, Gà, Nai, rồi lắc 3 xúc xắc.</li>
+        <li>Đầu ván, ai bấm “Giành cái” trước thì làm nhà cái (cần từ 300 xu). Nhà cái tự tay lắc bát rồi mời mọi người đặt.</li>
+        <li>Có 20 giây kéo xu thả vào Bầu, Cua, Tôm, Cá, Gà, Nai. Hết giờ thì nhà cái kéo nắp mở bát; không có nhà cái thì người đặt nhiều nhất được mở.</li>
         <li>Con vật ra bao nhiêu mặt thì được trả bấy nhiêu lần tiền đặt. Con vật được lì xì ra thì trả gấp đôi.</li>
-        <li>Thắng 3 ván liền được thưởng 50 xu. Hết xu thì được mừng tuổi 200 xu một lần. Chế độ nhà cái thì mỗi ván một người làm cái.</li>
+        <li>Thắng 3 ván liền được thưởng 50 xu. Hết xu thì được mừng tuổi 200 xu một lần. Lúc chờ thì thả cảm xúc trêu nhau cho vui.</li>
       </ul>
     ),
   },
@@ -680,18 +681,21 @@ function GameRoomView({
                   </select>
                 </label>
                 <label>
-                  <input
-                    type="checkbox"
-                    checked={!!room.opts.banker}
+                  Nhà cái
+                  <select
+                    value={bankerModeOf(room.opts.banker ?? 'claim')}
                     disabled={!isHost}
                     onChange={(e) =>
                       mutateLobby((r) => {
-                        r.opts = { ...r.opts, banker: e.target.checked }
+                        r.opts = { ...r.opts, banker: e.target.value }
                         return r
                       })
                     }
-                  />
-                  Có nhà cái xoay vòng
+                  >
+                    <option value="claim">Giành cái mỗi ván</option>
+                    <option value="rotate">Xoay vòng theo ghế</option>
+                    <option value="none">Không có, nhà chung trả</option>
+                  </select>
                 </label>
               </div>
             )}

@@ -1,7 +1,7 @@
 // Kiểm thử luật "Bầu Cua Tết" + fuzz
 import { describe, expect, it } from 'vitest'
 import {
-  BET_MS, BauCua, CHIPS, RESCUE, RESULT_MS, ROLL_MS, START_BAL, STREAK_BONUS, SYMBOLS,
+  AUTO_OPEN_MS, BET_MS, BauCua, CHIPS, CLAIM_MS, EMOTE_GAP, MIN_BANKER, OPEN_MS, RESCUE, RESULT_MS, ROLL_MS, SHAKE_WAIT_MS, START_BAL, STREAK_BONUS, SYMBOLS,
   apply, available, bot, botMove, deadline, newState, normalize, payout, result, settleSeat, stakedOf, turn,
   type BCAction, type BCState,
 } from '../src/games/baucua/logic'
@@ -46,20 +46,32 @@ function bet(s: BCState, seat: number, sym: number, amt: number, now = s.t0 + 10
 }
 /** Kết thúc pha đặt cược với 3 hột cho trước */
 function rollWith(s: BCState, dice: number[]) {
+  if (s.phase === 'bet') s = apply(s, -1, { t: 'tick', now: deadline(s) }, mkRnd(9))!
+  expect(s.phase).toBe('open')
   const n = apply(s, -1, { t: 'tick', now: deadline(s) }, seqRnd(dice.map(R)))!
   expect(n.phase).toBe('roll')
   expect(n.last.dice).toEqual(dice)
   return n
+}
+/** Nhà cái xoay vòng tự lắc rồi mời đặt; giành cái thì để hết giờ (không ai giành) */
+function toBet(s: BCState) {
+  if (s.phase === 'shake') {
+    s = must(apply(s, s.banker, { t: 'shake', now: s.t0 + 10 }, mkRnd(1)))
+    s = must(apply(s, s.banker, { t: 'done', now: s.t0 + 20 }, mkRnd(1)))
+  } else if (s.phase === 'claim') s = apply(s, -1, { t: 'tick', now: deadline(s) }, mkRnd(1))!
+  expect(s.phase).toBe('bet')
+  return s
 }
 /** roll → result → ván mới (lucky do rnd) */
 function toNextBet(s: BCState, lucky = 0) {
   s = apply(s, -1, { t: 'tick', now: deadline(s) }, mkRnd(2))!
   expect(s.phase).toBe('result')
   s = apply(s, -1, { t: 'tick', now: deadline(s) }, seqRnd([R(lucky)]))!
-  return s
+  return s.phase === 'over' ? s : toBet(s)
 }
 function start(players: number[], opts: Record<string, unknown> = {}, lucky = 5) {
-  return newState(players, seqRnd([R(lucky)]), { now: T0, ...opts })
+  const s = newState(players, seqRnd([R(lucky)]), { now: T0, ...opts })
+  return s.phase === 'shake' ? toBet(s) : s
 }
 
 describe('trả thưởng', () => {
@@ -101,7 +113,7 @@ describe('trả thưởng', () => {
 
   it('chế độ nhà cái: tổng thay đổi bằng 0, nhà cái có thể âm', () => {
     let s = start([0, 2, 5], { banker: true }, 0)
-    expect(s.bankerMode).toBe(true)
+    expect(s.bankerMode).toBe('rotate')
     expect(s.banker).toBe(0)
     expect(apply(s, 0, { t: 'bet', sym: 0, amt: 10, now: T0 + 5 }, mkRnd(1))).toBeNull() // nhà cái không đặt
     for (let i = 0; i < 5; i++) s = bet(s, 2, 0, 200)
@@ -141,9 +153,10 @@ describe('đặt cược', () => {
     s = must(apply(s, 3, { t: 'ready', now: T0 + 1200 }, mkRnd(1)))
     expect(s.phase).toBe('bet')
     s = must(apply(s, 4, { t: 'ready', now: T0 + 1500 }, mkRnd(3)))
-    expect(s.phase).toBe('roll')
+    expect(s.phase).toBe('open')
+    expect(s.opener).toBe(-1) // không ai đặt → tự mở
     expect(s.t0).toBe(T0 + 1500)
-    expect(deadline(s)).toBe(T0 + 1500 + ROLL_MS)
+    expect(deadline(s)).toBe(T0 + 1500 + AUTO_OPEN_MS)
   })
 
   it('tick không đổi gì thì trả đúng object cũ', () => {
@@ -151,7 +164,7 @@ describe('đặt cược', () => {
     expect(apply(s, 0, { t: 'tick', now: T0 + 5 }, mkRnd(1))).toBe(s)
     expect(apply(s, 0, { t: 'tick', now: T0 + BET_MS - 1 }, mkRnd(1))).toBe(s)
     const r = apply(s, 0, { t: 'tick', now: T0 + BET_MS }, mkRnd(1))!
-    expect(r.phase).toBe('roll')
+    expect(r.phase).toBe('open')
     expect(apply(r, 0, { t: 'tick', now: T0 + BET_MS + 10 }, mkRnd(1))).toBe(r)
     expect(r.seq).toBe(s.seq + 1)
     // đồng hồ chưa chạy → tick đầu tiên chỉ đặt t0
@@ -266,7 +279,7 @@ describe('kết thúc ván', () => {
     }
     expect(s.ready[1] && s.ready[2]).toBe(1)
     s = must(apply(s, 0, { t: 'ready', now: T0 + 50 }, rnd))
-    expect(s.phase).toBe('roll')
+    expect(s.phase).toBe('open')
   })
 })
 
@@ -277,7 +290,7 @@ describe('fuzz', () => {
     for (let g = 0; g < 1200; g++) {
       const n = 2 + Math.floor(rnd() * 7)
       const all = [0, 1, 2, 3, 4, 5, 6, 7].sort(() => rnd() - 0.5).slice(0, n)
-      const bankerMode = rnd() < 0.5
+      const bankerMode = (['none', 'rotate', 'claim', true] as const)[Math.floor(rnd() * 4)]
       const opts = { now: T0, rounds: [5, 10, 15][g % 3], banker: bankerMode, bots: all.filter(() => rnd() < 0.5) }
       let s = BauCua.newState(all, rnd, opts)
       let now = T0
@@ -294,7 +307,11 @@ describe('fuzz', () => {
         else if (r < 0.5) a = { t: 'clear', now }
         else if (r < 0.53) a = { t: 'unbet', sym: Math.floor(rnd() * 6), now }
         else if (r < 0.6) a = { t: 'ready', now }
-        else if (r < 0.75) a = BauCua.bot(s, seat, rnd)
+        else if (r < 0.63) a = { t: 'claim', now }
+        else if (r < 0.66) a = { t: rnd() < 0.6 ? 'shake' : 'done', now }
+        else if (r < 0.68) a = { t: 'open', now }
+        else if (r < 0.7) a = { t: 'emote', e: Math.floor(rnd() * 9), now }
+        else if (r < 0.75) a = rnd() < 0.5 ? BauCua.bot(s, seat, rnd) : (BauCua.bot as (s: BCState, p: number, r: () => number, n?: number) => BCAction)(s, seat, rnd, now)
         else a = { t: 'tick', now }
         const before = s
         const beforeTotal = total()
@@ -310,27 +327,27 @@ describe('fuzz', () => {
         // bất biến
         for (const p of s.players) {
           if (s.phase === 'bet' && p !== s.banker) expect(stakedOf(s, p)).toBeLessThanOrEqual(Math.max(0, s.bal[p]))
-          if (!s.bankerMode) expect(s.bal[p]).toBeGreaterThanOrEqual(0)
+          if (s.bankerMode === 'none') expect(s.bal[p]).toBeGreaterThanOrEqual(0)
           expect(Number.isInteger(s.bal[p])).toBe(true)
         }
         for (let p = 0; p < 8; p++) if (!s.players.includes(p)) expect(stakedOf(s, p)).toBe(0)
         if (s.banker >= 0) expect(stakedOf(s, s.banker)).toBe(0)
-        if (s.bankerMode) {
-          expect(total()).toBe(n * START_BAL)
-          if (s.phase === 'roll' && before.phase === 'bet') expect(s.last.delta.reduce((x, y) => x + y, 0)).toBe(0)
-        } else {
-          if (s.phase === 'roll' && before.phase === 'bet') {
-            const sum = s.last.delta.reduce((x, y) => x + y, 0)
-            expect(total() - beforeTotal).toBe(sum)
-          }
+        if (s.bankerMode === 'rotate') expect(total()).toBe(n * START_BAL)
+        if (s.phase === 'roll' && before.phase === 'open') {
+          const sum = s.last.delta.reduce((x, y) => x + y, 0)
+          if (s.last.banker >= 0) expect(sum).toBe(0)
+          expect(total() - beforeTotal).toBe(sum)
         }
+        if (s.phase === 'shake') expect(s.players).toContain(s.banker)
+        if (s.phase === 'claim' || (s.phase === 'bet' && s.bankerMode === 'none')) expect(s.banker).toBe(-1)
+        if (s.phase === 'open' && s.opener >= 0) expect(s.players).toContain(s.opener)
         expect(s.last.dice.length === 0 || s.last.dice.length === 3).toBe(true)
         expect(s.log.length).toBeLessThanOrEqual(30)
         expect(s.round).toBeLessThanOrEqual(s.rounds)
         if (s.phase === 'roll') expect(s.last.round).toBe(s.round)
         if (s.phase !== 'over') expect(turn(s)).toBe(Math.min(...s.players))
         // phase transitions only forward
-        const order = ['bet', 'roll', 'result', 'over']
+        const order = ['claim', 'shake', 'bet', 'open', 'roll', 'result', 'over']
         if (s.round === before.round) expect(order.indexOf(s.phase)).toBeGreaterThanOrEqual(order.indexOf(before.phase))
         expect(s.rescued.every((x) => x === 0 || x === 1)).toBe(true)
       }
@@ -352,22 +369,122 @@ describe('fuzz', () => {
         const a = botMove(s, p, rnd, T0 + 10 + i)
         s = must(apply(s, p, a, rnd))
       }
-      expect(s.phase).toBe('roll')
+      expect(s.phase).toBe('open')
     }
   })
 })
 
 describe('thời gian', () => {
-  it('đủ ba pha với thời lượng chuẩn', () => {
+  it('đủ các pha với thời lượng chuẩn', () => {
     let s = start([0, 1])
     expect(deadline(s)).toBe(T0 + BET_MS)
+    s = bet(s, 1, 0, 10)
     s = apply(s, 0, { t: 'tick', now: deadline(s) }, mkRnd(1))!
-    expect(deadline(s)).toBe(T0 + BET_MS + ROLL_MS)
+    expect(s.phase).toBe('open')
+    expect(s.opener).toBe(1)
+    expect(deadline(s)).toBe(T0 + BET_MS + OPEN_MS)
+    s = apply(s, 0, { t: 'tick', now: deadline(s) }, mkRnd(1))!
+    expect(s.phase).toBe('roll')
+    const t = T0 + BET_MS + OPEN_MS
+    expect(deadline(s)).toBe(t + ROLL_MS)
     s = apply(s, 0, { t: 'tick', now: deadline(s) }, mkRnd(1))!
     expect(s.phase).toBe('result')
-    expect(deadline(s)).toBe(T0 + BET_MS + ROLL_MS + RESULT_MS)
+    expect(deadline(s)).toBe(t + ROLL_MS + RESULT_MS)
     s = apply(s, 0, { t: 'tick', now: deadline(s) }, mkRnd(1))!
     expect(s.phase).toBe('bet')
     expect(s.round).toBe(2)
+  })
+})
+
+describe('người chơi tự tay', () => {
+  it('giành cái: ai bấm trước người đó làm cái, đủ xu mới được giành', () => {
+    let s = newState([0, 1, 2], seqRnd([R(5)]), { now: T0, banker: 'claim' })
+    expect(s.phase).toBe('claim')
+    expect(deadline(s)).toBe(T0 + CLAIM_MS)
+    const poor = normalize({ ...s, bal: [MIN_BANKER - 1, 1000, 1000] })
+    expect(apply(poor, 0, { t: 'claim', now: T0 + 5 }, mkRnd(1))).toBeNull()
+    expect(apply(s, 7, { t: 'claim', now: T0 + 5 }, mkRnd(1))).toBeNull() // không ngồi
+    expect(apply(s, 2, { t: 'claim', now: T0 + CLAIM_MS }, mkRnd(1))).toBeNull() // hết giờ
+    s = must(apply(s, 2, { t: 'claim', now: T0 + 500 }, mkRnd(1)))
+    expect(s.banker).toBe(2)
+    expect(s.phase).toBe('shake')
+    expect(apply(s, 1, { t: 'claim', now: T0 + 600 }, mkRnd(1))).toBeNull() // đã có người giành
+    // không ai giành → nhà chung trả
+    let z = newState([0, 1], mkRnd(3), { now: T0, banker: 'claim' })
+    z = apply(z, -1, { t: 'tick', now: T0 + CLAIM_MS }, mkRnd(1))!
+    expect(z.phase).toBe('bet')
+    expect(z.banker).toBe(-1)
+  })
+
+  it('nhà cái tự lắc, mời đặt; vắng thì máy lắc hộ', () => {
+    let s = newState([0, 1, 2], seqRnd([R(5)]), { now: T0, banker: 'rotate' })
+    expect(s.phase).toBe('shake')
+    expect(s.banker).toBe(0)
+    expect(apply(s, 1, { t: 'shake', now: T0 + 5 }, mkRnd(1))).toBeNull() // chỉ nhà cái
+    expect(apply(s, 0, { t: 'done', now: T0 + 5 }, mkRnd(1))).toBeNull() // chưa lắc
+    s = must(apply(s, 0, { t: 'shake', now: T0 + 100 }, mkRnd(1)))
+    s = must(apply(s, 0, { t: 'shake', now: T0 + 300 }, mkRnd(1)))
+    expect(s.shakes).toBe(2)
+    s = must(apply(s, 0, { t: 'done', now: T0 + 900 }, mkRnd(1)))
+    expect(s.phase).toBe('bet')
+    expect(s.t0).toBe(T0 + 900)
+    let z = newState([0, 1], mkRnd(3), { now: T0, banker: 'rotate' })
+    z = apply(z, -1, { t: 'tick', now: T0 + SHAKE_WAIT_MS }, mkRnd(1))!
+    expect(z.phase).toBe('bet')
+    expect(z.shakes).toBe(1)
+  })
+
+  it('chỉ người được mở bát mới mở; hột ra lúc mở bát', () => {
+    let s = start([0, 1, 2])
+    s = bet(s, 0, 0, 10)
+    s = bet(s, 2, 1, 200)
+    s = apply(s, -1, { t: 'tick', now: deadline(s) }, mkRnd(1))!
+    expect(s.phase).toBe('open')
+    expect(s.opener).toBe(2) // đặt nhiều nhất
+    expect(s.last.round).toBe(0)
+    expect(apply(s, 0, { t: 'open', now: s.t0 + 10 }, mkRnd(1))).toBeNull()
+    s = must(apply(s, 2, { t: 'open', now: s.t0 + 10 }, seqRnd([R(1), R(1), R(4)])))
+    expect(s.phase).toBe('roll')
+    expect(s.last.dice).toEqual([1, 1, 4])
+    expect(s.last.delta[2]).toBe(400)
+  })
+
+  it('thả cảm xúc ở mọi pha, có giãn cách', () => {
+    let s = start([0, 1])
+    s = must(apply(s, 1, { t: 'emote', e: 3, now: T0 + 100 }, mkRnd(1)))
+    expect(s.emo[1]).toBe(4)
+    expect(s.emoT[1]).toBe(T0 + 100)
+    expect(apply(s, 1, { t: 'emote', e: 2, now: T0 + 100 + EMOTE_GAP - 1 }, mkRnd(1))).toBeNull()
+    expect(apply(s, 1, { t: 'emote', e: 99, now: T0 + 5000 }, mkRnd(1))).toBeNull()
+    expect(apply(s, 6, { t: 'emote', e: 1, now: T0 + 5000 }, mkRnd(1))).toBeNull()
+    s = must(apply(s, 1, { t: 'emote', e: 0, now: T0 + 100 + EMOTE_GAP }, mkRnd(1)))
+    expect(s.phase).toBe('bet')
+    expect(s.t0).toBe(T0)
+  })
+
+  it('máy tự giành cái, tự lắc, tự mở bát; cả ván không kẹt', () => {
+    const rnd = mkRnd(77)
+    let s = newState([0, 1, 2], rnd, { now: T0, banker: 'claim', bots: [0, 1, 2], rounds: 5 })
+    let now = T0
+    const seen = new Set<string>()
+    for (let i = 0; i < 5000 && s.phase !== 'over'; i++) {
+      now += 400
+      for (const p of s.players) {
+        const a = (bot as (s: BCState, p: number, r: () => number, n?: number) => BCAction)(s, p, rnd, now)
+        seen.add(a.t)
+        if (a.t === 'tick' && now < deadline(s)) continue // như máy chủ sảnh: chỉ tick khi tới hạn
+        const n = apply(s, p, a, rnd)
+        if (n) s = n
+      }
+    }
+    expect(s.phase).toBe('over')
+    for (const t of ['claim', 'shake', 'done', 'bet', 'ready', 'open', 'tick']) expect(seen).toContain(t)
+  })
+
+  it('tuỳ chọn nhà cái kiểu cũ vẫn đọc được', () => {
+    expect(normalize({ bankerMode: true }).bankerMode).toBe('rotate')
+    expect(normalize({ bankerMode: false }).bankerMode).toBe('none')
+    expect(newState([0, 1], mkRnd(1), { now: T0 }).bankerMode).toBe('none')
+    expect(newState([0], mkRnd(1), { now: T0, banker: 'claim' }).bankerMode).toBe('none')
   })
 })

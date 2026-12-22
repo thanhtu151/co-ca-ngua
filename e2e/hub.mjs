@@ -142,6 +142,85 @@ async function playDraw() {
   for (const P of pages) await P.context().close()
 }
 
+/** Bầu Cua tự tay: giành cái, chạm bát lắc, kéo thả chip, kéo nắp mở bát, thả cảm xúc */
+async function playBauCuaHands() {
+  log('== Bầu Cua tự tay ==')
+  const { A, others } = await setup('/bau-cua', 2)
+  const B = others[0]
+  await A.locator('.gh-seat >> nth=2 >> text=Thêm máy').click()
+  await sleep(400)
+  await A.selectOption('.gh-opts select >> nth=0', '5')
+  assert((await A.inputValue('.gh-opts select >> nth=1')) === 'claim', 'bầu cua: mặc định giành cái')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const g = async () => (await groom(A)).g
+  const until = async (f, m, ms = 15000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { if (f(await g())) return; await sleep(200) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  await until((s) => s?.phase === 'claim', 'pha giành cái')
+  await B.screenshot({ path: `${OUT}/baucua-claim-phone.png` })
+  await B.getByRole('button', { name: /Giành cái/ }).click()
+  await until((s) => s.phase === 'shake' && s.banker === 1, 'B làm cái')
+  assert(true, 'bầu cua: Bình bấm giành cái trên điện thoại → làm nhà cái')
+  await B.locator('.bc-bowl').click()
+  await sleep(300)
+  await B.locator('.bc-bowl').click()
+  await until((s) => s.shakes >= 2, 'lắc 2 lần')
+  assert(true, 'bầu cua: nhà cái chạm bát lắc 2 lần')
+  await A.screenshot({ path: `${OUT}/baucua-shake.png` })
+  await B.getByRole('button', { name: 'Mời đặt cược' }).click()
+  await until((s) => s.phase === 'bet', 'pha đặt cược')
+  // kéo chip 100 thả vào Cua
+  const chip = await A.locator('.bc-chip[aria-label="Chip 100 xu"]').boundingBox()
+  const tile = await A.locator('[data-sym="1"]').boundingBox()
+  await A.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2)
+  await A.mouse.down()
+  await A.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2, { steps: 12 })
+  await A.screenshot({ path: `${OUT}/baucua-drag.png` })
+  await A.mouse.up()
+  await until((s) => s.bets[1] === 100, 'cược kéo thả')
+  assert(true, 'bầu cua: kéo thả chip 100 vào Cua')
+  await A.locator('.bc-chip[aria-label="Chip 50 xu"]').click()
+  await A.locator('[data-sym="3"] .bc-tile-btn').click()
+  await until((s) => s.bets[3] === 50, 'cược chạm')
+  assert(true, 'bầu cua: chọn chip rồi chạm vẫn đặt được')
+  await A.getByRole('button', { name: 'Chốt cược' }).click()
+  await until((s) => s.phase === 'open' && s.opener === 1, 'pha mở bát', 30000)
+  assert((await g()).last.round === 0, 'bầu cua: chưa mở bát thì chưa có hột')
+  await B.screenshot({ path: `${OUT}/baucua-open-phone.png` })
+  // nhà cái kéo nắp lên để mở
+  await B.locator('.bc-bowl').scrollIntoViewIfNeeded()
+  const t0 = (await g()).t0
+  const bowl = await B.locator('.bc-bowl').boundingBox()
+  await B.mouse.move(bowl.x + bowl.width / 2, bowl.y + bowl.height / 2)
+  await B.mouse.down()
+  await B.mouse.move(bowl.x + bowl.width / 2, bowl.y + bowl.height / 2 - 70, { steps: 8 })
+  await B.mouse.up()
+  await until((s) => s.phase === 'roll' || s.phase === 'result', 'mở bát')
+  const opened = (await g()).t0
+  assert(opened - t0 < 5000, `bầu cua: nhà cái kéo nắp mở bát (sau ${opened - t0} ms, chưa tới hạn tự mở)`)
+  await A.locator('.bc-emote >> nth=7').click()
+  await B.waitForSelector('.bc-emo-fly', { timeout: 4000 })
+  assert(true, 'bầu cua: thả cảm xúc hiện bên máy kia')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/baucua-reveal.png` })
+  await B.screenshot({ path: `${OUT}/baucua-reveal-phone.png` })
+  // phần còn lại tua nhanh
+  const end = Date.now() + 6 * 60000
+  let r
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    for (const P of [A, B]) await P.evaluate(() => window.__ccnBotMove && window.__ccnBotMove()).catch(() => {})
+    await sleep(500)
+  }
+  assert(r.status === 'over', 'bầu cua tự tay: hết ván')
+  await sleep(1200)
+  assert(JSON.stringify((await groom(A)).g) === JSON.stringify((await groom(B)).g), 'bầu cua tự tay: hai máy cùng trạng thái')
+  await A.context().close(); await B.context().close()
+}
+
 try {
   // trang chủ cờ cá ngựa có dải sảnh, link sang game khác
   const H = await player('home')
@@ -154,6 +233,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'oanquan') await playTurnBased('/o-an-quan', 'oanquan')
   if (!process.env.ONLY || process.env.ONLY === 'homot') await playTurnBased('/ho-mot', 'homot')
   if (!process.env.ONLY || process.env.ONLY === 'baucua') await playTurnBased('/bau-cua', 'baucua', 2, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '5') })
+  if (!process.env.ONLY || process.env.ONLY === 'baucua' || process.env.ONLY === 'baucua-tay') await playBauCuaHands()
   if (!process.env.ONLY || process.env.ONLY === 'masoi') await playTurnBased('/ma-soi', 'masoi', 3, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '60') })
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {
