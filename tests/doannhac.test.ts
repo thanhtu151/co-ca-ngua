@@ -1,8 +1,8 @@
 // Kiểm thử "Đoán Bài Hát": kho bài, so khớp, điểm, chọn nhanh, và chơi ngẫu nhiên tới hết ván
 import { describe, expect, it } from 'vitest'
 import {
-  CHOOSE_MS, DoanNhac, MAX_CLUE, PERFORMER_PTS, PICK_AT, PICK_PTS, REVEAL_MS,
-  apply, bot, deadline, isCorrect, isNear, makeChoices, newState, normalize, pickOptions, result, revealedAt,
+  CHOOSE_MS, DoanNhac, HOST_CHOOSE_MS, LIVE, MAX_CLUE, PERFORMER_PTS, PICK_AT, PICK_PTS, REVEAL_MS,
+  apply, bot, deadline, isCorrect, isNear, makeChoices, newState, normalize, pickOptions, result, revealedAt, songOf,
   type DNAction, type DNState,
 } from '../src/games/doannhac/logic'
 import { EMOJIS, EMOJI_KEYS, SONGS, TUNES, parseTune, songById } from '../src/games/doannhac/songs'
@@ -115,6 +115,41 @@ describe('đoán', () => {
   })
 })
 
+describe('quản trò mở nhạc', () => {
+  const start = (title: string) => apply(newState([0, 1, 2], mkRnd(3), { now: T0, deck: 'host' }), 0, { t: 'host', title, now: T0 + 10 }, mkRnd(4))
+  it('chỉ quản trò, đúng chế độ, tên phải có chữ', () => {
+    const s = newState([0, 1], mkRnd(3), { now: T0, deck: 'host' })
+    expect(s.dur).toBe(HOST_CHOOSE_MS)
+    expect(apply(s, 1, { t: 'host', title: 'Bài A', now: T0 }, Math.random)).toBeNull()
+    expect(apply(s, 0, { t: 'host', title: ' !! ', now: T0 }, Math.random)).toBeNull()
+    expect(apply(newState([0, 1], mkRnd(3), { now: T0 }), 0, { t: 'host', title: 'Bài A', now: T0 }, Math.random)).toBeNull()
+  })
+  it('bỏ qua phần trong ngoặc, ft. và tên ca sĩ; 4 đáp án khác nhau', () => {
+    for (const t of ['Trời Xanh (Remix)', 'Trời Xanh ft. Ai Đó', 'Trời Xanh - Ai Đó']) {
+      const s = start(t)!
+      expect(isCorrect('troi xanh', songOf(s)!), t).toBe(true)
+      expect(s.choices).toContain(LIVE)
+      expect(new Set(s.choices).size).toBe(4)
+      expect(normalize(fb(s))).toEqual(s)
+    }
+    // trùng bài trong kho thì không có hai đáp án giống nhau
+    for (let i = 0; i < 40; i++) expect(start('lac troi')!.choices).not.toContain('lac-troi')
+  })
+  it('chấm tay: chỉ cho người đã gõ đáp án trong lượt này, mỗi người một lần', () => {
+    let s = start('Trời Xanh')!
+    expect(apply(s, 0, { t: 'accept', seat: 1, now: T0 + 20 }, Math.random)).toBeNull()
+    s = apply(s, 1, { t: 'guess', text: 'blue sky', now: T0 + 20 }, Math.random)!
+    expect(apply(s, 2, { t: 'accept', seat: 1, now: T0 + 30 }, Math.random)).toBeNull()
+    s = apply(s, 0, { t: 'accept', seat: 1, now: T0 + 30 }, Math.random)!
+    expect([s.got[1] > 0, s.scores[0]]).toEqual([true, PERFORMER_PTS])
+    expect(apply(s, 0, { t: 'accept', seat: 1, now: T0 + 40 }, Math.random)).toBeNull()
+  })
+  it('hết giờ chọn thì rơi về bài có giai điệu', () => {
+    const s = apply(newState([0, 1], mkRnd(3), { now: T0, deck: 'host' }), 1, { t: 'tick', now: T0 + HOST_CHOOSE_MS }, mkRnd(1))!
+    expect(songOf(s)!.kind).toBe('tune')
+  })
+})
+
 describe('máy chọn bài', () => {
   it('máy ưu tiên bài có giai điệu ', () => {
     for (let i = 1; i < 60; i++) {
@@ -141,7 +176,7 @@ describe('hết giờ và cả ván', () => {
       const rnd = mkRnd(g)
       const players = [0, 1, 2, 3, 4, 5, 6, 7].filter(() => rnd() < 0.6)
       if (players.length < 2) players.splice(0, players.length, 2, 6)
-      let s = newState(players, rnd, { now: T0, rounds: 1 + (g % 3), deck: ['mix', 'tune', 'emoji'][g % 3], host: players[0] })
+      let s = newState(players, rnd, { now: T0, rounds: 1 + (g % 3), deck: ['mix', 'tune', 'emoji', 'host'][g % 4], host: players[0] })
       let now = T0
       const turns = new Map<number, number>()
       let steps = 0
@@ -150,10 +185,12 @@ describe('hết giờ và cả ván', () => {
         now += Math.floor(rnd() * 6000)
         const seat = players[Math.floor(rnd() * players.length)]
         const wild: DNAction[] = [
-          { t: 'guess', text: rnd() < 0.3 ? songById(s.song)?.title || 'x' : 'sai rồi', now },
+          { t: 'guess', text: rnd() < 0.3 ? songOf(s)?.title || 'x' : 'sai rồi', now },
           { t: 'pick', i: Math.floor(rnd() * 5), now },
           { t: 'choose', i: Math.floor(rnd() * 4), now },
           { t: 'clue', list: ['❤️'], now },
+          { t: 'host', title: 'Bài Thử (Remix)', now },
+          { t: 'accept', seat: players[0], now },
           bot(s, seat, rnd, now),
           { t: 'tick', now },
         ]

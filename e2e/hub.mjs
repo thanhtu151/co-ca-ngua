@@ -327,6 +327,57 @@ async function playTug(mode, n, bots) {
 }
 
 /** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
+async function playSongsHost() {
+  log('== Đoán Bài Hát: quản trò mở nhạc ==')
+  const { A, others } = await setup('/doan-nhac', 2, -1, 1)
+  const B = others[0]
+  await A.selectOption('.gh-opts select >> nth=0', '1')
+  await A.selectOption('.gh-opts select >> nth=2', 'host')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const until = async (f, m, ms = 20000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { const s = (await groom(A)).g; if (s && f(s)) return s; await sleep(150) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  const small = (P, m) => P.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1).then((x) => assert(x, m))
+  await A.waitForSelector('.dn-host input')
+  assert(await A.getByRole('button', { name: '▶ Bắt đầu' }).isDisabled(), 'quản trò: chưa có tên bài thì chưa bắt đầu được')
+  await A.getByRole('button', { name: /Gợi ý/ }).click()
+  assert((await A.inputValue('.dn-host input')).length > 1, 'quản trò: nút gợi ý điền tên bài')
+  await A.fill('.dn-host input', 'Trời Xanh (Remix)')
+  await A.screenshot({ path: `${OUT}/doannhac-host-choose.png` })
+  await A.press('.dn-host input', 'Enter')
+  await until((x) => x.phase === 'play', 'quản trò bắt đầu')
+  await A.locator('.dn-grid button >> nth=3').click()
+  await B.waitForSelector('.dn-clue span')
+  await B.fill('.dn-side input', 'blue sky')
+  await B.press('.dn-side input', 'Enter')
+  await A.waitForSelector('.dn-judge button')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/doannhac-host-play.png` })
+  await B.screenshot({ path: `${OUT}/doannhac-host-listen-phone.png` })
+  await small(B, 'quản trò: màn nghe vừa điện thoại nhỏ')
+  assert(!(await B.textContent('.dn')).includes('Remix'), 'quản trò: người đoán không thấy tên bài')
+  await A.locator('.dn-judge button').click()
+  await until((x) => x.got[1] > 0, 'chấm tay')
+  await A.waitForSelector('.dn-reveal h2')
+  assert((await A.textContent('.dn-reveal h2')) === 'Trời Xanh (Remix)', 'quản trò: chấm tay xong thì công bố')
+  await A.getByRole('button', { name: /Sang lượt tiếp/ }).click()
+  await B.waitForSelector('.dn-host input')
+  await sleep(500)
+  await B.screenshot({ path: `${OUT}/doannhac-host-choose-phone.png`, fullPage: true })
+  await small(B, 'quản trò: màn chọn bài vừa điện thoại nhỏ')
+  await B.fill('.dn-host input', 'Mưa Đêm')
+  await B.press('.dn-host input', 'Enter')
+  await until((x) => x.phase === 'play' && x.performer === 1, 'quản trò trên điện thoại')
+  await A.fill('.dn-side input', 'mua dem')
+  await A.press('.dn-side input', 'Enter')
+  await until((x) => x.got[0] > 0, 'đoán đúng tên quản trò nhập')
+  assert(true, 'quản trò: máy tự chấm đúng, không cần dấu')
+  await A.context().close(); await B.context().close()
+}
+
 async function playSongs() {
   log('== Đoán Bài Hát ==')
   const { A, others } = await setup('/doan-nhac', 2, -1, 1)
@@ -494,6 +545,7 @@ try {
     await playTug('solo', 4, 0)
   }
   if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
+  if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {
   ok = false

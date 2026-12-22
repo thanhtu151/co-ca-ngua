@@ -1,5 +1,6 @@
 // Luật "Đoán Bài Hát": mỗi lượt một người làm nhạc công, cả phòng đoán tên bài.
 // Bài đàn: nhạc công gõ nhịp, mỗi lần gõ đàn hát lên nốt kế tiếp. Nhạc trẻ: nhạc công tự bấm đàn hoặc gõ trống, kèm xếp emoji.
+// Quản trò: nhạc công nhập tên bài rồi tự mở nhạc trên app của mình; game chỉ chấm đáp án, tính giờ, cộng điểm.
 // Tiếng đàn KHÔNG nằm trong trạng thái (gửi riêng qua gnotes để không đụng giao dịch của phòng).
 import type { GameDef } from '../types'
 import { editDistance, guessPoints, isLetter, normText } from '../vedoan/logic'
@@ -7,10 +8,12 @@ import { EMOJIS, EMOJI_KEYS, SONGS, TUNES, songById, type Song } from './songs'
 
 export const MAX_SEATS = 8
 export const CHOOSE_MS = 20_000
+/** Quản trò cần thêm thời gian để tìm bài trong app nhạc */
+export const HOST_CHOOSE_MS = 75_000
 export const REVEAL_MS = 9_000
 export const ROUND_CHOICES = [1, 2, 3] as const
 export const PLAY_CHOICES = [45, 60, 75] as const
-export const DECKS = ['mix', 'tune', 'emoji'] as const
+export const DECKS = ['mix', 'tune', 'emoji', 'host'] as const
 export type Deck = (typeof DECKS)[number]
 export const PERFORMER_PTS = 20
 /** Điểm khi chọn đúng trong 4 đáp án (thấp hơn gõ tên) */
@@ -20,6 +23,9 @@ export const PICK_AT = 0.6
 const HINT_AT = [0.35, 0.5, 0.8]
 export const MAX_CLUE = 10
 export const MAX_GUESS_LEN = 60
+export const MAX_TITLE_LEN = 40
+/** id của bài do quản trò tự nhập (tên bài nằm ở state.title) */
+export const LIVE = '@live'
 export const FEED_MAX = 40
 
 export type Phase = 'choose' | 'play' | 'reveal' | 'over'
@@ -42,7 +48,8 @@ export interface DNState {
   phase: Phase
   performer: number // -1 khi hết ván
   options: string[] // id các bài để chọn
-  song: string // id bài; '' khi đang chọn
+  song: string // id bài, LIVE nếu quản trò tự nhập; '' khi đang chọn
+  title: string // tên bài quản trò nhập
   choices: string[] // 4 id bài cho phần chọn nhanh
   hintIdx: number[] // vị trí chữ cái sẽ mở dần
   clue: string[] // emoji đã xếp
@@ -61,6 +68,8 @@ export interface DNState {
 export type DNAction =
   | { t: 'tick'; now: number }
   | { t: 'choose'; i: number; now: number }
+  | { t: 'host'; title: string; now: number }
+  | { t: 'accept'; seat: number; now: number }
   | { t: 'clue'; list: string[]; now: number }
   | { t: 'guess'; text: string; now: number }
   | { t: 'pick'; i: number; now: number }
@@ -70,6 +79,19 @@ export type DNAction =
 
 const keyOf = (s: string) => normText(s).replace(/ /g, '')
 const keysOf = (song: Song) => [song.title, ...song.alias].map(keyOf)
+
+/** Bài quản trò nhập: nhận cả tên bỏ phần trong ngoặc, "ft." hoặc tên ca sĩ sau dấu gạch */
+export function liveSong(title: string): Song {
+  const short = title.replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s(ft|feat)\.?\s.*$/i, '').split(/\s[-–|]\s/)[0].trim()
+  const known = SONGS.find((x) => [title, short].some((t) => isCorrect(t, x)))
+  return { id: LIVE, kind: 'live', title, alias: [...(keyOf(short) ? [short] : []), ...(known ? [known.title, ...known.alias] : [])], cat: 'Nhạc mở ngoài', bpm: 0, notes: [], emoji: [] }
+}
+export function songOf(s: Pick<DNState, 'song' | 'title'>): Song | null {
+  return s.song === LIVE ? (s.title ? liveSong(s.title) : null) : songById(s.song)
+}
+export const choiceTitle = (s: DNState, id: string) => (id === LIVE ? s.title : songById(id)?.title || '')
+const cleanTitle = (x: string) => x.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_LEN).trim()
+export const titleOk = (x: string) => keyOf(cleanTitle(x)).length > 0
 
 export function isCorrect(guess: string, song: Song): boolean {
   const g = keyOf(guess)
@@ -119,13 +141,15 @@ function draw(pool: readonly Song[], n: number, avoid: Set<string>, rnd: () => n
 
 export function pickOptions(deck: Deck, used: string[], rnd: () => number): string[] {
   const avoid = new Set(used)
-  const nTune = deck === 'tune' ? 3 : deck === 'emoji' ? 0 : 1 + pickInt(rnd, 2)
+  const nTune = deck === 'tune' || deck === 'host' ? 3 : deck === 'emoji' ? 0 : 1 + pickInt(rnd, 2)
   return [...draw(TUNES, nTune, avoid, rnd), ...draw(EMOJIS, 3 - nTune, avoid, rnd)].map((x) => x.id)
 }
 
 /** Đáp án đúng + 3 bài cùng loại (ưu tiên cùng chủ đề), xáo thứ tự */
 export function makeChoices(song: Song, rnd: () => number): string[] {
-  const same = SONGS.filter((x) => x.kind === song.kind && x.id !== song.id)
+  // bài quản trò nhập: lấy tên nhạc trẻ làm đáp án nhiễu
+  const kind = song.kind === 'live' ? 'emoji' : song.kind
+  const same = SONGS.filter((x) => x.kind === kind && x.id !== song.id && !isCorrect(x.title, song))
   const near = draw(same.filter((x) => x.cat === song.cat), 3, new Set(), rnd)
   const rest = draw(same.filter((x) => x.cat !== song.cat), 3 - near.length, new Set(), rnd)
   const all = [...near, ...rest]
@@ -155,11 +179,12 @@ function startChoose(s: DNState, now: number, rnd: () => number) {
   s.performer = s.players[s.idx]
   s.options = pickOptions(s.deck, s.used, rnd)
   s.song = ''
+  s.title = ''
   s.choices = []
   s.hintIdx = []
   s.clue = []
   s.t0 = now
-  s.dur = CHOOSE_MS
+  s.dur = s.deck === 'host' ? HOST_CHOOSE_MS : CHOOSE_MS
   s.got = zeros()
   s.locked = []
   s.order = []
@@ -167,10 +192,10 @@ function startChoose(s: DNState, now: number, rnd: () => number) {
   pushFeed(s, { seat: s.performer, k: 'turn' })
 }
 
-function startPlay(s: DNState, i: number, now: number, rnd: () => number) {
-  const song = songById(s.options[i])!
+function startPlay(s: DNState, song: Song, now: number, rnd: () => number) {
   s.song = song.id
-  s.used = [...s.used, song.id].slice(-40)
+  if (song.id === LIVE) s.title = song.title
+  else s.used = [...s.used, song.id].slice(-40)
   s.choices = makeChoices(song, rnd)
   s.hintIdx = pickHints(song.title, rnd)
   s.phase = 'play'
@@ -179,7 +204,7 @@ function startPlay(s: DNState, i: number, now: number, rnd: () => number) {
 }
 
 function startReveal(s: DNState, now: number) {
-  const song = songById(s.song)
+  const song = songOf(s)
   s.phase = 'reveal'
   s.t0 = now
   s.dur = REVEAL_MS
@@ -211,6 +236,11 @@ function score(s: DNState, seat: number, pts: number, now: number) {
   pushFeed(s, { seat, k: 'ok' })
   endIfDone(s, now)
 }
+/** Ghế đã gõ đáp án nào trong lượt này chưa (để quản trò chấm tay) */
+export function hasGuessed(s: DNState, seat: number): boolean {
+  const from = s.feed.map((f) => f.k).lastIndexOf('turn')
+  return s.feed.slice(from + 1).some((f) => f.seat === seat && (f.k === 'say' || f.k === 'near'))
+}
 function endIfDone(s: DNState, now: number) {
   if (s.players.every((p) => p === s.performer || s.got[p] > 0 || s.locked.includes(p))) startReveal(s, now)
 }
@@ -234,6 +264,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     performer: players[0] ?? -1,
     options: [],
     song: '',
+    title: '',
     choices: [],
     hintIdx: [],
     clue: [],
@@ -265,6 +296,8 @@ function dense(x: unknown): number[] {
   return out
 }
 
+const known = (id: string) => id === LIVE || !!songById(id)
+
 export function normalize(raw: unknown): DNState {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const players = seatList(o.players)
@@ -281,8 +314,9 @@ export function normalize(raw: unknown): DNState {
     phase: ['choose', 'play', 'reveal', 'over'].includes(phase) ? phase : 'choose',
     performer: num(o.performer, -1),
     options: strs(o.options).filter(songById),
-    song: songById(str(o.song)) ? str(o.song) : '',
-    choices: strs(o.choices).filter(songById),
+    song: known(str(o.song)) ? str(o.song) : '',
+    title: str(o.title),
+    choices: strs(o.choices).filter(known),
     hintIdx: nums(o.hintIdx),
     clue: strs(o.clue),
     t0: num(o.t0),
@@ -311,21 +345,31 @@ export function apply(s0: DNState, seat: number, a: DNAction, rnd: () => number)
   const late = now >= deadline(s0)
   const s = clone(s0)
   const guessing = s.phase === 'play' && !late && seat !== s.performer && !s.got[seat] && !s.locked.includes(seat)
-  const song = songById(s.song)
+  const song = songOf(s)
 
   switch (a.t) {
     case 'tick':
       if (!late) return null
-      if (s.phase === 'choose') startPlay(s, pickInt(rnd, s.options.length), now, rnd)
+      if (s.phase === 'choose') startPlay(s, songById(s.options[pickInt(rnd, s.options.length)])!, now, rnd)
       else if (s.phase === 'play') startReveal(s, now)
       else nextTurn(s, now, rnd)
       break
     case 'choose':
       if (s.phase !== 'choose' || seat !== s.performer || !s.options[a.i]) return null
-      startPlay(s, a.i, now, rnd)
+      startPlay(s, songById(s.options[a.i])!, now, rnd)
+      break
+    case 'host':
+      if (s.phase !== 'choose' || late || s.deck !== 'host' || seat !== s.performer || typeof a.title !== 'string' || !titleOk(a.title)) return null
+      startPlay(s, liveSong(cleanTitle(a.title)), now, rnd)
+      break
+    case 'accept':
+      // quản trò chấm tay khi đáp án đúng ý mà máy không nhận ra
+      if (s.phase !== 'play' || late || seat !== s.performer || song?.kind !== 'live' || a.seat === seat || !s.players.includes(a.seat)) return null
+      if (s.got[a.seat] || s.locked.includes(a.seat) || !hasGuessed(s, a.seat)) return null
+      score(s, a.seat, guessPoints(deadline(s) - now, s.dur, s.order.length), now)
       break
     case 'clue':
-      if (s.phase !== 'play' || late || seat !== s.performer || song?.kind !== 'emoji') return null
+      if (s.phase !== 'play' || late || seat !== s.performer || (song?.kind !== 'emoji' && song?.kind !== 'live')) return null
       if (!Array.isArray(a.list) || a.list.length > MAX_CLUE || !a.list.every((e) => EMOJI_KEYS.includes(e))) return null
       s.clue = a.list.slice()
       break
@@ -334,7 +378,7 @@ export function apply(s0: DNState, seat: number, a: DNAction, rnd: () => number)
       const text = a.text.replace(/\s+/g, ' ').trim().slice(0, MAX_GUESS_LEN)
       if (!normText(text)) return null
       if (isCorrect(text, song)) score(s, seat, guessPoints(deadline(s) - now, s.dur, s.order.length), now)
-      else pushFeed(s, isNear(text, song) ? { seat, k: 'near' } : { seat, k: 'say', text })
+      else pushFeed(s, isNear(text, song) ? { seat, k: 'near', ...(song.kind === 'live' ? { text } : {}) } : { seat, k: 'say', text })
       break
     }
     case 'pick':
@@ -380,7 +424,7 @@ export function bot(s: DNState, seat: number, rnd: () => number, now = deadline(
   if (s.phase === 'play' && seat !== s.performer && !s.got[seat] && !s.locked.includes(seat) && now < deadline(s)) {
     // khoảng một nửa số lượt máy gõ đúng giữa chừng, còn lại chờ chọn nhanh
     const x = dice(s, seat)
-    if (x < 0.5 && progress(s, now) >= 0.3 + x) return { t: 'guess', text: songById(s.song)?.title || '', now }
+    if (x < 0.5 && progress(s, now) >= 0.3 + x) return { t: 'guess', text: songOf(s)?.title || '', now }
     if (progress(s, now) >= 0.7 + x * 0.2 && s.choices.length) return { t: 'pick', i: pickInt(rnd, s.choices.length), now }
   }
   return { t: 'tick', now }

@@ -11,7 +11,7 @@ export interface Note {
 
 export interface Song {
   id: string
-  kind: 'tune' | 'emoji'
+  kind: 'tune' | 'emoji' | 'live' // live: quản trò tự nhập tên và mở nhạc ngoài
   title: string
   alias: string[]
   cat: string

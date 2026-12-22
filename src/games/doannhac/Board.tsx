@@ -6,11 +6,11 @@ import { Critter } from '../vedoan/Critter'
 import { SEAT_DEEP, SEAT_TINTS } from '../vedoan/look'
 import { hintSlots } from '../vedoan/logic'
 import {
-  MAX_CLUE, MAX_GUESS_LEN, PICK_PTS,
-  deadline, pickOpen, remainingMs, result, revealedAt,
+  MAX_CLUE, MAX_GUESS_LEN, MAX_TITLE_LEN, PICK_PTS,
+  choiceTitle, deadline, hasGuessed, pickOpen, remainingMs, result, revealedAt, songOf, titleOk,
   type DNAction, type DNState, type FeedItem,
 } from './logic'
-import { EMOJI_KEYS, songById, type Song } from './songs'
+import { EMOJIS, EMOJI_KEYS, songById, type Song } from './songs'
 import { DRUM, DRUMS, DRUM_BASE, VOICES, audioReady, playNote, playSong, songTimes, wakeAudio } from './synth'
 import './doannhac.css'
 
@@ -58,12 +58,13 @@ const noteY = (m: number) => m < DRUM_BASE + DRUMS.length ? 18 + (m - DRUM_BASE)
 
 export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, onNotes, sendNotes }: DoanNhacBoardProps) {
   const me = s.players.includes(mySeat) ? mySeat : -1
-  const song = songById(s.song)
+  const song = useMemo(() => songOf({ song: s.song, title: s.title }), [s.song, s.title])
   const amPerformer = me >= 0 && me === s.performer
   const live = s.phase === 'play'
   const left = remainingMs(s, now)
   const el = now - s.t0
   const tune = song?.kind === 'tune' ? song : null
+  const ext = song?.kind === 'live' // nhạc mở từ app của quản trò
   const name = (p: number) => (p === me ? 'Bạn' : seats[p]?.name || `Người chơi ${p + 1}`)
   const performerBot = !!seats[s.performer]?.bot
   const turnKey = live ? s.t0 : 0
@@ -160,7 +161,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
 
   /** Gõ đàn: nốt nào cũng thành nốt kế tiếp của bài. Nhạc trẻ: phát đúng nốt đàn hay tiếng trống đã bấm. */
   const tap = useCallback((free = 0) => {
-    if (!song || !turnKey || (!tune && !free)) return
+    if (!song || ext || !turnKey || (!tune && !free)) return
     const t = getNow()
     // đàn tự do được bấm hợp âm nên chỉ chặn trùng nốt
     if ((tune && t - lastTap.current < MIN_GAP_MS) || t < turnKey || t >= turnKey + s.dur) return
@@ -179,11 +180,11 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
       setPos(posRef.current)
     }
     setByHand(true)
-  }, [song, tune, turnKey, s.dur, getNow, voice, drums, add, flush])
+  }, [song, ext, tune, turnKey, s.dur, getNow, voice, drums, add, flush])
 
   // bàn phím: phím chữ, số hay phím cách nào cũng gõ được
   useEffect(() => {
-    if (!amPerformer || !turnKey) return
+    if (!amPerformer || !turnKey || ext) return
     if (typing(document.activeElement)) (document.activeElement as HTMLElement).blur()
     const kd = (e: KeyboardEvent) => {
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
@@ -204,7 +205,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
       window.removeEventListener('keydown', kd)
       window.removeEventListener('keyup', ku)
     }
-  }, [amPerformer, turnKey, tune, drums, tap])
+  }, [amPerformer, turnKey, ext, tune, drums, tap])
 
   // máy đàn giúp: theo đồng hồ chung nên mọi người nghe cùng lúc
   const autoFrom = s.t0 + (performerBot ? AUTO_BOT_MS : AUTO_IDLE_MS)
@@ -280,8 +281,25 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
     setClue(list)
     onAction({ t: 'clue', list, now: getNow() })
   }
-  const autoClue = !!song && live && !s.clue.length && now >= autoFrom ? song.emoji : null
+  const autoClue = !!song && !ext && live && !s.clue.length && now >= autoFrom ? song.emoji : null
   const shownClue = amPerformer && clue.length ? clue : s.clue.length ? s.clue : (autoClue ?? [])
+
+  // ---------------------------------------------------------------- quản trò
+  const [title, setTitle] = useState('')
+  const hosting = s.phase === 'choose' && s.deck === 'host' && amPerformer
+  useEffect(() => setTitle(''), [s.phase, s.t0])
+  const suggest = () => {
+    const left = EMOJIS.filter((x) => x.title !== title)
+    setTitle(left[Math.floor(Math.random() * left.length)].title)
+  }
+  const startHost = (e: FormEvent) => {
+    e.preventDefault()
+    if (titleOk(title)) onAction({ t: 'host', title, now: getNow() })
+  }
+  /** Đáp án mới nhất của từng người chưa đúng, để quản trò chấm tay */
+  const toJudge = !ext || !live || !amPerformer ? [] : s.players
+    .filter((p) => p !== me && !s.got[p] && !s.locked.includes(p) && hasGuessed(s, p))
+    .map((p) => ({ p, text: s.feed.filter((f) => f.seat === p && (f.k === 'say' || f.k === 'near')).at(-1)?.text || '' }))
 
   // ---------------------------------------------------------------- đoán
   const [guess, setGuess] = useState('')
@@ -320,7 +338,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
   const slots = song ? hintSlots(song.title, revealedAt(s, now)) : []
   const seeTitle = !!song && (amPerformer || got || s.phase === 'reveal')
   const ranking = result(s)
-  const listenBar = (
+  const listenBar = !ext && (
     <div className="dn-listen">
       {!mute && !audioReady() ? (
         <button type="button" className="btn primary" onClick={wakeAudio}>
@@ -342,7 +360,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
       case 'reveal': return <>Đáp án: <b>{f.text}</b></>
       case 'skip': return <>⏭ Lượt của {who} được bỏ qua</>
       case 'ok': return <>✅ {who} đoán đúng!</>
-      case 'near': return f.seat === me ? <>🔥 Gần đúng rồi, thử lại xem!</> : <>{who} đang rất gần…</>
+      case 'near': return ext && amPerformer ? <>{who} 🔥 {f.text}</> : f.seat === me ? <>🔥 Gần đúng rồi, thử lại xem!</> : <>{who} đang rất gần…</>
       case 'miss': return <>🙊 {who} chọn nhầm đáp án</>
       default: return <>{who} {f.text}</>
     }
@@ -356,7 +374,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
         </span>
         <div className="dn-title">
           {over ? 'Kết thúc! 🎉' : s.phase === 'choose' ? (
-            amPerformer ? 'Chọn một bài để diễn nhé!' : `${name(s.performer)} đang chọn bài…`
+            amPerformer ? (hosting ? 'Bạn là quản trò, chọn bài đi!' : 'Chọn một bài để diễn nhé!') : `${name(s.performer)} đang chọn bài…`
           ) : !song ? 'Lượt này được bỏ qua' : seeTitle ? (
             <b className="dn-song">{song.title}</b>
           ) : (
@@ -370,7 +388,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
               ))}
             </span>
           )}
-          {song && !over && s.phase !== 'choose' && <small>{tune ? '🎵' : '🧩'} {song.cat}</small>}
+          {song && !over && s.phase !== 'choose' && <small>{tune ? '🎵' : ext ? '📻' : '🧩'} {song.cat}</small>}
         </div>
         <button
           type="button"
@@ -412,6 +430,18 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
           {s.phase === 'choose' &&
             (amPerformer ? (
               <div className="dn-options">
+                {hosting && (
+                  <form className="dn-host" onSubmit={startHost}>
+                    <b>📻 Mở nhạc từ app của bạn</b>
+                    <p>Tìm sẵn bài trong app nhạc, gõ tên bài vào đây, rồi bấm bắt đầu và bật nhạc cho cả phòng nghe.</p>
+                    <div>
+                      <input value={title} maxLength={MAX_TITLE_LEN} autoComplete="off" enterKeyHint="go" aria-label="Tên bài bạn sẽ mở" placeholder="Tên bài bạn sẽ mở…" onChange={(e) => setTitle(e.target.value)} />
+                      <button type="button" className="btn sm" onClick={suggest}>🎲 Gợi ý</button>
+                      <button className="btn sm primary" disabled={!titleOk(title)}>▶ Bắt đầu</button>
+                    </div>
+                    <small>Nhớ che màn hình kẻo lộ tên bài. Không mở được nhạc thì chọn một bài có sẵn bên dưới.</small>
+                  </form>
+                )}
                 {s.options.map((id, i) => {
                   const x = songById(id)!
                   return (
@@ -442,7 +472,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
             ) : (
               <div className="dn-wait">
                 <Critter seat={s.performer} size={110} />
-                <p>Vểnh tai lên, sắp có nhạc rồi!</p>
+                <p>{s.deck === 'host' ? 'Quản trò đang tìm bài, vểnh tai lên nhé!' : 'Vểnh tai lên, sắp có nhạc rồi!'}</p>
               </div>
             ))}
 
@@ -506,14 +536,32 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
 
           {live && song && !tune && (
             <>
+              {ext && (
+                <div className="dn-radio">
+                  <Critter seat={s.performer} size={84} mood="happy" />
+                  <span className="dn-eq" aria-hidden><i /><i /><i /><i /><i /></span>
+                  <p>{amPerformer ? 'Bật nhạc trên app của bạn đi! Bấm hình bên dưới để gợi ý thêm.' : `Nghe nhạc từ máy của ${name(s.performer)} rồi gõ tên bài`}</p>
+                </div>
+              )}
+              {toJudge.length > 0 && (
+                <div className="dn-judge">
+                  <small>Máy chưa nhận, nhưng bạn thấy đúng thì chấm cho họ:</small>
+                  {toJudge.map(({ p, text }) => (
+                    <div key={p}>
+                      <span><b>{name(p)}</b> {text}</span>
+                      <button type="button" className="btn xs" onClick={() => onAction({ t: 'accept', seat: p, now: getNow() })}>✅ Chấm đúng</button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {heard.length > 0 && !amPerformer && <Stage seat={s.performer} heard={heard} own={false} />}
               <div className={'dn-clue' + (shownClue.length ? '' : ' dn-none')} aria-live="polite">
                 {shownClue.length ? shownClue.map((e, i) => <span key={i + e}>{e}</span>) : (
-                  <p>{amPerformer ? 'Bấm đàn hoặc bấm hình để diễn tả bài hát' : 'Đang xếp hình…'}</p>
+                  <p>{ext ? (amPerformer ? 'Chưa có hình gợi ý' : 'Quản trò có thể xếp hình gợi ý ở đây') : amPerformer ? 'Bấm đàn hoặc bấm hình để diễn tả bài hát' : 'Đang xếp hình…'}</p>
                 )}
               </div>
               {!amPerformer && listenBar}
-              {amPerformer && (
+              {amPerformer && !ext && (
                 <div className="dn-sing">
                   <div className="dn-voices" role="group" aria-label="Chọn nhạc cụ">
                     {[...VOICES, { id: 'trong', name: 'Trống', emoji: '🥁' }].map((v, i) => {
@@ -581,7 +629,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
               {amPerformer && (
                 <div className="dn-emo">
                   <div className="dn-sug">
-                    <small>Gợi ý:</small>
+                    {song.emoji.length > 0 && <small>Gợi ý:</small>}
                     {song.emoji.map((e, i) => (
                       <button key={i} type="button" disabled={clue.length >= MAX_CLUE} onClick={() => putClue([...clue, e])}>{e}</button>
                     ))}
@@ -654,7 +702,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
             <div className="dn-choices">
               <small>Chọn nhanh +{PICK_PTS} điểm, chỉ được chọn một lần:</small>
               {s.choices.map((id, i) => (
-                <button key={id} type="button" onClick={() => onAction({ t: 'pick', i, now: getNow() })}>{songById(id)!.title}</button>
+                <button key={id} type="button" onClick={() => onAction({ t: 'pick', i, now: getNow() })}>{choiceTitle(s, id)}</button>
               ))}
             </div>
           )}
