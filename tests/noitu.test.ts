@@ -198,3 +198,14 @@ describe('nối từ: chạy cả ván', () => {
     }
   })
 })
+
+describe('từ điển dạng CRLF', () => {
+  it('file bị đổi sang CRLF (git trên Windows) vẫn đọc đúng', () => {
+    const lf = readFileSync('public/tu-dien/noi-tu.txt', 'utf8')
+    const crlf = parseDict(lf.replace(/\n/g, '\r\n'))
+    const ok = parseDict(lf)
+    expect(crlf.words.length).toBe(ok.words.length)
+    expect(crlf.words.slice(0, 50)).toEqual(ok.words.slice(0, 50))
+    expect(crlf.words.some((w) => w.includes('\r'))).toBe(false)
+  })
+})

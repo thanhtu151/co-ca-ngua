@@ -25,7 +25,8 @@ let dict: Dict | null = null
 let loading: Promise<void> | null = null
 
 export function parseDict(text: string): Dict {
-  const [a, b = ''] = text.split('\n#\n')
+  // file có thể bị đổi sang CRLF (git trên Windows): bỏ \r trước khi tách
+  const [a, b = ''] = text.replace(/\r/g, '').split('\n#\n')
   const common = a.split('\n').filter(Boolean)
   const words = common.concat(b.split('\n').filter(Boolean))
   const first = new Map<string, number[]>()
