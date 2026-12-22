@@ -78,7 +78,9 @@ npm run hex          # bàn 6 người: 2D, 3D, điện thoại và 5 người o
 `npm run e2e` chạy: (1) 1 người + 3 bot trên một máy tới khi có người thắng; (2) 3 trình duyệt (1 cái giả lập điện thoại) + 1 bot vào cùng phòng online, một người đóng tab giữa ván, kiểm tra hết giờ tự đi, giao ghế cho bot, mọi máy thấy cùng trạng thái cuối, chơi ván mới. Ảnh chụp lưu ở `e2e/shots/`.
 
 ## Từ điển của game Nối Từ
-`public/tu-dien/noi-tu.txt` sinh từ danh sách từ của Hồ Ngọc Đức (GNU GPL, xem `public/tu-dien/GIAY-PHEP.txt`). Thêm từ còn thiếu vào `scripts/tu-dien-them.txt` rồi chạy lại `scripts/gen_tudien.py` (cách chạy ghi ở đầu file). Đổi từ điển thì ván đang chơi dở nên bắt đầu lại.
+`public/tu-dien/noi-tu.txt` sinh từ danh sách từ của Hồ Ngọc Đức (GNU GPL) và các đợt thêm từ `scripts/tu-dien-dot-N.txt`; nguồn và giấy phép ghi ở `public/tu-dien/GIAY-PHEP.txt`.
+
+Từ điển chỉ được nối thêm: ván đang chơi ghi từ đã dùng bằng số thứ tự, và trang mở từ trước chỉ đọc danh sách gốc. Muốn thêm từ thì tạo `scripts/tu-dien-dot-N.txt` cho đợt kế tiếp, tăng `DICT_VERSION` trong `src/games/noitu/dict.ts`, rồi chạy `scripts/gen_tudien.py` (cách chạy ghi ở đầu file). Mỗi ván ghi đợt từ điển lúc bắt đầu; phòng có người mở trang cũ tự dùng danh sách gốc.
 
 ## Cấu trúc
 - `src/game/engine.ts` — luật chơi thuần (không phụ thuộc giao diện), dùng chung cho mọi máy.

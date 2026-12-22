@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { bare, getDict, parseDict, setDict, sylKey } from '../src/games/noitu/dict'
+import { DICT_VERSION, bare, getDict, parseDict, setDict, sylKey } from '../src/games/noitu/dict'
 import {
   GRACE_MS, LOCK_FROM, MAX_TURNS, NoiTu, PAUSE_MS, READY_MS, REVIVE_WORDS, SEEDS, VOTE_MS,
-  alive, bot, canUse, deadline, newState, normalize, options, resolve, usedSet,
+  alive, bot, canUse, code, deadline, newState, normalize, options, resolve, usedSet,
   type NTAction, type NTState,
 } from '../src/games/noitu/logic'
 
@@ -25,7 +25,8 @@ describe('nối từ: từ điển', () => {
   it('mọi dòng là từ hai tiếng, không trùng, đủ mã 3 ký tự', () => {
     const d = getDict()!
     expect(d.words.length).toBeGreaterThan(40_000)
-    expect(d.words.length).toBeLessThan(36 ** 3)
+    expect(d.ends.length).toBe(DICT_VERSION + 1)
+    expect(d.words.some((w) => w.includes('*'))).toBe(false)
     expect(d.words.every((w) => w.split(' ').length === 2 && w === w.normalize('NFC').toLowerCase())).toBe(true)
     expect(new Set(d.words.map((w) => w.split(' ').map(sylKey).join(' '))).size).toBe(d.words.length)
   })
@@ -38,7 +39,7 @@ describe('nối từ: từ điển', () => {
     const d = getDict()!
     for (const w of SEEDS) {
       const o = options(d, w.split(' ')[1], none)
-      expect(o.filter((i) => i < d.common && options(d, d.words[i].split(' ')[1], none).length > 1).length, w).toBeGreaterThanOrEqual(8)
+      expect(o.filter((i) => d.common[i] && options(d, d.words[i].split(' ')[1], none).length > 1).length, w).toBeGreaterThanOrEqual(8)
     }
   })
 })
@@ -88,7 +89,7 @@ describe('nối từ: lượt chính', () => {
   })
   it('chữ bí: đầu chuỗi không cho, về sau thì người kế mất tim', () => {
     const d = getDict()!
-    const i = d.words.findIndex((w, j) => j < d.common && !options(d, w.split(' ')[1], none).length && options(d, w.split(' ')[0], none).length > 8)
+    const i = d.words.findIndex((w, j) => d.common[j] && !options(d, w.split(' ')[1], none).length && options(d, w.split(' ')[0], none).length > 8)
     const [a, b] = d.words[i].split(' ')
     const s = put(start([0, 1, 2]), { turn: 0, need: a, chain: 0 })
     expect(word(s, b)).toBeNull()
@@ -207,5 +208,42 @@ describe('từ điển dạng CRLF', () => {
     expect(crlf.words.length).toBe(ok.words.length)
     expect(crlf.words.slice(0, 50)).toEqual(ok.words.slice(0, 50))
     expect(crlf.words.some((w) => w.includes('\r'))).toBe(false)
+  })
+})
+
+describe('từ điển thêm theo đợt', () => {
+  const raw = () => readFileSync('public/tu-dien/noi-tu.txt', 'utf8')
+  // trang cũ chỉ đọc hai phần đầu của file
+  const oldWords = () => raw().split('\n#\n').slice(0, 2).flatMap((p) => p.split('\n').filter(Boolean))
+
+  it('danh sách gốc giữ nguyên số thứ tự, trang cũ đọc được như trước', () => {
+    const d = getDict()!
+    expect(oldWords().length).toBe(45_067)
+    expect(d.ends[0]).toBe(45_067)
+    expect(d.words.slice(0, d.ends[0])).toEqual(oldWords())
+  })
+  it('mọi số thứ tự đều ghi bằng 3 ký tự và đọc lại đúng', () => {
+    const all = getDict()!.words.map((_, i) => i)
+    const s = all.map(code).join('')
+    expect(s.length).toBe(all.length * 3)
+    expect([...usedSet(s)]).toEqual(all)
+  })
+  it('có "cầu cúng", không có "cầu cung": gõ "cung" được hiểu là gõ không dấu', () => {
+    expect(resolve('cầu', 'cúng', none)).toMatchObject({ ok: true, w: 'cầu cúng' })
+    expect(getDict()!.words).not.toContain('cầu cung')
+    expect(resolve('cầu', 'cung', none)).toMatchObject({ ok: true, w: 'cầu cúng' })
+  })
+  it('phòng có trang cũ (mất dv) chỉ dùng danh sách gốc', () => {
+    const s = put(start([0, 1]), { need: 'cầu' })
+    expect(s.dv).toBe(DICT_VERSION)
+    expect(word(s, 'cúng')!.need).toBe('cúng')
+    const { dv: _, ...raw } = s
+    const old = normalize(JSON.parse(JSON.stringify(raw)))
+    expect(old.dv).toBe(0)
+    expect(word(old, 'cúng')).toBeNull()
+    expect(word(old, 'thang')!.need).toBe('thang')
+  })
+  it('phòng về danh sách gốc khi đang phải nối tiếng chỉ có ở đợt sau thì vẫn nối được', () => {
+    expect(word(put(start([0, 1]), { dv: 0, need: 'miến' }), 'gà')!.need).toBe('gà')
   })
 })

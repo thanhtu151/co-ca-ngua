@@ -5,5 +5,12 @@ Dựa trên danh sách từ tiếng Việt của Hồ Ngọc Đức
 phát hành theo GNU General Public License. Đã thay đổi: chỉ giữ từ hai tiếng,
 gộp các cách bỏ dấu, thêm một số từ thông dụng, xếp từ thông dụng lên trước.
 
+Phần cuối của file có thêm các từ hai tiếng chọn từ nghĩa tiếng Việt trong gói @langle/en-vi 2026.1219.0
+(https://www.npmjs.com/package/@langle/en-vi), giấy phép CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). Gói đó lấy từ Wiktionary tiếng Anh, do các cộng tác viên
+Wiktionary viết, qua bản trích của kaikki.org (https://kaikki.org/dictionary/); một số nghĩa do AI viết.
+Đã thay đổi: chỉ lấy từ hai tiếng chưa có, bỏ các cụm không phải từ. CC BY-SA 4.0 cho phép phát hành lại
+phần này theo GPL phiên bản 3.
+
 File noi-tu.txt được phát hành lại theo cùng giấy phép; toàn văn ở GPL-3.0.txt.
 Chính file văn bản này là mã nguồn của danh sách, được dùng và chia sẻ tự do theo giấy phép đó.
