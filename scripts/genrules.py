@@ -80,7 +80,7 @@ groom = {
   ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + " || " + gfresh + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
   "code": {".validate": "newData.isString()"},
-  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon)$/)"},
+  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo)$/)"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
   "resetAt": num,
@@ -168,6 +168,13 @@ rules = {"rules": {
        "k": num,
        "w": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= (now - newData.parent().child('k').val()) / 1000 * 1.5 + 1"},
        "f": small(0, 1.5),
+       "$o": no}}},
+  # nhảy bao bố: cú nhảy mới nhất của từng ghế, x + d không vượt quá quãng đường nhảy nhanh nhất có thể
+  "gsack": {"$code": {".read": "auth != null",
+     "$seat": {".write": "auth != null && newData.exists() && " + bpilot("$seat"),
+       ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['k', 'n', 't', 'x', 'd', 'o', 'c', 'i']) && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && root.child('grooms/' + $code + '/g/phase').val() === 'race' && (data.child('k').val() !== newData.child('k').val() || newData.child('n').val() >= data.child('n').val()) && newData.child('x').val() + newData.child('d').val() <= newData.child('t').val() / 1000 * 3.3 + 6",
+       "k": num, "n": small(0, 400), "t": btime, "x": small(0, 64), "d": small(0, 3.2), "o": small(0, 4), "c": small(0, 5), "i": small(0, 9),
+       "p": {"$i": {".validate": "$i.matches(/^[0-3]$/) && newData.hasChildren(['o', 'x', 't'])", "o": small(0, 7), "x": small(0, 60), "t": btime, "$o": no}},
        "$o": no}}},
   # tiếng đàn (đoán bài hát): chỉ nhạc công của lượt đang diễn được ghi, gói đã gửi không sửa được
   "gnotes": {"$code": {".read": "auth != null",

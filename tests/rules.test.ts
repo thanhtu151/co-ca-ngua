@@ -13,6 +13,7 @@ import { KeoCo } from '../src/games/keoco/logic'
 import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
 import { TatLon } from '../src/games/tatlon/logic'
+import { BaoBo } from '../src/games/baobo/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -265,6 +266,32 @@ d('database rules', () => {
     await assertFails(send('mallory', 2, {}))
     await assertFails(db('bob').ref('gpull/KEOCO/1').remove())
     await assertSucceeds(db('mallory').ref('gpull/KEOCO').once('value')) // người xem đọc được
+  })
+
+  it('nhảy bao bố: mỗi người ghi cú nhảy của mình, ghế máy thì ai trong phòng cũng ghi thay được', async () => {
+    const g = BaoBo.newState([0, 1, 2], Math.random, { now: Date.now() - 24_000, bots: [2] })
+    const room: GRoom = { code: 'BAOBO', kind: 'baobo', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'M', bot: true }, null, null, null, null, null], opts: { rounds: 3 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/BAOBO').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/BAOBO').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BAOBO/' + u).set(TS))
+    const send = (u: string, seat: number, m: object = {}) => db(u).ref('gsack/BAOBO/' + seat).set({ k: g.t0, n: 5, t: 9000, x: 12.5, d: 2.8, o: 0, c: 1, i: 1, ...m })
+    await assertSucceeds(send('bob', 1))
+    await assertSucceeds(send('bob', 1, { p: [{ o: 0, x: 20, t: 9100 }] }))
+    await assertSucceeds(send('alice', 2, { n: 1, t: 0, x: 0, d: 0, p: [{ o: 1, x: 22, t: 9500 }] })) // ghế máy
+    await assertFails(send('alice', 1, { n: 6 }))
+    await assertFails(send('mallory', 1, { n: 6 }))
+    await assertFails(send('mallory', 2, { n: 6 }))
+    await assertFails(send('bob', 1, { n: 4 })) // không lùi lại được
+    await assertFails(send('bob', 1, { n: 6, k: g.t0 - 1 }))
+    await assertFails(send('bob', 1, { n: 6, x: 55 })) // nhanh quá mức có thể
+    await assertFails(send('bob', 1, { n: 6, d: 9 }))
+    await assertFails(send('bob', 1, { n: 6, t: 9e6 }))
+    await assertFails(send('bob', 1, { n: 6, z: 1 }))
+    await assertFails(send('bob', 1, { n: 6, p: [{ o: 0, x: 20 }] }))
+    await assertFails(db('bob').ref('gsack/BAOBO/1').remove())
+    await assertSucceeds(db('mallory').ref('gsack/BAOBO').once('value')) // người xem đọc được
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {

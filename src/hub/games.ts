@@ -17,6 +17,7 @@ export const GAMES: GameInfo[] = [
   { kind: 'homot', path: '/ho-mot', name: 'Hô Một!', tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
   { kind: 'keoco', path: '/keo-co', name: 'Kéo Co', tagline: 'Đấu đơn hay đấu đội, trái phải thật đều tay, hò dô ta nào!', players: '2–8 người', emoji: '💪', color: '#2D8FD5' },
+  { kind: 'baobo', path: '/nhay-bao-bo', name: 'Nhảy Bao Bố', tagline: 'Giữ lấy đà, thả để nhảy, né vũng bùn, ném vỏ chuối cản nhau', players: '2–8 người', emoji: '🦘', color: '#B5651D' },
   { kind: 'noitu', path: '/noi-tu', name: 'Nối Từ', tagline: 'Nối nhanh kẻo mất tim, chờ lượt vẫn nối để lấy đồ phá nhau', players: '2–8 người', emoji: '🐛', color: '#1F9E89' },
   { kind: 'datbom', path: '/dat-bom', name: 'Bom Dưa Hấu', tagline: 'Đặt bom phá sọt, bẫy nhau trong mê cung, thua rồi vẫn ném được', players: '2–4 người', emoji: '🍉', color: '#3E9B4F' },
   { kind: 'tatlon', path: '/tat-lon', name: 'Tạt Lon', tagline: 'Ném dép cho lon đổ, chạy lên nhặt dép kẻo bị người canh tóm', players: '2–6 người', emoji: '🥫', color: '#C2622D' },

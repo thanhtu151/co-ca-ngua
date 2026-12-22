@@ -23,10 +23,11 @@ import {
   type Database,
   type DataSnapshot,
 } from 'firebase/database'
+import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 import { keepPresence } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -223,6 +224,9 @@ export interface GPull {
   f: number
 }
 
+/** Nhảy bao bố: cú nhảy mới nhất của một ghế (xem games/baobo) */
+export type GRun = RunMsg
+
 /** Đặt bom, tạt lon: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon) */
 export interface GArena<M, E> {
   onMoves(cb: (seat: number, m: M) => void): () => void
@@ -257,6 +261,9 @@ export interface GameConn {
   // công kéo của từng ghế (chỉ game kéo co), nằm ngoài phòng để mỗi lần gửi chỉ vài chục byte
   onPulls(cb: (pulls: Record<number, GPull>) => void): () => void
   sendPull(seat: number, p: GPull): void
+  // cú nhảy của từng ghế (chỉ game nhảy bao bố)
+  onRuns(cb: (runs: Record<number, GRun>) => void): () => void
+  sendRun(seat: number, m: GRun): void
   // tiếng đàn (chỉ game đoán bài hát)
   onNotes(cb: (b: GNotes) => void): () => void
   sendNotes(b: GNotes): void
@@ -392,6 +399,24 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
     sendPull(seat, p) {
       // gói tới sau khi hiệp đã chốt bị luật từ chối, bỏ qua được
       set(ref(d, `gpull/${code}/${seat}`), p).catch(() => {})
+    },
+    onRuns(cb) {
+      return onValue(
+        ref(d, 'gsack/' + code),
+        (s) => {
+          const out: Record<number, GRun> = {}
+          s.forEach((c) => {
+            const m = normalizeMsg(c.val())
+            if (m) out[Number(c.key)] = m
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    sendRun(seat, m) {
+      // gói tới sau khi chặng đã chốt bị luật từ chối, bỏ qua được
+      set(ref(d, `gsack/${code}/${seat}`), m).catch(() => {})
     },
     onNotes(cb) {
       return onChildAdded(
