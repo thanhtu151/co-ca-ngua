@@ -64,7 +64,7 @@ groom = {
   ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
   "code": {".validate": "newData.isString()"},
-  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom)$/)"},
+  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tiphu)$/)"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
   "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},

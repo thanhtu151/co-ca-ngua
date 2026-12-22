@@ -22,6 +22,7 @@ import {
 } from '../games/giandiep'
 import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
+import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -179,6 +180,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Sọt vỡ có thể rơi ra đồ: thêm bom, bắn xa hơn, dép chạy nhanh, nón lá đỡ một lần, đá được bom.</li>
         <li>Từ 3 người, ai bị loại sẽ thành hồn ma chạy quanh sân và ném bom vào.</li>
         <li>Sau 70 giây, gạch rơi dần từ ngoài vào trong, nên đừng núp mãi ở góc.</li>
+      </ul>
+    ),
+  },
+  tiphu: {
+    def: TiPhu,
+    seats: 6,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => tpDeadline(s as TPState),
+    botEveryMs: 700,
+    botDelayMs: 250,
+    defaults: { rounds: DEFAULT_ROUNDS },
+    rules: (
+      <ul>
+        <li>Chơi bằng xu ảo, mỗi người có 1.200 xu. Canh kim lực rồi bấm Lắc: nhẹ dễ ra số nhỏ, mạnh dễ ra số lớn. Đổ đôi được đi tiếp, đổ đôi 3 lần liền thì vào Kẹt Xe.</li>
+        <li>Dừng ở đất trống thì mua. Không mua thì cả phòng đấu giá. Trước khi lắc được xây một cấp nhà trên đất của mình: nhà lá, nhà ngói, nhà lầu.</li>
+        <li>Vào đất người khác phải trả tiền thuê. Hai bên oẳn tù tì trả giá: người thuê thắng trả nửa tiền, thua trả gấp rưỡi. Trả xong có thể mua lại đất đó, trừ khi đã có nhà lầu.</li>
+        <li>Có đủ 2 ô cùng vùng màu thì tiền thuê tăng 1,5 lần. Gom đủ 3 vùng là thắng ngay.</li>
+        <li>Lúc chờ, đoán lượt lắc kế tiếp: nhỏ hoặc lớn trúng được 30 xu, đúng 7 được 100 xu.</li>
+        <li>Thiếu tiền thì bán bớt nhà đất, không đủ nữa là phá sản. Người phá sản đoán trúng 3 lần thì được làm lại từ đầu với 500 xu, một lần mỗi ván.</li>
+        <li>3 vòng cuối là cao điểm: tiền thuê nhân đôi. Hết số vòng, ai nhiều tài sản nhất (xu, đất và nhà) thì thắng.</li>
       </ul>
     ),
   },
@@ -526,8 +548,9 @@ function GameRoomView({
     if (!due || sentRef.current === tag) return
     sentRef.current = tag
     const s = state
-    act(turn, cfg.def.bot(s, turn, Math.random))
-  }, [now, room, state, driver, kind, cfg, act, seq, present])
+    // tỉ phú cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc
+    act(turn, kind === 'tiphu' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
+  }, [now, room, state, driver, kind, cfg, act, seq, present, conn])
 
   // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
   const live = useRef({ room, state })
@@ -631,6 +654,13 @@ function GameRoomView({
           const s = cfg.def.normalize(r.g) as NTState
           s.items[mySeat] = items
           r.g = s
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'tiphu')
+      w.__ccnPatch = (patch: Partial<TPState>, limit = 15000) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as TPState
+          r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now(), until: conn.now() + limit }
           return r
         })
     w.__ccnBotMove = () => {
@@ -753,6 +783,8 @@ function GameRoomView({
           onAction={(a: DBAction) => act(mySeat >= 0 ? mySeat : (state as DBState).players[0], a)}
         />
       )
+    else if (kind === 'tiphu')
+      board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1123,6 +1155,29 @@ function GameRoomView({
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
                         {n} tim
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'tiphu' && (
+              <div className="gh-opts">
+                <label>
+                  Độ dài ván
+                  <select
+                    value={Number(room.opts.rounds || DEFAULT_ROUNDS)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {ROUND_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} vòng
                       </option>
                     ))}
                   </select>

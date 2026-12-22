@@ -934,6 +934,130 @@ async function playSpy(bots) {
 }
 
 /** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
+// Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
+async function playRich() {
+  log('== Tỉ Phú Xuyên Việt ==')
+  const { A, others, code } = await setup('/ti-phu', 3)
+  const [B, C] = others
+  const pages = [A, B, C]
+  assert((await groom(A)).seats.filter(Boolean).length === 3, 'tỉ phú: 3 người vào phòng ' + code)
+  for (const k of [3, 4, 5]) { await A.locator(`.gh-seat >> nth=${k} >> text=Thêm máy`).click(); await sleep(400) }
+  await A.selectOption('.gh-opts select >> nth=0', '8')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.tp-map', { timeout: 10000 })
+  await sleep(1800)
+  const shot = async (name) => {
+    await A.screenshot({ path: `${OUT}/tiphu-${name}.png` })
+    await B.screenshot({ path: `${OUT}/tiphu-${name}-phone.png` })
+  }
+  await shot('start')
+  const patch = async (p, limit) => {
+    await A.evaluate(([p, l]) => window.__ccnPatch(p, l), [p, limit])
+    await sleep(700)
+  }
+  const own = Array(28).fill(-1), lvl = Array(28).fill(0)
+  const give = { 1: [0, 1], 3: [0, 2], 4: [3, 0], 5: [1, 3], 6: [2, 0], 8: [2, 1], 10: [2, 2], 13: [1, 1], 15: [0, 3], 18: [1, 0], 19: [3, 2], 22: [1, 0], 23: [1, 3], 26: [0, 1] }
+  for (const [i, [o, l]] of Object.entries(give)) { own[i] = o; lvl[i] = l }
+  const base = { own, lvl, order: [0, 1, 2, 3, 4, 5], cur: 1, pos: [3, 12, 12, 25, 9, 20, 0, 0], stuck: Array(8).fill(false), idle: Array(8).fill(0), built: false, again: false }
+  await patch({ ...base, phase: 'roll' }, 20000)
+  await shot('roll')
+  await A.click('.tp-guess button >> nth=2')
+  await A.waitForFunction(() => document.querySelector('.tp-guess button.on'), null, { timeout: 3000 })
+  await C.click('.tp-emos button >> nth=3')
+  await A.waitForSelector('.tp-pl[data-seat="2"] .tp-emo', { timeout: 3000 })
+  assert(true, 'tỉ phú: thả cảm xúc sang máy khác')
+  // xây nhà bằng cách chạm
+  await B.click('text=Xây nhà')
+  await sleep(500)
+  await shot('build')
+  await B.click('.tp-chips button >> nth=0')
+  await sleep(700)
+  assert((await groom(A)).g.built === true, 'tỉ phú: xây nhà trước khi lắc')
+  await B.click('.tp-power button')
+  await sleep(500)
+  await shot('dice')
+  await sleep(1300)
+  await shot('walk')
+  assert((await groom(C)).g.rollSeq === 1 || (await groom(C)).g.rollSeq > 0, 'tỉ phú: lắc xúc xắc đồng bộ')
+  await patch({ ...base, phase: 'buy', tile: 12 })
+  await shot('buy')
+  await B.click('text=Đem đấu giá')
+  await A.waitForSelector('.tp-acts button.primary', { timeout: 4000 })
+  await A.click('.tp-acts button.primary')
+  await sleep(300)
+  await shot('auction')
+  const g1 = (await groom(C)).g
+  assert(g1.phase === 'auction' ? g1.bid > 0 : g1.own[12] >= 0, 'tỉ phú: đấu giá đồng bộ')
+  await patch({ ...base, phase: 'duel', tile: 15, hands: [-1, -1], pos: [3, 15, 12, 25, 9, 20, 0, 0] })
+  await shot('duel')
+  await B.click('.tp-hand >> nth=1')
+  await sleep(300)
+  await A.click('.tp-hand >> nth=0')
+  await sleep(600)
+  await shot('duel-open')
+  assert((await groom(C)).g.duel?.amt === 390, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
+  await patch({ ...base, phase: 'card', tile: 16, deal: [9, 9, 9], pos: [3, 16, 12, 25, 9, 20, 0, 0] })
+  await shot('cards')
+  await B.click('.tp-cards button >> nth=1')
+  await sleep(1000)
+  await shot('card')
+  await patch({ ...base, phase: 'bus', tile: 21, pos: [3, 21, 12, 25, 9, 20, 0, 0] })
+  await shot('bus')
+  await B.locator('.tp-tile[data-tile="27"]').click()
+  await sleep(500)
+  assert((await groom(A)).g.pos[1] === 27, 'tỉ phú: chạm ô trên bàn để đi xe')
+  await patch({ ...base, phase: 'debt', tile: 15, debt: 780, debtTo: 0, cash: [900, 120, 700, 650, 800, 950, 0, 0], pos: [3, 15, 12, 25, 9, 20, 0, 0] }, 20000)
+  await shot('debt')
+  await B.click('.tp-chips button >> nth=0')
+  await sleep(500)
+  await A.click('.tp-tile[data-tile="0"]')
+  await sleep(300)
+  await A.screenshot({ path: `${OUT}/tiphu-deed.png` })
+  await A.click('.tp-x')
+  await C.setViewportSize({ width: 375, height: 667 })
+  await C.click('.tp-zoom')
+  await sleep(900)
+  await C.locator('.tp-tile[data-tile="23"]').click()
+  await sleep(500)
+  await C.screenshot({ path: `${OUT}/tiphu-deed-phone.png` })
+  await C.click('.tp-x')
+  await Promise.all(pages.map((p) => p.context().close()))
+}
+// ván 8 vòng, 3 người bấm nút thật + 1 máy, chơi tới hết
+async function playRichFull() {
+  const { A, others } = await setup('/ti-phu', 3)
+  const [B, C] = others
+  const pages = [A, B, C]
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
+  await A.selectOption('.gh-opts select >> nth=0', '8')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.tp-map', { timeout: 10000 })
+  const end = Date.now() + 10 * 60000
+  let r
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    await Promise.all(pages.map(async (P) => {
+      const one = P.locator('.tp-power button:enabled, .tp-acts > button.primary:enabled, .tp-hand, .tp-cards button:enabled, .tp-panel.mine .tp-chips button').first()
+      if (await one.count()) await one.click({ timeout: 800 }).catch(() => {})
+      else if (await P.locator('text=Ở lại đây').count()) await P.click('text=Ở lại đây', { timeout: 800 }).catch(() => {})
+      else if (Math.random() < 0.2) await P.locator('.tp-guess button').first().click({ timeout: 500 }).catch(() => {})
+    }))
+    await sleep(350)
+  }
+  assert(r.status === 'over', `tỉ phú: ván kết thúc (${r.g.why}, vòng ${r.g.round})`)
+  await A.waitForSelector('.tp-result', { timeout: 8000 })
+  await B.waitForSelector('.tp-result', { timeout: 8000 })
+  const [ra, rc] = [await groom(A), await groom(C)]
+  assert(JSON.stringify(ra.g) === JSON.stringify(rc.g), 'tỉ phú: các máy cùng trạng thái cuối')
+  await A.screenshot({ path: `${OUT}/tiphu-over.png` })
+  await B.screenshot({ path: `${OUT}/tiphu-over-phone.png` })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'tỉ phú: về phòng chờ')
+  await Promise.all(pages.map((p) => p.context().close()))
+}
+
 async function playAdmin() {
   log('== Trang quản trị ==')
   const dbUrl = (p) => `http://127.0.0.1:9000/${p}.json?ns=demo-cacangua`
@@ -1007,6 +1131,7 @@ try {
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   // chạy cuối vì nạp luật thật cho cả emulator
   if (!process.env.ONLY || process.env.ONLY === 'admin') await playAdmin()

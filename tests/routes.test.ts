@@ -25,6 +25,7 @@ describe('định tuyến sảnh', () => {
       expect(kind(routeFor('/bau-cua', '', h))).toBe('baucua')
       expect(kind(routeFor('/keo-co', '', h))).toBe('keoco')
       expect(kind(routeFor('/dat-bom', '', h))).toBe('datbom')
+      expect(kind(routeFor('/ti-phu', '', h))).toBe('tiphu')
       expect(kind(routeFor('/doan-nhac', '', h))).toBe('hub') // đã gỡ khỏi sảnh
       expect(kind(routeFor('/ma-soi', '', h))).toBe('masoi')
       expect(kind(routeFor('/ve-doan', '', h))).toBe('vedoan')

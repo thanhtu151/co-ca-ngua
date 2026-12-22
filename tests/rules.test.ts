@@ -12,6 +12,7 @@ import { NoiTu } from '../src/games/noitu/logic'
 import { KeoCo } from '../src/games/keoco/logic'
 import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
+import { TiPhu } from '../src/games/tiphu/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -263,6 +264,19 @@ d('database rules', () => {
     await assertFails(send('mallory', 2, {}))
     await assertFails(db('bob').ref('gpull/KEOCO/1').remove())
     await assertSucceeds(db('mallory').ref('gpull/KEOCO').once('value')) // người xem đọc được
+  })
+
+  it('tỉ phú: tạo phòng, bắt đầu và đi được bằng luật thật', async () => {
+    const now = Date.now()
+    const g = TiPhu.newState([0, 1], Math.random, { now })
+    const room: GRoom = { code: 'TIPHU', kind: 'tiphu', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { rounds: 12 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/TIPHU').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/TIPHU').set(serializeGRoom(room)))
+    const next = { ...room, g: TiPhu.apply(g, g.cur, { t: 'roll', aim: 1, now }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/TIPHU').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/TIPHU').set(serializeGRoom(room)))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
