@@ -1,7 +1,7 @@
 // Kiểm thử "Đoán Bài Hát": kho bài, so khớp, điểm, chọn nhanh, và chơi ngẫu nhiên tới hết ván
 import { describe, expect, it } from 'vitest'
 import {
-  CHOOSE_MS, DoanNhac, HOST_CHOOSE_MS, LIVE, MAX_CLUE, PERFORMER_PTS, PICK_AT, PICK_PTS, REVEAL_MS,
+  CHOOSE_MS, DoanNhac, HOST_CHOOSE_MS, LISTEN_SONGS, LIVE, MAX_CLUE, PERFORMER_PTS, PICK_AT, PICK_PTS, REVEAL_MS,
   apply, bot, deadline, isCorrect, isNear, makeChoices, newState, normalize, pickOptions, result, revealedAt, songOf,
   type DNAction, type DNState,
 } from '../src/games/doannhac/logic'
@@ -22,7 +22,7 @@ function fb(x: unknown): unknown {
 }
 /** Ván đang diễn một bài cho trước; ghế đầu làm nhạc công */
 function playing(id: string, players = [0, 1, 2]): DNState {
-  const s = { ...newState(players, mkRnd(3), { now: T0, playSeconds: 60 }), options: [id] }
+  const s = { ...newState(players, mkRnd(3), { now: T0, playSeconds: 60, deck: 'tune' }), options: [id] }
   return apply(s, players[0], { t: 'choose', i: 0, now: T0 }, mkRnd(5))!
 }
 
@@ -122,7 +122,7 @@ describe('quản trò mở nhạc', () => {
     expect(s.dur).toBe(HOST_CHOOSE_MS)
     expect(apply(s, 1, { t: 'host', title: 'Bài A', now: T0 }, Math.random)).toBeNull()
     expect(apply(s, 0, { t: 'host', title: ' !! ', now: T0 }, Math.random)).toBeNull()
-    expect(apply(newState([0, 1], mkRnd(3), { now: T0 }), 0, { t: 'host', title: 'Bài A', now: T0 }, Math.random)).toBeNull()
+    expect(apply(newState([0, 1], mkRnd(3), { now: T0, deck: 'tune' }), 0, { t: 'host', title: 'Bài A', now: T0 }, Math.random)).toBeNull()
   })
   it('bỏ qua phần trong ngoặc, ft. và tên ca sĩ; 4 đáp án khác nhau', () => {
     for (const t of ['Trời Xanh (Remix)', 'Trời Xanh ft. Ai Đó', 'Trời Xanh - Ai Đó']) {
@@ -150,6 +150,20 @@ describe('quản trò mở nhạc', () => {
   })
 })
 
+describe('nghe và đoán', () => {
+  it('mặc định: vào là phát nhạc, ai cũng đoán được, không ai ăn điểm nhạc công', () => {
+    let s = newState([2, 5], mkRnd(3), { now: T0, rounds: 1, host: 5 })
+    expect([s.deck, s.phase, s.performer, songOf(s)!.kind]).toEqual(['listen', 'play', -1, 'tune'])
+    s = apply(s, 2, { t: 'guess', text: songOf(s)!.title, now: T0 + 3000 }, mkRnd(1))!
+    expect(s.scores.filter((x) => x > 0)).toHaveLength(1)
+    expect(apply(s, 2, { t: 'skip', now: T0 + 3500 }, mkRnd(1))).toBeNull()
+    s = apply(s, 5, { t: 'guess', text: songOf(s)!.title, now: T0 + 4000 }, mkRnd(1))!
+    expect(s.phase).toBe('reveal')
+    s = apply(s, 5, { t: 'skip', now: T0 + 5000 }, mkRnd(1))!
+    expect([s.phase, s.idx]).toEqual(['play', 1])
+  })
+})
+
 describe('máy chọn bài', () => {
   it('máy ưu tiên bài có giai điệu ', () => {
     for (let i = 1; i < 60; i++) {
@@ -162,7 +176,7 @@ describe('máy chọn bài', () => {
 
 describe('hết giờ và cả ván', () => {
   it('tick chỉ có tác dụng khi hết hạn', () => {
-    let s = newState([0, 1], mkRnd(1), { now: T0, rounds: 1 })
+    let s = newState([0, 1], mkRnd(1), { now: T0, rounds: 1, deck: 'tune' })
     expect(apply(s, 0, { t: 'tick', now: T0 + CHOOSE_MS - 1 }, mkRnd(1))).toBeNull()
     s = apply(s, 0, { t: 'tick', now: T0 + CHOOSE_MS }, mkRnd(1))!
     expect(s.phase).toBe('play')
@@ -176,7 +190,7 @@ describe('hết giờ và cả ván', () => {
       const rnd = mkRnd(g)
       const players = [0, 1, 2, 3, 4, 5, 6, 7].filter(() => rnd() < 0.6)
       if (players.length < 2) players.splice(0, players.length, 2, 6)
-      let s = newState(players, rnd, { now: T0, rounds: 1 + (g % 3), deck: ['mix', 'tune', 'emoji', 'host'][g % 4], host: players[0] })
+      let s = newState(players, rnd, { now: T0, rounds: 1 + (g % 3), deck: ['mix', 'tune', 'emoji', 'host', 'listen'][g % 5], host: players[0] })
       let now = T0
       const turns = new Map<number, number>()
       let steps = 0
@@ -202,7 +216,8 @@ describe('hết giờ và cả ván', () => {
         expect(normalize(fb(n))).toEqual(n)
         s = n
       }
-      for (const p of players) expect(turns.get(p)).toBe(s.rounds)
+      if (s.deck === 'listen') expect(new Set(s.used).size).toBe(s.rounds * LISTEN_SONGS)
+      else for (const p of players) expect(turns.get(p)).toBe(s.rounds)
       expect([...result(s)!].sort()).toEqual([...players].sort())
     }
   })

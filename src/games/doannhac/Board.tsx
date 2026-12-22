@@ -6,8 +6,8 @@ import { Critter } from '../vedoan/Critter'
 import { SEAT_DEEP, SEAT_TINTS } from '../vedoan/look'
 import { hintSlots } from '../vedoan/logic'
 import {
-  MAX_CLUE, MAX_GUESS_LEN, MAX_TITLE_LEN, PICK_PTS,
-  choiceTitle, deadline, hasGuessed, pickOpen, remainingMs, result, revealedAt, songOf, titleOk,
+  LISTEN_SONGS, MAX_CLUE, MAX_GUESS_LEN, MAX_TITLE_LEN, PICK_PTS,
+  choiceTitle, deadline, hasGuessed, pickOpen, remainingMs, result, revealedAt, songNo, songOf, titleOk,
   type DNAction, type DNState, type FeedItem,
 } from './logic'
 import { EMOJIS, EMOJI_KEYS, songById, type Song } from './songs'
@@ -41,7 +41,7 @@ const FLUSH_MS = 250
 const LAG_MS = 700 // người nghe nghe trễ chừng này để nhịp giữ nguyên dù mạng giật
 const MIN_GAP_MS = 45
 const AUTO_BOT_MS = 1_500
-const AUTO_IDLE_MS = 12_000 // nhạc công chưa gõ gì thì máy đàn giúp
+const AUTO_IDLE_MS = 6_000 // nhạc công chưa gõ gì thì máy đàn giúp
 const AUTO_REST_MS = 1_500
 const KEY_COLORS = ['#ff8fa3', '#ffb65c', '#ffe07a', '#8fdca4', '#8cc8ff', '#c9aef5']
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
@@ -66,10 +66,17 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
   const tune = song?.kind === 'tune' ? song : null
   const ext = song?.kind === 'live' // nhạc mở từ app của quản trò
   const name = (p: number) => (p === me ? 'Bạn' : seats[p]?.name || `Người chơi ${p + 1}`)
-  const performerBot = !!seats[s.performer]?.bot
+  const listenOnly = s.deck === 'listen' // game tự phát nhạc, ai cũng được đoán
+  const performerBot = listenOnly || !!seats[s.performer]?.bot
+  const stageSeat = listenOnly ? s.idx % SEAT_TINTS.length : s.performer
   const turnKey = live ? s.t0 : 0
 
   const [mute, setMute] = useState(isMuted)
+  const toggleMute = () => {
+    wakeAudio()
+    setMuted(!mute)
+    setMute(!mute)
+  }
   const [voice, setVoice] = useState(0)
   const [drums, setDrums] = useState(false)
 
@@ -340,7 +347,11 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
   const ranking = result(s)
   const listenBar = !ext && (
     <div className="dn-listen">
-      {!mute && !audioReady() ? (
+      {mute ? (
+        <button type="button" className="btn primary" onClick={toggleMute}>
+          🔇 Bạn đang tắt tiếng, chạm để bật
+        </button>
+      ) : !audioReady() ? (
         <button type="button" className="btn primary" onClick={wakeAudio}>
           🔊 Chạm để nghe nhạc
         </button>
@@ -356,7 +367,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
   const line = (f: FeedItem) => {
     const who = <b>{name(f.seat)}</b>
     switch (f.k) {
-      case 'turn': return <>🎼 {who} làm nhạc công</>
+      case 'turn': return f.seat < 0 ? <>🎧 Bài số {f.text}</> : <>🎼 {who} làm nhạc công</>
       case 'reveal': return <>Đáp án: <b>{f.text}</b></>
       case 'skip': return <>⏭ Lượt của {who} được bỏ qua</>
       case 'ok': return <>✅ {who} đoán đúng!</>
@@ -370,7 +381,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
     <div className="dn">
       <header className="dn-top">
         <span className="dn-round">
-          Vòng <b>{s.round}/{s.rounds}</b>
+          {listenOnly ? <>Bài <b>{songNo(s)}/{s.rounds * LISTEN_SONGS}</b></> : <>Vòng <b>{s.round}/{s.rounds}</b></>}
         </span>
         <div className="dn-title">
           {over ? 'Kết thúc! 🎉' : s.phase === 'choose' ? (
@@ -395,11 +406,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
           className="dn-mute"
           aria-pressed={mute}
           aria-label={mute ? 'Bật tiếng' : 'Tắt tiếng'}
-          onClick={() => {
-            wakeAudio()
-            setMuted(!mute)
-            setMute(!mute)
-          }}
+          onClick={toggleMute}
         >
           {mute ? '🔇' : '🔊'}
         </button>
@@ -478,7 +485,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
 
           {live && tune && (
             <>
-              <Stage seat={s.performer} heard={heard} own={amPerformer} />
+              <Stage seat={stageSeat} heard={heard} own={amPerformer} />
               {amPerformer ? (
                 <div className="dn-play">
                   <Track song={tune} pos={pos} />

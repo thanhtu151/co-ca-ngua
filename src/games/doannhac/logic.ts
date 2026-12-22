@@ -1,5 +1,6 @@
 // Luật "Đoán Bài Hát": mỗi lượt một người làm nhạc công, cả phòng đoán tên bài.
 // Bài đàn: nhạc công gõ nhịp, mỗi lần gõ đàn hát lên nốt kế tiếp. Nhạc trẻ: nhạc công tự bấm đàn hoặc gõ trống, kèm xếp emoji.
+// Nghe và đoán (mặc định): không có nhạc công (performer = -1), game tự phát nhạc, cả phòng cùng đoán.
 // Quản trò: nhạc công nhập tên bài rồi tự mở nhạc trên app của mình; game chỉ chấm đáp án, tính giờ, cộng điểm.
 // Tiếng đàn KHÔNG nằm trong trạng thái (gửi riêng qua gnotes để không đụng giao dịch của phòng).
 import type { GameDef } from '../types'
@@ -13,8 +14,10 @@ export const HOST_CHOOSE_MS = 75_000
 export const REVEAL_MS = 9_000
 export const ROUND_CHOICES = [1, 2, 3] as const
 export const PLAY_CHOICES = [45, 60, 75] as const
-export const DECKS = ['mix', 'tune', 'emoji', 'host'] as const
+export const DECKS = ['listen', 'mix', 'tune', 'emoji', 'host'] as const
 export type Deck = (typeof DECKS)[number]
+/** Kiểu nghe và đoán: mỗi vòng chừng này bài */
+export const LISTEN_SONGS = 5
 export const PERFORMER_PTS = 20
 /** Điểm khi chọn đúng trong 4 đáp án (thấp hơn gõ tên) */
 export const PICK_PTS = 25
@@ -46,7 +49,7 @@ export interface DNState {
   round: number
   idx: number
   phase: Phase
-  performer: number // -1 khi hết ván
+  performer: number // -1 khi hết ván hoặc khi game tự phát nhạc
   options: string[] // id các bài để chọn
   song: string // id bài, LIVE nếu quản trò tự nhập; '' khi đang chọn
   title: string // tên bài quản trò nhập
@@ -141,7 +144,7 @@ function draw(pool: readonly Song[], n: number, avoid: Set<string>, rnd: () => n
 
 export function pickOptions(deck: Deck, used: string[], rnd: () => number): string[] {
   const avoid = new Set(used)
-  const nTune = deck === 'tune' || deck === 'host' ? 3 : deck === 'emoji' ? 0 : 1 + pickInt(rnd, 2)
+  const nTune = deck === 'tune' || deck === 'host' || deck === 'listen' ? 3 : deck === 'emoji' ? 0 : 1 + pickInt(rnd, 2)
   return [...draw(TUNES, nTune, avoid, rnd), ...draw(EMOJIS, 3 - nTune, avoid, rnd)].map((x) => x.id)
 }
 
@@ -203,6 +206,18 @@ function startPlay(s: DNState, song: Song, now: number, rnd: () => number) {
   s.dur = s.playSec * 1000
 }
 
+/** Vào lượt mới: có nhạc công thì chờ chọn bài, không thì phát nhạc luôn */
+function startTurn(s: DNState, now: number, rnd: () => number) {
+  startChoose(s, now, rnd)
+  if (s.deck !== 'listen') return
+  s.performer = -1
+  s.feed.pop()
+  pushFeed(s, { seat: -1, k: 'turn', text: String(songNo(s)) })
+  startPlay(s, songById(s.options[0])!, now, rnd)
+}
+/** Kiểu nghe và đoán: đang ở bài thứ mấy trong cả ván */
+export const songNo = (s: DNState) => (s.round - 1) * LISTEN_SONGS + s.idx + 1
+
 function startReveal(s: DNState, now: number) {
   const song = songOf(s)
   s.phase = 'reveal'
@@ -213,11 +228,11 @@ function startReveal(s: DNState, now: number) {
 
 function nextTurn(s: DNState, now: number, rnd: () => number) {
   s.idx++
-  if (s.idx >= s.players.length) {
+  if (s.idx >= (s.deck === 'listen' ? LISTEN_SONGS : s.players.length)) {
     s.idx = 0
     s.round++
   }
-  if (s.round <= s.rounds) return startChoose(s, now, rnd)
+  if (s.round <= s.rounds) return startTurn(s, now, rnd)
   s.round = s.rounds
   s.phase = 'over'
   s.performer = -1
@@ -231,8 +246,10 @@ function score(s: DNState, seat: number, pts: number, now: number) {
   s.order.push(seat)
   s.gained[seat] += pts
   s.scores[seat] += pts
-  s.gained[s.performer] += PERFORMER_PTS
-  s.scores[s.performer] += PERFORMER_PTS
+  if (s.performer >= 0) {
+    s.gained[s.performer] += PERFORMER_PTS
+    s.scores[s.performer] += PERFORMER_PTS
+  }
   pushFeed(s, { seat, k: 'ok' })
   endIfDone(s, now)
 }
@@ -257,7 +274,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     host: players.includes(host) ? host : (players[0] ?? 0),
     rounds: pick<number>(ROUND_CHOICES, Number(options?.rounds), 2),
     playSec: pick<number>(PLAY_CHOICES, Number(options?.playSeconds), 60),
-    deck: pick<Deck>(DECKS, options?.deck, 'tune'),
+    deck: pick<Deck>(DECKS, options?.deck, 'listen'),
     round: 1,
     idx: 0,
     phase: 'choose',
@@ -279,7 +296,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     used: [],
     seq: 0,
   }
-  startChoose(s, Number(options?.now) || Date.now(), rnd)
+  startTurn(s, Number(options?.now) || Date.now(), rnd)
   return s
 }
 
@@ -336,7 +353,8 @@ export function normalize(raw: unknown): DNState {
 }
 
 export function turn(s: DNState): number {
-  return s.phase === 'over' ? -1 : s.performer
+  // không có nhạc công thì ghế đầu đứng ra báo hết giờ
+  return s.phase === 'over' ? -1 : s.performer >= 0 ? s.performer : (s.players[0] ?? -1)
 }
 
 export function apply(s0: DNState, seat: number, a: DNAction, rnd: () => number): DNState | null {

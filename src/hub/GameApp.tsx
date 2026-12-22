@@ -14,7 +14,7 @@ import { GameStrip } from './GameStrip'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
-import { DoanNhac, DoanNhacBoard, deadline as dnDeadline, type DNAction, type DNState } from '../games/doannhac'
+import { DoanNhac, DoanNhacBoard, SoundCheck, deadline as dnDeadline, setAudioSession, wakeOnTouch, type DNAction, type DNState } from '../games/doannhac'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -119,10 +119,11 @@ const KINDS: Record<GameKind, KindCfg> = {
     idleMs: 0,
     timed: (s) => dnDeadline(s as DNState),
     botEveryMs: 2500,
-    defaults: { rounds: 2, playSeconds: 60, deck: 'tune' },
+    defaults: { rounds: 2, playSeconds: 60, deck: 'listen' },
     rules: (
       <ul>
-        <li>Mỗi lượt một người làm nhạc công, chọn 1 trong 3 bài rồi diễn cho cả phòng đoán.</li>
+        <li>Nghe và đoán: game tự phát nhạc cho cả phòng, ai cũng được đoán, không cần gõ đàn. Mỗi vòng 5 bài.</li>
+        <li>Các kiểu còn lại: mỗi lượt một người làm nhạc công, chọn 1 trong 3 bài rồi diễn cho cả phòng đoán.</li>
         <li>Bài gõ đàn: gõ phím nào cũng ra đúng nốt kế tiếp, nhạc công chỉ cần giữ nhịp. Đổi được tiếng đàn, sáo, kèn, mèo.</li>
         <li>Nhạc trẻ: nhạc công tự bấm giai điệu trên đàn tự do, gõ trống theo nhịp và xếp emoji gợi ý. Game không đàn sẵn vì nhạc còn bản quyền.</li>
         <li>Quản trò mở nhạc: mỗi lượt một người mở bài bất kỳ trên app nhạc của mình. Ngồi chung thì bật loa; chơi online thì vào chung cuộc gọi (Zoom: Chia sẻ → Nâng cao → Âm thanh máy tính), vì game không truyền nhạc này. Game chỉ chấm đáp án, tính giờ và cộng điểm; quản trò chấm tay được khi máy không nhận ra.</li>
@@ -460,6 +461,13 @@ function GameRoomView({
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
   const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
   const dn = kind === 'doannhac' ? (state as DNState | null) : null
+  useEffect(() => (kind === 'doannhac' ? wakeOnTouch() : undefined), [kind])
+  const mixAudio = room?.opts.deck === 'host'
+  useEffect(() => {
+    if (kind !== 'doannhac') return
+    setAudioSession(mixAudio)
+    return () => setAudioSession(null)
+  }, [kind, mixAudio])
   // dọn lúc chọn bài mới, lúc hết ván và lúc huỷ ván
   const quiet = kind !== 'doannhac' || !room ? '' : !dn ? 'lobby' : dn.phase === 'choose' || dn.phase === 'over' ? dn.phase + dn.t0 : ''
   useEffect(() => {
@@ -754,7 +762,7 @@ function GameRoomView({
             {kind === 'doannhac' && (
               <div className="gh-opts">
                 <label>
-                  Số vòng
+                  {(room.opts.deck || 'listen') === 'listen' ? 'Số bài' : 'Số vòng'}
                   <select
                     value={Number(room.opts.rounds || 2)}
                     disabled={!isHost}
@@ -767,7 +775,7 @@ function GameRoomView({
                   >
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
-                        {n} vòng
+                        {(room.opts.deck || 'listen') === 'listen' ? `${n * 5} bài` : `${n} vòng`}
                       </option>
                     ))}
                   </select>
@@ -794,7 +802,7 @@ function GameRoomView({
                 <label>
                   Kiểu bài
                   <select
-                    value={String(room.opts.deck || 'tune')}
+                    value={String(room.opts.deck || 'listen')}
                     disabled={!isHost}
                     onChange={(e) =>
                       mutateLobby((r) => {
@@ -803,7 +811,8 @@ function GameRoomView({
                       })
                     }
                   >
-                    <option value="tune">Có giai điệu (gõ đàn)</option>
+                    <option value="listen">Nghe và đoán (game tự phát nhạc)</option>
+                    <option value="tune">Tự gõ đàn cho cả phòng đoán</option>
                     <option value="emoji">Nhạc trẻ (đàn tự do, xếp hình)</option>
                     <option value="mix">Trộn cả hai</option>
                     <option value="host">Quản trò mở nhạc (loa hoặc gọi nhóm)</option>
@@ -811,6 +820,7 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'doannhac' && <SoundCheck />}
             {kind === 'baucua' && (
               <div className="gh-opts">
                 <label>
