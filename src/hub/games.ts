@@ -39,7 +39,7 @@ export const GAMES: GameInfo[] = [
 /** Đường dẫn riêng của cờ cá ngựa, dùng được trên mọi tên miền */
 export const CANGUA_PATH = '/co-ca-ngua'
 /** Link cũ của game đã đổi tên, vẫn mở đúng game */
-export const OLD_PATHS: Record<string, string> = { '/ho-mot': HOMOT_PATH }
+export const OLD_PATHS: Record<string, string> = { '/ho-mot': HOMOT_PATH, '/chiec-la-cuoi-cung': HOMOT_PATH }
 /** Link của game đã gỡ, mở thì về sảnh */
 export const REMOVED_PATHS = ['/doan-nhac']
 /** Trang quản trị: xem ai đang chơi game nào (quyền xem do database.rules.json chặn) */
