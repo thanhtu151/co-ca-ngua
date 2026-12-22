@@ -1123,7 +1123,8 @@ async function playShuttle() {
       let want = 0
       if (!w.n && w.server === seat && c.t > w.start + 700) { await hit('strong'); await sleep(150); continue }
       const f = w.flight
-      if (f && f.s !== seat && !w.done && c.ball) {
+      // hai bên đỡ quá giỏi thì pha cầu không bao giờ dứt: qua 12 lần chạm thì ghế 1 bỏ cầu
+      if (f && f.s !== seat && !w.done && c.ball && !(seat && w.n >= 12)) {
         const d = f.land + side * 0.1 - me
         want = Math.abs(d) < 0.25 ? 0 : Math.sign(d)
         const key = w.k + ':' + w.n

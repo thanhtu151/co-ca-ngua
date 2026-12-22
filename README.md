@@ -63,7 +63,8 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
   - để trống: theo danh sách `VITE_CF_GAMES`, như `keoco,noitu,cangua` hoặc `all` (web thật đang dùng cách này);
     - Đang bật trên web: `cangua,tiphu,oanquan,homot,baucua,noitu,masoi,giandiep,vedoan`.
     - Đã chơi thử tới hết ván trên máy chủ thử, thêm vào được: `covua,cotuong,xidach`.
-    - Các game thao tác nhanh còn lại: chưa bật, chờ đo độ khựng trên mạng thật.
+    - Cũng đã chơi thử đạt, nhưng chờ xem chi phí thật rồi mới thêm: `keoco,baobo,datbom,tatlon,bancung,caulong,cuopco,banbi,nammuoi,sungnuoc`.
+      Phòng đang chơi thì máy chủ không ngủ được: khoảng 450 GB-giây mỗi giờ mỗi phòng (0,0056 USD sau khi hết phần có sẵn trong gói).
   - `fb`: mọi game ở Firebase; `cf`: mọi game ở Cloudflare.
 - Quay lại Firebase:
   - Nhanh nhất, không cần deploy: `/admin` → Mức dùng máy chủ → **Đưa phòng mới về Firebase**. Người mở trang sau đó dùng Firebase ngay, trang đang mở sẵn thì trong khoảng 30 giây. Máy chủ Cloudflare không trả lời thì trang tự về Firebase.
