@@ -1,0 +1,73 @@
+/* Cầu Lông (lớp cl-) */
+.cl { background: #fffaf0; border: 3px solid #3a2412; border-radius: 22px; box-shadow: 0 6px 0 #3a2412; overflow: hidden; color: #3a2412; }
+.cl-top { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.cl-team { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 7px 40px 7px 14px; background: color-mix(in srgb, var(--tc) 15%, #fff); border-top: 6px solid var(--tc); }
+.cl-right { flex-direction: row-reverse; padding: 7px 14px 7px 40px; border-left: 3px solid #3a2412; text-align: right; }
+.cl-who { display: flex; flex-wrap: wrap; gap: 2px 16px; min-width: 0; }
+.cl-right .cl-who { justify-content: flex-end; }
+.cl-who span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.cl-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 11ch; }
+.cl-who i { font-style: normal; }
+.cl-who em { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; }
+.cl-who u { width: 7px; height: 13px; border-radius: 3px; border: 1.5px solid #3a2412; background: #fff; }
+.cl-who u.on { background: #ffb02e; }
+.cl-full { background: #e2483d; animation: clGlow .6s ease-in-out infinite alternate; }
+@keyframes clGlow { to { box-shadow: 0 0 9px 2px #ff9a2e; } }
+.cl-team strong { font-size: 2.1rem; line-height: 1; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--tc) 78%, #3a2412); animation: clBump .35s ease-out; }
+@keyframes clBump { from { transform: scale(1.8); } }
+.cl-goal { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); padding: 1px 10px; border-radius: 99px; border: 2px solid #3a2412; background: #fff; font-size: .78rem; font-weight: 800; white-space: nowrap; }
+
+.cl-field { position: relative; display: flex; justify-content: center; border-block: 3px solid #3a2412; background: #d9a673; }
+.cl-field canvas { display: block; width: min(100%, calc((100vh - 300px) * var(--ar))); min-width: min(100%, 480px); user-select: none; -webkit-user-select: none; }
+.cl-title { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); width: max-content; max-width: 94%; text-align: center; padding: 7px 22px; border-radius: 24px; pointer-events: none;
+  background: #fff; border: 3px solid #3a2412; box-shadow: 0 5px 0 #3a2412; font-weight: 800; font-size: clamp(1.05rem, 3.4vw, 1.6rem); line-height: 1.25; animation: clPop .25s ease-out; }
+.cl-title small { display: block; font-size: .62em; font-weight: 700; color: #5a4632; }
+.cl-count { font-size: clamp(2.4rem, 9vw, 4rem); padding: 0 32px; }
+@keyframes clPop { from { transform: translateX(-50%) scale(.5); opacity: 0; } }
+
+.cl-ctl { padding: 8px 14px 14px; }
+.cl-hint { margin: 0; text-align: center; font-weight: 700; min-height: 1.4em; }
+.cl-kbd { margin: 6px 0 0; text-align: center; color: #5a4632; font-size: .92rem; line-height: 1.8; }
+.cl-kbd kbd { font: inherit; font-weight: 800; padding: 1px 7px; border-radius: 7px; border: 2px solid #3a2412; background: #fff; box-shadow: 0 2px 0 #3a2412; }
+.cl-touch { display: none; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: 8px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cl-pad { display: flex; flex: 0 1 156px; min-width: 0; height: 92px; border-radius: 24px; border: 3px solid #3a2412; background: #fff; box-shadow: 0 5px 0 #3a2412; overflow: hidden; touch-action: none; }
+.cl-pad i { flex: 1; display: grid; place-items: center; font-style: normal; font-size: 1.7rem; pointer-events: none; }
+.cl-pad i + i { border-left: 2px dashed #cdb894; }
+.cl-pad[data-go="-1"] i:first-child, .cl-pad[data-go="1"] i:last-child { background: #ffe1a0; }
+.cl-acts { flex: none; display: grid; grid-template-columns: 78px 78px; gap: 8px; }
+.cl-btn { height: 78px; padding: 0; border-radius: 22px; border: 3px solid #3a2412; background: #fff; color: #3a2412; font: inherit; font-weight: 800; font-size: 1.05rem; line-height: 1.15; box-shadow: 0 5px 0 #3a2412; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.cl-btn small { display: block; font-size: .72rem; font-weight: 700; }
+.cl-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #3a2412; }
+.cl-jump { grid-column: 1 / -1; height: 50px; background: #d5eec7; }
+.cl-soft { background: #cfe6fb; }
+.cl-strong { background: #ffc46b; }
+
+.cl-final { padding: 8px 14px 16px; text-align: center; }
+.cl-final p { margin: 6px 0 10px; font-weight: 800; font-size: 1.1rem; }
+.cl-final ol { list-style: none; margin: 0 auto; padding: 0; max-width: 520px; display: grid; gap: 6px; }
+.cl-final li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: #fff; border: 2px solid var(--tc); }
+.cl-final li span { flex: 1; min-width: 0; text-align: left; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-final li em { font-style: normal; color: #5a4632; font-size: .88rem; }
+.cl-final li strong { font-size: 1.4rem; min-width: 1.6em; text-align: right; }
+.cl-final .cl-long { margin: 10px 0 0; font-size: .95rem; font-weight: 600; }
+
+@media (pointer: coarse), (max-width: 700px) {
+  .cl-touch { display: flex; }
+  .cl-kbd { display: none; }
+  .cl-field canvas { width: 100%; min-width: 0; }
+}
+@media (max-width: 700px) {
+  .cl-team { padding: 4px 34px 4px 8px; gap: 4px; }
+  .cl-right { padding: 4px 8px 4px 34px; }
+  .cl-who { gap: 0 8px; font-size: .82rem; }
+  .cl-who span { gap: 4px; }
+  .cl-who u { width: 5px; height: 10px; }
+  .cl-team strong { font-size: 1.6rem; }
+  .cl-goal { font-size: .66rem; padding: 0 6px; bottom: 3px; }
+  .cl-hint { font-size: .85rem; min-height: 2.8em; display: grid; place-items: center; }
+  .cl-ctl { padding: 5px 12px 14px; }
+  .cl-touch { margin-top: 2px; }
+  .cl-final li { flex-wrap: wrap; gap: 0 10px; }
+  .cl-final li em { order: 1; flex-basis: 100%; text-align: left; font-size: .82rem; }
+}
+@media (prefers-reduced-motion: reduce) { .cl-title, .cl-team strong, .cl-full { animation: none; } }

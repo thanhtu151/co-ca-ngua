@@ -13,6 +13,7 @@ import { KeoCo } from '../src/games/keoco/logic'
 import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
 import { TatLon } from '../src/games/tatlon/logic'
+import { CauLong } from '../src/games/caulong/logic'
 import { BaoBo } from '../src/games/baobo/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
@@ -375,6 +376,39 @@ d('database rules', () => {
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 's', x: 3 })
     await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 's', x: 3 })) // không sửa được
     await assertSucceeds(db('mallory').ref('glon/TATLN').once('value'))
+    await assertFails(db('mallory').ref(base).remove())
+    await assertSucceeds(db('bob').ref(base).remove())
+  })
+
+  it('cầu lông: mỗi người ghi ghế của mình, đúng trận đang chạy, đúng dạng tin', async () => {
+    const g = CauLong.newState([0, 1, 2], Math.random, { now: Date.now() - 20_000, bots: [2] })
+    const bot = { id: 'bot2x', name: 'M', bot: true }
+    const room: GRoom = { code: 'CAULG', kind: 'caulong', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, bot, null, null, null, null, null], opts: { target: 11, level: 1 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/CAULG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/CAULG').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/CAULG/' + u).set(TS))
+    const base = 'gcau/CAULG/' + g.rid
+    const mv = (u: string, seat: number, m: object = {}, b = base) => db(u).ref(`${b}/m/${seat}`).set({ x: 2.3, a: -1, j: -1, w: 800, h: 1, t: 900, k: 0, ...m })
+    const ev = (u: string, m: object = {}) => db(u).ref(base + '/e').push({ s: 1, t: 800, k: 0, n: 0, x: 1.9, y: 0.95, u: -11.8, v: 16.2, c: 0, q: 0, ...m })
+    await assertSucceeds(mv('bob', 1))
+    await assertSucceeds(mv('alice', 2)) // ghế máy
+    await assertFails(mv('alice', 1))
+    await assertFails(mv('mallory', 2))
+    await assertFails(mv('bob', 1, { x: 40 }))
+    await assertFails(mv('bob', 1, { t: 9e6 }))
+    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, {}, 'gcau/CAULG/rkhac'))
+    await assertSucceeds(ev('bob'))
+    await assertSucceeds(ev('alice', { s: 2, c: 8 }))
+    await assertFails(ev('alice'))
+    await assertFails(ev('mallory'))
+    await assertFails(ev('bob', { u: -99 }))
+    await assertFails(ev('bob', { c: 9 }))
+    const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, n: 0, x: 2, y: 1, u: 0, v: 0, c: 0, q: 0 })
+    await assertFails(mine.update({ t: 2 })) // không sửa được
+    await assertSucceeds(db('mallory').ref('gcau/CAULG').once('value'))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
