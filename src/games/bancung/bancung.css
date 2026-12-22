@@ -25,6 +25,7 @@
 .bn-card li.bn-me { border-color: var(--sc); }
 .bn-card li > span { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bn-card small { color: #1d6b38; font-weight: 700; white-space: nowrap; }
+.bn-card em i { font-style: normal; }
 .bn-card em { font-style: normal; font-weight: 800; white-space: nowrap; }
 .bn-card .bn-face { width: 26px; height: 26px; }
 
@@ -64,4 +65,33 @@
   .bn-hen span { display: none; }
   .bn-card { padding: 8px 10px; }
   .bn-card li { gap: 6px; padding: 1px 6px; font-size: .88rem; }
+}
+
+/* Tương tác: thách đấu, ném đồ trêu nhau */
+.bn { position: relative; }
+.bn-card li { grid-template-columns: 22px 26px minmax(0, 1fr) auto auto auto; }
+.bn-dare { font-size: .8rem; min-width: 5.6em; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 7.5em; }
+.bn-dare button { width: 100%; min-height: 32px; border-radius: 10px; border: 2px solid #3a2412; background: #ffd84d; color: #3a2412; font: inherit; font-weight: 800; cursor: pointer; padding: 0 4px; white-space: nowrap; }
+.bn-duel { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px); padding: 4px 12px; border-radius: 999px; background: #fff; border: 3px solid #3a2412; font-weight: 700; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-offer { position: absolute; z-index: 3; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(420px, calc(100% - 20px)); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 10px; padding: 10px 14px;
+  border-radius: 18px; background: #ffe9a8; border: 3px solid #3a2412; text-align: center; box-shadow: 0 6px 0 rgba(58, 36, 18, .55); }
+.bn-offer span { flex: 1 1 100%; }
+.bn-toys { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 0 12px 10px; font-size: .88rem; color: #5a4632; }
+.bn-toys button { width: 44px; height: 40px; border-radius: 12px; border: 2px solid #ecdcbd; background: #fff; font-size: 1.25rem; cursor: pointer; }
+.bn-toys button[aria-checked='true'] { border-color: #3a2412; background: #ffe9a8; }
+.bn-seat { position: relative; }
+.bn-poke { position: absolute; inset: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+.bn-poke:hover { background: rgba(255, 216, 77, .18); }
+.bn-seat > :not(.bn-poke) { position: relative; pointer-events: none; }
+.bn-hen { pointer-events: auto; }
+.bn-fly { position: absolute; left: 0; top: 0; z-index: 5; font-size: 30px; line-height: 1; pointer-events: none; }
+@media (max-width: 520px) {
+  .bn-dare { min-width: 0; font-size: .74rem; max-width: 6em; }
+  .bn-card li { gap: 5px; }
+  .bn-card small { font-size: .74rem; }
+  .bn-card em i { display: none; }
+  .bn-card ol { gap: 3px; }
+  .bn-card h2 { margin-bottom: 4px; font-size: 1.05rem; }
+  .bn-dare button { min-height: 30px; }
+  .bn-toys { font-size: .8rem; flex-wrap: nowrap; white-space: nowrap; padding-inline: 8px; }
 }

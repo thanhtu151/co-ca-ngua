@@ -6,8 +6,8 @@ import { sfx } from '../../sound'
 import { head } from '../baobo/art'
 import { SEAT_COLORS, bow, flag, flying, hen, scenery, sight, stuck, target } from './art'
 import {
-  ARROWS, DRAW_MS, HEN_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS,
-  hash, henOn, impact, perfectAim, pointsOf, ringOf, stageOf, standings, sway, targetAt, windAt,
+  ARROWS, DRAW_MS, DUEL_STAKE, HEN_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS, TOYS, TOY_MS,
+  duelOf, hash, henOn, impact, openDuels, perfectAim, pointsOf, ringOf, roundPoints, stageOf, standings, sway, targetAt, windAt,
   type BNAction, type BNState, type Shot,
 } from './logic'
 import './bancung.css'
@@ -68,7 +68,10 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   const seen = useRef(new Map<string, Seen>())
   const pops = useRef<Pop[]>([])
   const sent = useRef({ key: '', at: 0 }) // phát đã gửi, chờ phòng ghi nhận
-  const shooed = useRef('') // con gà đã đuổi
+  const root = useRef<HTMLDivElement>(null)
+  const flown = useRef<Set<string> | null>(null) // món ném đã diễn
+  const lastToy = useRef(0)
+  const [toy, setToy] = useState(0)
   const keys = useRef(new Set<string>())
   const view = useRef({ W: 1, H: 1, u: 1, cy: 0 })
   const henBox = useRef<{ x: number; y: number; r: number } | null>(null)
@@ -77,14 +80,13 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   /** Con gà đang quấy mình, null nếu không có hoặc đã đuổi */
   const pest = useCallback((e: number) => {
     const { s: q, me: m } = live.current
-    const h = m >= 0 && q.phase === 'shoot' ? henOn(q, m, e) : null
-    return h && shooed.current !== `${q.t0}:${h.e}` ? h : null
+    return m >= 0 && q.phase === 'shoot' ? henOn(q, m, e) : null
   }, [])
   const shoo = useCallback(() => {
-    const { s: q, getNow: clock } = live.current
-    const h = pest(clock() - q.t0)
-    if (!h) return false
-    shooed.current = `${q.t0}:${h.e}`
+    const { s: q, getNow: clock, onAction: act } = live.current
+    const e = clock() - q.t0
+    if (!pest(e)) return false
+    act({ t: 'shoo', k: q.t0, e })
     sfx.whoosh()
     return true
   }, [pest])
@@ -432,8 +434,12 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   // ---- phần chữ
   /** Mũi tên chưa tới bia thì chưa lộ điểm */
   const landed = (p: number, n: number) => s.phase === 'over' || (s.phase === 'show' && now > s.end + 400) || !!seen.current.get(shotKey(s.t0, p, n))?.hit
-  const gain = (p: number) => s.shots[p].reduce((a, q) => a + pointsOf(st, q), 0)
-  const hidden = (p: number) => s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? 0 : pointsOf(st, q)), 0)
+  const paid = (p: number) => {
+    const d = s.phase === 'shoot' ? null : duelOf(s.duels, p)
+    return !d || d.w < 0 ? 0 : d.w === p ? d.d : -d.d
+  }
+  const gain = (p: number) => roundPoints(s, p) + paid(p)
+  const hidden = (p: number) => s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? 0 : pointsOf(st, q)), 0) + (s.phase === 'show' && now <= s.end + 400 ? paid(p) : 0)
   const ranks = standings(s)
   const wind = windAt(st, s.seed, Math.max(0, Math.min(el, SHOOT_MS)))
   const w1 = Math.round(Math.abs(wind) * 10) / 10
@@ -441,21 +447,82 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
   // gà vừa kiếm được chỉ hiện sau khi mũi tên cắm vào bia
   const stock = me >= 0 && mine.every((_, n) => landed(me, n)) ? s.stock[me] : 0
   const shooting = s.phase === 'shoot' && el >= 0
-  const chick = pestNow && shooed.current !== `${s.t0}:${pestNow.e}`
+  const chick = pestNow
+
+  // ---- kèo tay đôi
+  const vs = me >= 0 ? duelOf(s.duels, me) : null
+  const foe = vs ? (vs.a === me ? vs.b : vs.a) : -1
+  const seenPoints = (p: number) => s.shots[p].reduce((a, q, n) => a + (landed(p, n) ? pointsOf(st, q) : 0), 0)
+  const offer = me >= 0 && (s.phase === 'show' || (s.phase === 'shoot' && el < 0)) ? s[openDuels(s)].find((d) => d.b === me && !d.ok) : undefined
+  const canDare = (p: number) =>
+    me >= 0 && p !== me && s.phase === 'show' && s.round < s.rounds && !duelOf(s.next, me) && !duelOf(s.next, p) && !s.next.some((d) => d.a === me || (d.a === p && d.b === me))
+  const dareNote = (p: number) => {
+    const d = duelOf(s.next, p)
+    if (d) return `⚔️ ${name(d.a === p ? d.b : d.a)}`
+    return s.next.some((q) => q.a === me && q.b === p) ? 'Đã thách' : ''
+  }
+
+  // ---- ném đồ trêu nhau: món bay từ thẻ người ném sang thẻ người bị ném
+  const throwToy = (to: number) => {
+    const t = getNow()
+    if (me < 0 || over || to === me || t < lastToy.current + TOY_MS) return
+    lastToy.current = t
+    onAction({ t: 'toy', to, i: toy, now: t })
+  }
+  useEffect(() => {
+    const box = root.current
+    if (!box) return
+    const id = (f: { by: number; at: number }) => `${f.by}:${f.at}`
+    // mở lại trang thì không diễn lại món cũ
+    if (!flown.current) flown.current = new Set(s.fx.map(id))
+    const known = flown.current
+    for (const f of s.fx) {
+      if (known.has(id(f))) continue
+      known.add(id(f))
+      const from = box.querySelector(`[data-seat="${f.by}"]`)?.getBoundingClientRect()
+      const card = box.querySelector<HTMLElement>(`[data-seat="${f.to}"]`)
+      const to = card?.getBoundingClientRect()
+      if (!from || !to || !card) continue
+      const o = box.getBoundingClientRect()
+      const x1 = from.left - o.left + 24
+      const y1 = from.top - o.top + 20
+      const x2 = to.left - o.left + 24
+      const y2 = to.top - o.top + 20
+      const el2 = document.createElement('span')
+      el2.className = 'bn-fly'
+      el2.textContent = TOYS[f.i]
+      box.append(el2)
+      const pos = (x: number, y: number, k: number, r: number) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${k}) rotate(${r}deg)`
+      const anim = el2.animate(
+        [
+          { transform: pos(x1, y1, 0.6, 0) },
+          { transform: pos((x1 + x2) / 2, Math.min(y1, y2) - 70, 1.5, 200), offset: 0.4 },
+          { transform: pos(x2, y2, 1, 360), offset: 0.65 },
+          { transform: pos(x2, y2, 1.9, 360), offset: 0.75, opacity: 1 },
+          { transform: pos(x2, y2 + 14, 1.6, 360), opacity: 0 },
+        ],
+        { duration: 1300, easing: 'linear' },
+      )
+      anim.onfinish = () => el2.remove()
+      anim.oncancel = () => el2.remove()
+      card.animate([{ transform: 'none' }, { transform: 'translateX(-5px) rotate(-1.5deg)' }, { transform: 'translateX(5px) rotate(1.5deg)' }, { transform: 'none' }], { duration: 260, delay: 850 })
+      if (f.to === me) sfx.plop()
+    }
+  }, [s.fx, me])
 
   let hint: string
   if (over) hint = 'Hết trận.'
   else if (s.phase === 'show') hint = s.round < s.rounds ? `Vòng kế tiếp bắt đầu sau ${Math.max(0, Math.ceil((s.end + SHOW_MS - now) / 1000))} giây` : 'Đang tổng kết…'
   else if (me < 0) hint = 'Bạn đang xem trận này.'
   else if (el < 0) hint = st.tip
-  else if (chick) hint = `${name(pestNow.by)} thả gà vào bạn! Chạm vào gà để đuổi`
-  else if (left <= 0) hint = stock ? 'Bạn bắn xong rồi. Còn gà thì thả vào người đang bắn đi!' : 'Bạn bắn xong rồi, chờ mọi người.'
+  else if (chick) hint = `${name(pestNow.by)} ${pestNow.n ? 'ném trả gà cho' : 'thả gà vào'} bạn! Chạm vào gà thật nhanh để ném trả`
+  else if (left <= 0) hint = stock ? 'Bạn bắn xong rồi. Còn gà thì thả vào người đang bắn đi!' : 'Bạn bắn xong rồi, chọn đồ rồi chạm vào tên ai đó để trêu đi!'
   else if (draw.current) hint = 'Rê để ngắm, thả ra lúc vòng ngắm chuyển xanh'
   else if (stock) hint = 'Bạn có gà! Bấm nút 🐔 cạnh tên người muốn phá'
   else hint = st.wind[1] ? st.tip : 'Nhấn giữ vào sân để kéo cung, rê để ngắm, thả ra để bắn'
 
   return (
-    <div className="bn">
+    <div className="bn" ref={root}>
       <div className="bn-top">
         <b>
           Vòng {s.round}/{s.rounds}
@@ -495,6 +562,24 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
             ))}
           </div>
         )}
+        {vs && s.phase === 'shoot' && el >= 0 && (
+          <div className="bn-duel" role="status">
+            ⚔️ Bạn <b>{seenPoints(me)}</b> : <b>{seenPoints(foe)}</b> <span>{name(foe)}</span>
+          </div>
+        )}
+        {offer && (
+          <div className="bn-offer" role="alertdialog" aria-label="Lời thách đấu">
+            <span>
+              ⚔️ <b>{name(offer.a)}</b> thách bạn đấu tay đôi vòng {s.phase === 'show' ? 'sau' : 'này'}, ăn {DUEL_STAKE} điểm!
+            </span>
+            <button className="btn primary" onClick={() => onAction({ t: 'reply', a: offer.a, ok: true, now: getNow() })}>
+              Nhận kèo
+            </button>
+            <button className="btn" onClick={() => onAction({ t: 'reply', a: offer.a, ok: false, now: getNow() })}>
+              Né
+            </button>
+          </div>
+        )}
         {(showCard || over) && (
           <div className="bn-card">
             <h2>{over ? `${name(ranks[0])} ${ranks[0] === me ? 'thắng trận!' : 'vô địch!'}` : `Kết quả vòng ${s.round}`}</h2>
@@ -504,8 +589,25 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
                   <b>{i + 1}</b>
                   <Face seat={p} mood={i === 0 ? 'happy' : 'ok'} />
                   <span>{name(p)}</span>
-                  <small>{over ? `${s.tens[p]} hồng tâm` : `+${gain(p)}`}</small>
-                  <em>{s.total[p]} điểm</em>
+                  <small>
+                    {over ? `${s.tens[p]} hồng tâm` : (gain(p) < 0 ? '' : '+') + gain(p)}
+                    {!over && paid(p) !== 0 && ' ⚔️'}
+                  </small>
+                  <em>
+                    {s.total[p]}
+                    <i> điểm</i>
+                  </em>
+                  {!over && s.round < s.rounds && (
+                    <span className="bn-dare">
+                      {canDare(p) ? (
+                        <button onClick={() => onAction({ t: 'dare', to: p })} aria-label={`Thách đấu ${name(p)}`}>
+                          ⚔️ Thách
+                        </button>
+                      ) : (
+                        dareNote(p)
+                      )}
+                    </span>
+                  )}
                 </li>
               ))}
             </ol>
@@ -515,13 +617,27 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
       <p className={'bn-hint' + (chick ? ' bn-hot' : '')} role="status">
         {hint}
       </p>
+      {me >= 0 && !over && (
+        <div className="bn-toys" role="radiogroup" aria-label="Đồ để ném">
+          {TOYS.map((x, i) => (
+            <button key={x} role="radio" aria-checked={toy === i} aria-label={['Cà chua', 'Hoa', 'Vỗ tay', 'Cười'][i]} onClick={() => setToy(i)}>
+              {x}
+            </button>
+          ))}
+          <span>Chạm vào tên để ném</span>
+        </div>
+      )}
       <div className="bn-seats">
         {s.players.map((p) => {
           const target = shooting && stock > 0 && p !== me && s.shots[p].length < ARROWS && !henOn(s, p, el)
           return (
-            <div key={p} className={'bn-seat' + (p === me ? ' bn-me' : '')} style={{ '--sc': SEAT_COLORS[p] } as CSSProperties}>
+            <div key={p} data-seat={p} className={'bn-seat' + (p === me ? ' bn-me' : '')} style={{ '--sc': SEAT_COLORS[p] } as CSSProperties}>
+              {me >= 0 && p !== me && !over && <button className="bn-poke" onClick={() => throwToy(p)} aria-label={`Ném ${TOYS[toy]} vào ${name(p)}`} />}
               <Face seat={p} mood={henOn(s, p, el) && shooting ? 'dizzy' : 'ok'} />
-              <span className="bn-name">{name(p)}</span>
+              <span className="bn-name">
+                {duelOf(s.duels, p) && s.phase === 'shoot' ? '⚔️ ' : ''}
+                {name(p)}
+              </span>
               <b>{s.total[p] - hidden(p)}</b>
               <div className="bn-row">
                 <span className="bn-marks">

@@ -12,7 +12,8 @@ export const READY_MS = 4_000
 export const SHOOT_MS = 24_000
 /** Chờ các mũi tên buông sát giờ tới nơi */
 export const GRACE_MS = 1_500
-export const SHOW_MS = 5_500
+/** Bảng điểm giữa hai vòng: đủ lâu để thách đấu và trêu nhau */
+export const SHOW_MS = 8_000
 /** Kéo đủ chừng này thì tên bay hết lực */
 export const DRAW_MS = 800
 /** Hai phát liền nhau phải cách ít nhất chừng này */
@@ -24,6 +25,12 @@ const SPLIT = 0.07
 export const SPLIT_BONUS = 3
 export const HEN_MS = 4_500
 export const HEN_MAX = 2
+/** Người thua kèo tay đôi mất chừng này điểm cho người thắng */
+export const DUEL_STAKE = 5
+/** Đồ ném trêu nhau, chỉ để vui, không ảnh hưởng điểm */
+export const TOYS = ['🍅', '🌸', '👏', '😂']
+export const TOY_MS = 700
+const FX_KEEP = 10
 /** Từ vòng điểm này trở lên thì được một con gà */
 export const HEN_FROM = 9
 export const DEFAULT_ROUNDS = 5
@@ -66,6 +73,22 @@ export interface Hen {
   by: number
   to: number
   e: number
+  off: number // bị đuổi lúc nào, 0 = chưa
+  n: number // đã bị ném qua ném lại mấy lần
+}
+/** Kèo tay đôi: ai nhiều điểm hơn trong vòng thì lấy điểm của người kia */
+export interface Duel {
+  a: number // người thách
+  b: number
+  ok: number // 1 = đã nhận kèo
+  w: number // ghế thắng; -1 = chưa xong, -2 = hoà
+  d: number // số điểm đã chuyển
+}
+export interface Fx {
+  by: number
+  to: number
+  i: number // món trong TOYS
+  at: number // giờ phòng
 }
 
 export interface BNState {
@@ -83,6 +106,9 @@ export interface BNState {
   tens: number[] // [8] số lần trúng hồng tâm
   stock: number[] // [8] số gà đang có
   hens: Hen[] // gà đã thả trong vòng này
+  duels: Duel[] // kèo của vòng này
+  next: Duel[] // kèo hẹn cho vòng sau, đặt lúc xem bảng điểm
+  fx: Fx[] // vài món vừa ném gần đây
   seq: number
 }
 
@@ -90,6 +116,10 @@ export type BNAction =
   | { t: 'tick'; now: number }
   | { t: 'shoot'; k: number; n: number; e: number; x: number; y: number; p: number }
   | { t: 'hen'; k: number; to: number; e: number }
+  | { t: 'shoo'; k: number; e: number }
+  | { t: 'dare'; to: number }
+  | { t: 'reply'; a: number; ok: boolean; now: number }
+  | { t: 'toy'; to: number; i: number; now: number }
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
 const round3 = (x: number) => Math.round(x * 1000) / 1000
@@ -174,7 +204,44 @@ export function pointsOf(st: Stage, shot: Shot): number {
 
 /** Con gà đang quấy ghế seat lúc e */
 export function henOn(s: BNState, seat: number, e: number): Hen | null {
-  return s.hens.find((h) => h.to === seat && e >= h.e && e < h.e + HEN_MS) || null
+  return s.hens.find((h) => h.to === seat && e >= h.e && e < h.e + HEN_MS && !h.off) || null
+}
+
+/** Đuổi gà trong khoảng này thì gà bay ngược về người thả; càng ném qua lại càng phải nhanh */
+export function returnMs(h: Hen): number {
+  return Math.max(900, 1_900 - 300 * h.n)
+}
+
+/** Kèo đã nhận của ghế seat trong danh sách */
+export function duelOf(list: Duel[], seat: number): Duel | null {
+  return list.find((d) => d.ok && (d.a === seat || d.b === seat)) || null
+}
+
+/** Danh sách kèo còn đặt hoặc nhận được lúc này */
+export function openDuels(s: BNState): 'next' | 'duels' {
+  return s.phase === 'show' ? 'next' : 'duels'
+}
+
+export function roundPoints(s: BNState, seat: number): number {
+  const st = stageOf(s)
+  return s.shots[seat].reduce((a, q) => a + pointsOf(st, q), 0)
+}
+
+/** Chốt vòng: tính các kèo tay đôi */
+function settle(s: BNState, end: number): BNState {
+  const total = s.total.slice()
+  const duels = s.duels
+    .filter((d) => d.ok)
+    .map((d) => {
+      const diff = roundPoints(s, d.a) - roundPoints(s, d.b)
+      if (!diff) return { ...d, w: -2 }
+      const [w, l] = diff > 0 ? [d.a, d.b] : [d.b, d.a]
+      const pay = Math.min(DUEL_STAKE, total[l])
+      total[w] += pay
+      total[l] -= pay
+      return { ...d, w, d: pay }
+    })
+  return { ...s, phase: 'show', end, total, duels }
 }
 
 // ---------------------------------------------------------------- GameDef
@@ -202,6 +269,9 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     tens: zeros(),
     stock: zeros(),
     hens: [],
+    duels: [],
+    next: [],
+    fx: [],
     seq: 0,
   }
 }
@@ -217,6 +287,13 @@ function dense(x: unknown): number[] {
 }
 function seatList(x: unknown): number[] {
   return [...new Set(list(x).filter((v): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < MAX_SEATS))]
+}
+
+function duelList(x: unknown): Duel[] {
+  return list(x).map((q) => {
+    const h = rec(q)
+    return { a: num(h.a), b: num(h.b), ok: num(h.ok), w: num(h.w, -1), d: num(h.d) }
+  })
 }
 
 export function normalize(raw: unknown): BNState {
@@ -247,7 +324,13 @@ export function normalize(raw: unknown): BNState {
     stock: dense(o.stock),
     hens: list(o.hens).map((q) => {
       const h = rec(q)
-      return { by: num(h.by), to: num(h.to), e: num(h.e) }
+      return { by: num(h.by), to: num(h.to), e: num(h.e), off: num(h.off), n: num(h.n) }
+    }),
+    duels: duelList(o.duels),
+    next: duelList(o.next),
+    fx: list(o.fx).map((q) => {
+      const h = rec(q)
+      return { by: num(h.by), to: num(h.to), i: num(h.i), at: num(h.at) }
     }),
     seq: num(o.seq),
   }
@@ -268,7 +351,7 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
   if (!a || !s.players.includes(seat)) return null
   if (a.t === 'tick') {
     if (s.phase === 'over' || !Number.isFinite(a.now) || a.now < deadline(s)) return null
-    if (s.phase === 'shoot') return { ...s, phase: 'show', end: a.now, seq: s.seq + 1 }
+    if (s.phase === 'shoot') return { ...settle(s, a.now), seq: s.seq + 1 }
     if (s.round >= s.rounds) return { ...s, phase: 'over', seq: s.seq + 1 }
     return {
       ...s,
@@ -279,15 +362,45 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
       seed: newSeed(rnd),
       shots: noShots(),
       hens: [],
+      duels: s.next,
+      next: [],
       seq: s.seq + 1,
     }
+  }
+  if (a.t === 'toy') {
+    if (s.phase === 'over' || a.to === seat || !s.players.includes(a.to) || !TOYS[a.i] || !Number.isFinite(a.now)) return null
+    if (s.fx.some((f) => f.by === seat && a.now < f.at + TOY_MS)) return null
+    return { ...s, fx: [...s.fx, { by: seat, to: a.to, i: a.i, at: a.now }].slice(-FX_KEEP), seq: s.seq + 1 }
+  }
+  if (a.t === 'dare') {
+    if (s.phase !== 'show' || s.round >= s.rounds || a.to === seat || !s.players.includes(a.to)) return null
+    if (duelOf(s.next, seat) || duelOf(s.next, a.to) || s.next.some((d) => d.a === seat || (d.a === a.to && d.b === seat))) return null
+    return { ...s, next: [...s.next, { a: seat, b: a.to, ok: 0, w: -1, d: 0 }], seq: s.seq + 1 }
+  }
+  if (a.t === 'reply') {
+    // nhận kèo được tới lúc bắt đầu bắn
+    const where = openDuels(s)
+    if (s.phase === 'over' || !Number.isFinite(a.now) || (s.phase === 'shoot' && a.now >= s.t0)) return null
+    const d = s[where].find((q) => q.a === a.a && q.b === seat && !q.ok)
+    if (!d) return null
+    // đã nhận một kèo thì các lời thách khác dính tới hai người này đều bỏ
+    const rest = s[where].filter((q) => q !== d && !(a.ok && [q.a, q.b].some((p) => p === seat || p === a.a)))
+    return { ...s, [where]: a.ok ? [...rest, { ...d, ok: 1 }] : rest, seq: s.seq + 1 }
   }
   if (s.phase !== 'shoot' || a.k !== s.t0 || !Number.isFinite(a.e) || a.e < 0 || a.e > SHOOT_MS) return null
   const e = Math.round(a.e)
   if (a.t === 'hen') {
     if (a.to === seat || !s.players.includes(a.to) || s.stock[seat] < 1) return null
     if (s.shots[a.to].length >= ARROWS || henOn(s, a.to, e)) return null
-    return { ...s, stock: at(s.stock, seat, -1), hens: [...s.hens, { by: seat, to: a.to, e }], seq: s.seq + 1 }
+    return { ...s, stock: at(s.stock, seat, -1), hens: [...s.hens, { by: seat, to: a.to, e, off: 0, n: 0 }], seq: s.seq + 1 }
+  }
+  if (a.t === 'shoo') {
+    const h = henOn(s, seat, e)
+    if (!h) return null
+    const hens = s.hens.map((q) => (q === h ? { ...q, off: Math.max(1, e) } : q))
+    // đuổi nhanh thì gà bay ngược về người thả, nếu người đó còn đang bắn
+    if (e - h.e <= returnMs(h) && s.shots[h.by].length < ARROWS && !henOn(s, h.by, e)) hens.push({ by: seat, to: h.by, e, off: 0, n: h.n + 1 })
+    return { ...s, hens, seq: s.seq + 1 }
   }
   if (a.t !== 'shoot') return null
   const mine = s.shots[seat]
@@ -302,16 +415,16 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
   const done = s.players.every((p) => shots[p].length >= ARROWS)
   // phát cuối cùng gửi lên chưa chắc là phát tới bia muộn nhất
   const last = Math.max(...shots.flat().map((q) => q.e))
-  return {
+  // bắn được điểm cao, hoặc vừa bắn xong cả ba mũi, thì có thêm gà
+  const n: BNState = {
     ...s,
     shots,
-    phase: done ? 'show' : 'shoot',
-    end: done ? s.t0 + last + st.flight : 0,
     total: at(s.total, seat, pointsOf(st, shot)),
     tens: at(s.tens, seat, ring === 10 ? 1 : 0),
-    stock: ring >= HEN_FROM && s.stock[seat] < HEN_MAX ? at(s.stock, seat, 1) : s.stock,
+    stock: s.stock.map((x, i) => (i === seat ? Math.min(HEN_MAX, x + (ring >= HEN_FROM ? 1 : 0) + (mine.length + 1 === ARROWS ? 1 : 0)) : x)),
     seq: s.seq + 1,
   }
+  return done ? settle(n, s.t0 + last + st.flight) : n
 }
 
 /** Lúc máy định buông mũi tên thứ n */
@@ -322,6 +435,19 @@ export function botTime(seed: number, seat: number, n: number): number {
 export function bot(s: BNState, seat: number, rnd: () => number, now = 0): BNAction {
   const wait: BNAction = { t: 'tick', now }
   const e = now - s.t0
+  // bị ném thì ném trả
+  const hit = s.phase === 'over' ? undefined : s.fx.find((f) => f.to === seat && now > f.at + 1_100 && now < f.at + 5_000 && !s.fx.some((g) => g.by === seat && g.at > f.at))
+  if (hit && rnd() < 0.5) return { t: 'toy', to: hit.by, i: hit.i === 0 ? 0 : Math.floor(rnd() * TOYS.length), now }
+  if (s.phase === 'show' || e < 0) {
+    const dare = s[openDuels(s)].find((d) => d.b === seat && !d.ok)
+    if (dare && now > s.end + 1_500) return { t: 'reply', a: dare.a, ok: true, now }
+  }
+  if (s.phase === 'show' && now > s.end + 2_500 && s.round < s.rounds && rnd() < 0.05) {
+    // thách người ngay trên mình
+    const order = standings(s)
+    const to = order[order.indexOf(seat) - 1] ?? order[1]
+    if (to !== undefined && !s.next.some((d) => d.a === seat || d.b === seat || d.a === to || d.b === to)) return { t: 'dare', to }
+  }
   if (s.phase !== 'shoot' || e < 0 || e > SHOOT_MS) return wait
   const n = s.shots[seat].length
   if (n < ARROWS && e >= botTime(s.seed, seat, n)) {
@@ -332,6 +458,8 @@ export function bot(s: BNState, seat: number, rnd: () => number, now = 0): BNAct
     const g = () => (rnd() + rnd() + rnd() - 1.5) * 1.35
     return { t: 'shoot', k: s.t0, n, e, x: aim.x + g() * err, y: aim.y + g() * err, p: 1 }
   }
+  const pest = henOn(s, seat, e)
+  if (pest && e > pest.e + 700 && rnd() < 0.4) return { t: 'shoo', k: s.t0, e }
   if (s.stock[seat] > 0 && e > 2_000 && rnd() < 0.12) {
     // chọc người đang dẫn đầu mà còn tên
     const to = s.players.filter((p) => p !== seat && s.shots[p].length < ARROWS && !henOn(s, p, e)).sort((a, b) => s.total[b] - s.total[a])[0]

@@ -1455,7 +1455,7 @@ async function playBows() {
             await B.screenshot({ path: `${OUT}/bancung-hen.png` })
             await B.keyboard.press('KeyX')
             await B.waitForSelector('.bn-hot', { state: 'detached', timeout: 1500 })
-            shooed = true
+            shooed = Object.values((await groom(B)).g.hens || {}).some((h) => h.to === 1 && h.off > 0)
           }
         }
       }
@@ -1469,6 +1469,24 @@ async function playBows() {
     const g = (await groom(A)).g
     log('  điểm sau vòng', round, JSON.stringify(g.total), 'phát:', JSON.stringify(all.map(([, , s]) => Object.values(g.shots?.[s] || []).map((q) => q.s))))
     await A.waitForSelector('.bn-card', { timeout: 40000 })
+    if (round === 1) {
+      // An thách Bình, Bình nhận; Chi ném cà chua vào An
+      await A.locator('.bn-card li', { hasText: 'Bình' }).locator('.bn-dare button').click()
+      await B.waitForSelector('.bn-offer', { timeout: 4000 })
+      await B.screenshot({ path: `${OUT}/bancung-offer.png` })
+      await B.click('.bn-offer .btn.primary')
+      const fly = A.waitForSelector('.bn-fly', { timeout: 4000 })
+      await C.locator('.bn-seat', { hasText: 'An' }).first().locator('.bn-poke').tap()
+      await fly
+      await sleep(550)
+      await A.screenshot({ path: `${OUT}/bancung-toy.png` })
+      await A.waitForFunction(() => Object.values(window.__ccnGRoom.g.next || {}).some((d) => d.a === 0 && d.b === 1 && d.ok), null, { timeout: 3000 })
+      assert(true, 'bắn cung: thách đấu, nhận kèo, ném cà chua tới máy người khác')
+    }
+    if (round === 2) {
+      const d = Object.values((await groom(A)).g.duels || {}).find((q) => q.a === 0 && q.b === 1)
+      assert(d && d.w !== -1, `bắn cung: kèo tay đôi được chốt (${JSON.stringify(d)})`)
+    }
     await A.screenshot({ path: `${OUT}/bancung-r${round}-card.png` })
     await C.screenshot({ path: `${OUT}/bancung-r${round}-card-phone.png` })
   }

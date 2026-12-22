@@ -264,7 +264,9 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Thả khi vòng ngắm vừa chuyển xanh là lúc tay vững nhất. Thả non thì tên rơi thấp, giữ lâu quá thì tay mỏi và rung.</li>
         <li>Nhìn cờ và số gió để ngắm lệch về phía ngược gió. Bia đang chạy thì ngắm đón đầu.</li>
         <li>Trúng tâm được 10 điểm, ra tới mép còn 1 điểm. Cắm sát mũi tên của người khác là chẻ tên, thưởng thêm 3 điểm. Vòng cuối điểm vòng bia nhân đôi.</li>
-        <li>Bắn được 9 hoặc 10 thì có một con gà, giữ tối đa 2 con. Thả gà vào ai thì người đó bị che mắt và rung tay vài giây. Bị thả gà thì chạm vào gà (hoặc phím X) để đuổi.</li>
+        <li>Bắn được 9 hoặc 10 thì có một con gà, bắn xong cả 3 mũi cũng được một con, giữ tối đa 2 con. Thả gà vào ai thì người đó bị che mắt và rung tay vài giây. Bị thả gà thì chạm vào gà (hoặc phím X) để đuổi; đuổi thật nhanh thì gà bay ngược về người thả.</li>
+        <li>Lúc xem bảng điểm, bấm Thách để rủ một người đấu tay đôi ở vòng sau. Người kia nhận kèo thì ai bắn ít điểm hơn phải đưa người kia 5 điểm.</li>
+        <li>Lúc nào cũng ném được cà chua, hoa, tràng vỗ tay vào nhau: chọn món rồi chạm vào tên người đó.</li>
         <li>Hết các vòng, ai nhiều điểm nhất thì thắng. Bằng điểm thì ai trúng hồng tâm nhiều hơn xếp trên.</li>
       </ul>
     ),

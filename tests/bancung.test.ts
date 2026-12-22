@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ARROWS, BanCung, HEN_MAX, HEN_MS, READY_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS, STAGES,
+  ARROWS, BanCung, DUEL_STAKE, HEN_MAX, HEN_MS, READY_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS, STAGES, TOY_MS,
   apply, bot, deadline, henOn, impact, newState, normalize, perfectAim, result, ringOf, stageOf, standings, sway, windAt,
   type BNState,
 } from '../src/games/bancung/logic'
@@ -83,7 +83,54 @@ describe('bắn cung', () => {
     expect(apply(u, 0, h, Math.random)).toBeNull()
     for (const e of [4000, 5000, 6000]) s = shoot(s, 1, e)!
     expect(s.stock[1]).toBe(HEN_MAX)
+    expect(shoot(s, 0, 7000, 5)!.stock[0]).toBe(HEN_MAX) // bắn xong cả ba mũi cũng được gà
     expect(apply(s, 0, { ...h, e: 7000 }, Math.random)).toBeNull()
+  })
+  it('đuổi gà nhanh thì gà bay ngược về người thả, chậm thì chỉ đuổi được', () => {
+    const s = apply(shoot(start(), 0, 2000)!, 0, { t: 'hen', k: 0, to: 1, e: 3000 }, Math.random)
+    expect(s).toBeNull() // sai mã vòng
+    const s1 = shoot(start(), 0, 2000)!
+    const s2 = apply(s1, 0, { t: 'hen', k: s1.t0, to: 1, e: 3000 }, Math.random)!
+    expect(apply(s2, 0, { t: 'shoo', k: s2.t0, e: 3500 }, Math.random)).toBeNull()
+    const quick = apply(s2, 1, { t: 'shoo', k: s2.t0, e: 3800 }, Math.random)!
+    expect(henOn(quick, 1, 3900)).toBeNull()
+    expect(henOn(quick, 0, 3900)).toMatchObject({ by: 1, n: 1 })
+    const again = apply(quick, 0, { t: 'shoo', k: s2.t0, e: 4600 }, Math.random)!
+    expect(henOn(again, 1, 4700)).toMatchObject({ by: 0, n: 2 })
+    const slow = apply(s2, 1, { t: 'shoo', k: s2.t0, e: 6000 }, Math.random)!
+    expect([henOn(slow, 0, 6100), henOn(slow, 1, 6100)]).toEqual([null, null])
+  })
+  it('thách đấu: phải nhận kèo mới tính, người thua đưa điểm cho người thắng', () => {
+    const go = (s: BNState, off: number[]) => {
+      for (let i = 0; i < ARROWS; i++) for (const p of s.players) s = shoot(s, p, 3000 + i * 1000 + p * 100, off[p])!
+      return s
+    }
+    let s = go(start([0, 1, 2]), [0, 0.5, 0.2])
+    expect(apply(start(), 0, { t: 'dare', to: 1 }, Math.random)).toBeNull() // chỉ lúc xem bảng điểm
+    s = apply(s, 0, { t: 'dare', to: 1 }, Math.random)!
+    expect(apply(s, 0, { t: 'dare', to: 2 }, Math.random)).toBeNull()
+    s = apply(s, 2, { t: 'dare', to: 1 }, Math.random)!
+    expect(apply(s, 2, { t: 'reply', a: 0, ok: true, now: s.end }, Math.random)).toBeNull()
+    const none = apply(apply(s, 1, { t: 'reply', a: 0, ok: false, now: s.end }, Math.random)!, 1, { t: 'reply', a: 2, ok: false, now: s.end }, Math.random)!
+    expect(none.next).toEqual([])
+    const next = apply(s, 0, { t: 'tick', now: deadline(s) }, Math.random)!
+    expect(apply(next, 1, { t: 'reply', a: 0, ok: true, now: next.t0 }, Math.random)).toBeNull() // hết giờ nhận
+    const yes = apply(next, 1, { t: 'reply', a: 0, ok: true, now: next.t0 - 1 }, Math.random)!
+    expect(yes.duels).toHaveLength(1) // lời thách của người thứ ba bị bỏ
+    const off = [0, 0.6, 0.2]
+    const plain = go({ ...next, duels: [] }, off)
+    const end = go(yes, off)
+    expect(end.duels[0]).toMatchObject({ w: 0, d: DUEL_STAKE })
+    expect(end.total.map((x, i) => x - plain.total[i]).slice(0, 3)).toEqual([DUEL_STAKE, -DUEL_STAKE, 0])
+  })
+  it('ném đồ trêu nhau: không đổi điểm, không ném dồn được', () => {
+    const s = start()
+    const t = { t: 'toy' as const, to: 1, i: 0, now: T }
+    const a = apply(s, 0, t, Math.random)!
+    expect(a.total).toEqual(s.total)
+    expect(apply(a, 0, { ...t, now: T + TOY_MS - 1 }, Math.random)).toBeNull()
+    expect(apply(a, 0, { ...t, now: T + TOY_MS }, Math.random)!.fx).toHaveLength(2)
+    for (const bad of [{ to: 0 }, { to: 5 }, { i: 9 }]) expect(apply(s, 0, { ...t, ...bad }, Math.random)).toBeNull()
   })
   it('cả phòng bắn xong thì chốt vòng ngay, có người bỏ dở thì chờ hết giờ', () => {
     let s = start()
