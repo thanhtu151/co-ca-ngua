@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { GATE, GIFTS, HORSES, SEATS, STABLE, inStairs, type LegalMove, type Room } from './game/engine'
-import { LOOP_CELLS, cellOf, gateOwner, ownerOfLoop, stableBox, stairCell, startOwner, stepsBetween, type Cell } from './game/board'
+import { GIFTS, HORSES, SEATS, STABLE, inStairs, specOf, type LegalMove, type Room } from './game/engine'
+import { LOOP_CELLS, cellOf, gateOwner, ownerOfLoop, stableBox, stairCell, startOwner, stepsBetween } from './game/board'
+import { pointOf6, type Pt } from './game/board6'
+import { HexStatic } from './HexBoard'
 import { COLORS } from './theme'
 import { PonyFace, Token } from './Pony'
 import { sfx } from './sound'
 
-function Star({ x, y, r, fill }: { x: number; y: number; r: number; fill: string }) {
+export function Star({ x, y, r, fill }: { x: number; y: number; r: number; fill: string }) {
   const pts: string[] = []
   for (let i = 0; i < 10; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 5
@@ -238,22 +240,33 @@ interface Props {
   onKick?: () => void
   shields?: boolean[]
   gifts?: boolean
+  /** Bàn 6 người: ghế nằm phía dưới màn hình, và bàn đứng hay nằm ngang */
+  viewSeat?: number
+  tall?: boolean
 }
 
 function animEqual(a: number[][], b: number[][]) {
-  return a.every((row, s) => row.every((v, h) => v === b[s][h]))
+  return a.length === b.length && a.every((row, s) => row.every((v, h) => v === b[s][h]))
 }
 
-export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) {
+export function Board({ room, movable, onPick, onKick, shields, gifts, viewSeat = 0, tall }: Props) {
   const game = room.game
+  const big = !!room.settings.big
+  const spec = specOf(room.settings)
+  const rot = (tall ? 60 : 90) - 60 * viewSeat
+  const at = (seat: number, horse: number, pos: number): Pt => {
+    if (big) return pointOf6(seat, horse, pos, rot)
+    const c = cellOf(seat, horse, pos)
+    return { x: c.c + 0.5, y: c.r + 0.5 }
+  }
   const [disp, setDisp] = useState<number[][]>(() => game?.horses.map((r) => [...r]) || [])
   const [moving, setMoving] = useState<string | null>(null)
   const animSeq = useRef(game?.lastMove?.seq || 0)
   const timers = useRef<number[]>([])
   const [hover, setHover] = useState<number | null>(null)
-  const [boom, setBoom] = useState<{ cell: Cell; key: number } | null>(null)
+  const [boom, setBoom] = useState<{ cell: Pt; key: number } | null>(null)
   const [dizzy, setDizzy] = useState<string | null>(null)
-  const [landing, setLanding] = useState<{ cell: Cell; key: number; seat: number } | null>(null)
+  const [landing, setLanding] = useState<{ cell: Pt; key: number; seat: number } | null>(null)
 
   useEffect(() => {
     if (!game) return
@@ -262,7 +275,7 @@ export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) 
       animSeq.current = mv.seq
       timers.current.forEach(clearTimeout)
       timers.current = []
-      const steps = stepsBetween(mv.from, mv.to)
+      const steps = stepsBetween(mv.from, mv.to, spec.gate)
       const base = disp.length ? disp.map((r) => [...r]) : game.horses.map((r) => [...r])
       base[mv.seat][mv.horse] = mv.from
       if (mv.kicked) base[mv.kicked.seat][mv.kicked.horse] = mv.kicked.from
@@ -284,7 +297,7 @@ export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) 
       const endT = STEP * (steps.length + 1)
       timers.current.push(
         window.setTimeout(() => {
-          const landCell = cellOf(mv.seat, mv.horse, mv.to)
+          const landCell = at(mv.seat, mv.horse, mv.to)
           if (mv.kicked) {
             sfx.kick()
             setBoom({ cell: landCell, key: mv.seq })
@@ -309,42 +322,46 @@ export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) 
   const movableSet = useMemo(() => new Map(movable.map((m) => [m.horse, m])), [movable])
   const turn = game?.turn ?? -1
   const hoverMove = hover !== null ? movableSet.get(hover) : undefined
-  const target = hoverMove ? cellOf(turn, hoverMove.horse, hoverMove.to) : null
+  const target = hoverMove ? at(turn, hoverMove.horse, hoverMove.to) : null
   const last = game?.lastMove
 
-  const pieces: { key: string; seat: number; horse: number; cell: Cell; pos: number }[] = []
+  const pieces: { key: string; seat: number; horse: number; cell: Pt; pos: number }[] = []
   if (game && disp.length) {
-    for (let s = 0; s < SEATS; s++) {
+    for (let s = 0; s < spec.seats; s++) {
       if (!room.seats[s]) continue
-      for (let h = 0; h < HORSES; h++) pieces.push({ key: `${s}-${h}`, seat: s, horse: h, pos: disp[s][h], cell: cellOf(s, h, disp[s][h]) })
+      for (let h = 0; h < spec.horses; h++) pieces.push({ key: `${s}-${h}`, seat: s, horse: h, pos: disp[s][h], cell: at(s, h, disp[s][h]) })
     }
   } else {
-    for (let s = 0; s < SEATS; s++) {
+    for (let s = 0; s < spec.seats; s++) {
       if (!room.seats[s]) continue
-      for (let h = 0; h < HORSES; h++) pieces.push({ key: `${s}-${h}`, seat: s, horse: h, pos: STABLE, cell: cellOf(s, h, STABLE) })
+      for (let h = 0; h < spec.horses; h++) pieces.push({ key: `${s}-${h}`, seat: s, horse: h, pos: STABLE, cell: at(s, h, STABLE) })
     }
   }
   // vẽ quân đang di chuyển sau cùng để nằm trên
   pieces.sort((a, b) => (a.key === moving ? 1 : 0) - (b.key === moving ? 1 : 0))
 
   return (
-    <svg className="board" viewBox="-0.7 -0.7 18.4 18.6" role="img" aria-label="Bàn cờ cá ngựa">
+    <svg className="board" viewBox={!big ? '-0.7 -0.7 18.4 18.6' : tall ? '-10.35 -11.9 20.7 24.2' : '-11.9 -10.35 23.8 21.2'} role="img" aria-label="Bàn cờ cá ngựa">
       <Defs />
-      <BoardStatic room={room} turn={game && game.phase !== 'over' ? game.turn : -1} gifts={gifts} />
+      {big ? (
+        <HexStatic room={room} turn={game && game.phase !== 'over' ? game.turn : -1} gifts={gifts} rot={rot} />
+      ) : (
+        <BoardStatic room={room} turn={game && game.phase !== 'over' ? game.turn : -1} gifts={gifts} />
+      )}
 
       {last && game && last.to !== STABLE && (
         <g className="trail">
           {(() => {
-            const c = cellOf(last.seat, last.horse, last.to)
-            return <circle cx={c.c + 0.5} cy={c.r + 0.5} r={0.47} fill="none" stroke={COLORS[last.seat].dark} strokeWidth={0.05} strokeDasharray="0.1 0.08" />
+            const c = at(last.seat, last.horse, last.to)
+            return <circle cx={c.x} cy={c.y} r={0.47} fill="none" stroke={COLORS[last.seat].dark} strokeWidth={0.05} strokeDasharray="0.1 0.08" />
           })()}
         </g>
       )}
 
       {target && (
         <g className="target">
-          <circle cx={target.c + 0.5} cy={target.r + 0.5} r={0.42} fill={COLORS[turn].main} opacity={0.35} />
-          <circle cx={target.c + 0.5} cy={target.r + 0.5} r={0.42} fill="none" stroke={COLORS[turn].dark} strokeWidth={0.06} strokeDasharray="0.12 0.08" />
+          <circle cx={target.x} cy={target.y} r={0.42} fill={COLORS[turn].main} opacity={0.35} />
+          <circle cx={target.x} cy={target.y} r={0.42} fill="none" stroke={COLORS[turn].dark} strokeWidth={0.06} strokeDasharray="0.12 0.08" />
         </g>
       )}
 
@@ -354,11 +371,12 @@ export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) 
           <g
             key={p.key}
             className={'piece' + (can ? ' can' : '') + (p.key === moving ? ' moving' : '')}
-            style={{ transform: `translate(${p.cell.c + 0.5}px, ${p.cell.r + 0.5}px)` }}
+            style={{ transform: `translate(${p.cell.x}px, ${p.cell.y}px)` }}
             onClick={can ? () => onPick?.(p.horse) : undefined}
             onMouseEnter={can ? () => setHover(p.horse) : undefined}
             onMouseLeave={can ? () => setHover(null) : undefined}
           >
+            {can && big && <circle r={0.85} fill="transparent" />}
             {can && <circle className="halo" r={0.5} fill="none" stroke={COLORS[p.seat].main} strokeWidth={0.09} />}
             {shields?.[p.seat] && p.pos !== STABLE && <circle className="shield-ring" r={0.52} fill="rgba(90,170,255,.18)" stroke="#4AA3FF" strokeWidth={0.06} />}
             <g className="hop">
@@ -366,7 +384,7 @@ export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) 
                 seat={p.seat}
                 dizzy={dizzy === p.key}
                 blinkDelay={(p.seat * 4 + p.horse) * 0.37}
-                size={p.pos === STABLE ? 0.95 : inStairs(p.pos) || p.pos === GATE ? 0.9 : 1}
+                size={p.pos === STABLE ? (big ? 1.42 : 0.95) : inStairs(p.pos) || p.pos === spec.gate ? 0.9 : 1}
               />
               {dizzy === p.key && (
                 <text className="stars" y={-0.45} textAnchor="middle" fontSize={0.4}>
@@ -379,14 +397,14 @@ export function Board({ room, movable, onPick, onKick, shields, gifts }: Props) 
       })}
 
       {landing && (
-        <g key={'ld' + landing.key} className="dust" style={{ transform: `translate(${landing.cell.c + 0.5}px, ${landing.cell.r + 0.5}px)` }} onAnimationEnd={() => setLanding(null)}>
+        <g key={'ld' + landing.key} className="dust" style={{ transform: `translate(${landing.cell.x}px, ${landing.cell.y}px)` }} onAnimationEnd={() => setLanding(null)}>
           {[0, 1, 2, 3, 4, 5].map((k) => (
             <circle key={k} className="puff" r={0.09} fill={COLORS[landing.seat].light} style={{ ['--a' as string]: `${k * 60}deg` }} />
           ))}
         </g>
       )}
       {boom && (
-        <g key={boom.key} className="boom" style={{ transform: `translate(${boom.cell.c + 0.5}px, ${boom.cell.r + 0.5}px)` }} onAnimationEnd={() => setBoom(null)}>
+        <g key={boom.key} className="boom" style={{ transform: `translate(${boom.cell.x}px, ${boom.cell.y}px)` }} onAnimationEnd={() => setBoom(null)}>
           <g className="boom-inner">
             <polygon points={burst(0.95, 0.55, 12)} fill="#FFD54A" stroke="#3a2a14" strokeWidth={0.06} />
             <text textAnchor="middle" y={0.14} className="boom-text">

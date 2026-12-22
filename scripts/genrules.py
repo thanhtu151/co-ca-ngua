@@ -1,8 +1,8 @@
 import json
 def member(d):
-    return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(4)]) + ")"
+    return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(6)]) + ")"
 def seated(d):
-    return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(4)]) + ")"
+    return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(6)]) + ")"
 def here(pres, sid):
     return f"root.child('{pres}/' + $code + '/' + {sid}).exists()"
 # ghế giữ nguyên, hoặc mình vào ghế trống, hoặc mình vào ghế của người đã mất kết nối (trừ chủ phòng và ghế máy)
@@ -16,34 +16,34 @@ def renew(n, pres, seen):
     old = f"(({last}.exists() && {last}.val() < now - 600000) || (!{last}.exists() && data.child('createdAt').val() < now - 600000))"
     return ("(data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && newData.child('resetAt').val() === now && "
             "(!data.child('resetAt').exists() || data.child('resetAt').val() < now - 600000) && " + old + " && " + empty + ")")
-keep = keeps(4, 'presence')
+keep = keeps(6, 'presence')
 join = ("(data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && "
         "newData.child('hostId').val() === data.child('hostId').val() && " + seated('newData') + " && " + keep + ")")
 create = "(!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && root.child('limits/' + auth.uid).val() > now - 15000)"
 update = "(data.exists() && (" + member('data') + " || " + join + "))"
-fresh = renew(4, 'presence', 'seen')
+fresh = renew(6, 'presence', 'seen')
 num = {".validate": "newData.isNumber()"}
 small = lambda lo, hi: {".validate": f"newData.isNumber() && newData.val() >= {lo} && newData.val() <= {hi}"}
 no = {".validate": False}
 idx = lambda n: f"$k.matches(/^[0-9]{{1,{n}}}$/)"
 game = {
   ".validate": "newData.hasChildren(['horses', 'turn', 'phase', 'seq'])",
-  "horses": {"$s": {".validate": "$s.matches(/^[0-3]$/)", "$h": {".validate": "$h.matches(/^[0-3]$/) && newData.isNumber() && newData.val() >= -1 && newData.val() <= 120"}}},
-  "turn": small(0, 3),
+  "horses": {"$s": {".validate": "$s.matches(/^[0-5]$/)", "$h": {".validate": "$h.matches(/^[0-3]$/) && newData.isNumber() && newData.val() >= -1 && newData.val() <= 120"}}},
+  "turn": small(0, 5),
   "phase": {".validate": "newData.isString() && newData.val().matches(/^(roll|move|over)$/)"},
   "rem": {"$k": {".validate": idx(1) + " && newData.isNumber() && newData.val() >= 1 && newData.val() <= 12"}},
   "bonus": {".validate": "newData.isBoolean()"},
-  "hands": {"$s": {".validate": "$s.matches(/^[0-3]$/)", "$k": {".validate": idx(1) + " && newData.isString() && newData.val().matches(/^(shield|boost|reroll|swap)$/)"}}},
-  "shields": {"$k": {".validate": "$k.matches(/^[0-3]$/) && newData.isBoolean()"}},
-  "kicks": {"$k": {".validate": "$k.matches(/^[0-3]$/) && newData.isNumber()"}},
-  "winner": small(-1, 3),
+  "hands": {"$s": {".validate": "$s.matches(/^[0-5]$/)", "$k": {".validate": idx(1) + " && newData.isString() && newData.val().matches(/^(shield|boost|reroll|swap)$/)"}}},
+  "shields": {"$k": {".validate": "$k.matches(/^[0-5]$/) && newData.isBoolean()"}},
+  "kicks": {"$k": {".validate": "$k.matches(/^[0-5]$/) && newData.isNumber()"}},
+  "winner": small(-1, 5),
   "seq": num,
   "turnStartedAt": num,
   "log": {"$k": {".validate": idx(2) + " && newData.isString() && newData.val().length <= 300"}},
-  "lastCard": {"seat": small(0, 3), "card": {".validate": "newData.isString() && newData.val().length <= 10"}, "horse": small(0, 3), "seq": num, "$o": no},
-  "lastRoll": {"seat": small(0, 3), "value": small(0, 12), "value2": small(0, 12), "seq": num, "$o": no},
-  "lastMove": {"seat": small(0, 3), "horse": small(0, 3), "from": num, "to": num, "seq": num,
-               "kicked": {"seat": small(0, 3), "horse": small(0, 3), "from": num, "$o": no}, "$o": no},
+  "lastCard": {"seat": small(0, 5), "card": {".validate": "newData.isString() && newData.val().length <= 10"}, "horse": small(0, 3), "seq": num, "$o": no},
+  "lastRoll": {"seat": small(0, 5), "value": small(0, 12), "value2": small(0, 12), "seq": num, "$o": no},
+  "lastMove": {"seat": small(0, 5), "horse": small(0, 3), "from": num, "to": num, "seq": num,
+               "kicked": {"seat": small(0, 5), "horse": small(0, 3), "from": num, "$o": no}, "$o": no},
   "$o": no,
 }
 room = {
@@ -57,7 +57,7 @@ room = {
   "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},
   "settings": {"$k": {".validate": "$k.length <= 24 && (newData.isBoolean() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 600))"}},
   "seats": {"$k": {
-    ".validate": "$k.matches(/^[0-3]$/) && (newData.val() === false || newData.hasChildren(['id', 'name']))",
+    ".validate": "$k.matches(/^[0-5]$/) && (newData.val() === false || newData.hasChildren(['id', 'name']))",
     "id": {".validate": "newData.isString() && newData.val().length <= 64"},
     "name": {".validate": "newData.isString() && newData.val().length <= 40"},
     "bot": {".validate": "newData.isBoolean()"},

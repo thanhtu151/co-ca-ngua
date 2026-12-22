@@ -17,6 +17,8 @@ import {
   newGame,
   progress,
   seatName,
+  setBoardSize,
+  specOf,
   turnLimitMs,
   type Room,
   type Settings,
@@ -43,7 +45,7 @@ function getId() {
   return id
 }
 
-const BOT_NAMES = ['Máy 1', 'Máy 2', 'Máy 3', 'Máy 4']
+const BOT_NAMES = ['Máy 1', 'Máy 2', 'Máy 3', 'Máy 4', 'Máy 5', 'Máy 6']
 
 function emptyRoom(code: string, me: { id: string; name: string }): Room {
   return {
@@ -77,7 +79,11 @@ export default function App() {
     setBusy(true)
     try {
       const uid = await ensureAuth()
-      const conn = connectOnline(code, uid, (old) => ({ ...emptyRoom(code, { id: uid, name: getItem('ccn_name')?.trim() || 'Người chơi' }), settings: old.settings }))
+      const conn = connectOnline(code, uid, (old) => {
+        // giữ luật và cỡ bàn của phòng cũ
+        const fresh = emptyRoom(code, { id: uid, name: getItem('ccn_name')?.trim() || 'Người chơi' })
+        return { ...fresh, settings: old.settings, seats: old.seats.map((_, i) => fresh.seats[i] ?? null) }
+      })
       setMode({ kind: 'room', conn, code, me: uid })
       const url = new URL(location.href)
       url.searchParams.set('room', code)
@@ -194,13 +200,14 @@ function Home(props: {
         <details className="rules">
           <summary>Luật chơi</summary>
           <ul>
-            <li>Mỗi người có 4 quân ngựa. Gieo được 6 điểm mới được xuất quân (có thể cho phép thêm 1 điểm).</li>
+            <li>Bàn 4 người: mỗi người 4 ngựa. Bàn 6 người: mỗi người 2 ngựa, chủ phòng chọn bàn trong phòng chờ.</li>
+            <li>Gieo được 6 điểm mới được xuất quân (có thể cho phép thêm 1 điểm).</li>
             <li>Mặc định gieo 2 xúc xắc: chọn đi từng viên cho hai ngựa khác nhau, hoặc gộp cả hai cho một ngựa. Có viên 6 thì được xuất quân; gieo đôi được thêm một lượt. Chủ phòng có thể chuyển về 1 xúc xắc, khi đó gieo 6 được thêm lượt.</li>
             <li>Ô quà trên đường trao thẻ vật phẩm (khiên chống bị đá, tăng tốc, gieo lại, đổi chỗ), giữ tối đa 3 thẻ và dùng trong lượt của mình.</li>
             <li>Đi đúng vào ô có ngựa đối thủ sẽ đưa ngựa đó về chuồng.</li>
             <li>Không được nhảy qua đầu ngựa khác (có thể tắt), không đứng chung ô với ngựa nhà.</li>
             <li>Đi hết một vòng tới ô sao (cửa chuồng) rồi lên các bậc 1–6; không được vượt qua ngựa nhà trong chuồng.</li>
-            <li>Ai đưa đủ ngựa vào chuồng trước thì thắng (chủ phòng chọn 2, 3 hoặc 4 ngựa).</li>
+            <li>Ai đưa đủ ngựa vào chuồng trước thì thắng (bàn 4 người chọn 2, 3 hoặc 4 ngựa; bàn 6 người chọn 1 hoặc 2 ngựa).</li>
             <li>Mỗi lượt có giới hạn thời gian; khi hết thời gian, hệ thống tự động đi thay.</li>
           </ul>
         </details>
@@ -226,6 +233,13 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
   const [confirmEnd, setConfirmEnd] = useState(false)
   const [view3d, setView3d] = useState(() => getItem('ccn_view') !== '2d' && webglAvailable())
   const [showLink, setShowLink] = useState(false)
+  const [tall, setTall] = useState(() => matchMedia('(max-width: 900px)').matches)
+  useEffect(() => {
+    const q = matchMedia('(max-width: 900px)')
+    const f = () => setTall(q.matches)
+    q.addEventListener('change', f)
+    return () => q.removeEventListener('change', f)
+  }, [])
   const autoSeq = useRef(-1)
   const singleSeq = useRef(-1)
   const cardFxSeq = useRef(-1)
@@ -488,6 +502,8 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
 
   const act = (fn: (r: Room) => Room | void) => conn.mutate(fn)
   const lobby = room.status === 'lobby'
+  const big = room.settings.big
+  const humans = room.seats.filter((s) => s && !s.bot).length
   const filled = room.seats.filter(Boolean).length
 
   const takeSeat = (i: number) =>
@@ -533,6 +549,13 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
       r.settings = { ...r.settings, [k]: v }
       return r
     })
+  const setBig = (big: boolean) =>
+    act((r) => {
+      if (r.status !== 'lobby' || !setBoardSize(r, big)) return
+      // chơi trên một máy: ghế mới thêm có sẵn máy ngồi
+      if (big && !conn.online) r.seats = r.seats.map((s, i) => s || (i > 3 ? { id: 'bot' + i, name: BOT_NAMES[i], bot: true } : null))
+      return r
+    })
   const start = () =>
     act((r) => {
       if (r.seats.filter(Boolean).length < 2) return
@@ -551,7 +574,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
   const remain = game ? Math.max(0, turnLimitMs(room) - (now - game.turnStartedAt)) : 0
   const ranking = game
     ? room.seats
-        .map((s, i) => ({ s, i, p: game.horses[i].reduce((a, b) => a + progress(b), 0) }))
+        .map((s, i) => ({ s, i, p: game.horses[i].reduce((a, b) => a + progress(b, specOf(room.settings).loop), 0) }))
         .filter((x) => x.s)
         .sort((a, b) => (a.i === game.winner ? -1 : b.i === game.winner ? 1 : b.p - a.p))
     : []
@@ -611,10 +634,11 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
         </button>
       )}
       <main className="layout">
-        <section className="board-wrap" ref={boardRef} data-testid="board">
+        <section className={'board-wrap' + (big ? (tall ? ' hex tall' : ' hex') : '')} ref={boardRef} data-testid="board">
           {view3d ? (
             <Suspense fallback={<div className="loading-3d">Đang tải bàn cờ 3D…</div>}>
               <Board3D
+                key={big ? 'hex' : 'vuong'}
                 room={room}
                 movable={myMoves}
                 onPick={pick}
@@ -628,6 +652,8 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
             </Suspense>
           ) : (
           <Board
+            viewSeat={mySeats[0] ?? 0}
+            tall={tall}
             room={room}
             movable={myMoves}
             shields={game?.shields}
@@ -694,6 +720,18 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
         <aside className="panel">
           {lobby ? (
             <>
+              <h3>Bàn cờ</h3>
+              <div className="die-opts board-pick" role="group" aria-label="Chọn bàn cờ">
+                <button className={'chip' + (big ? '' : ' on')} aria-pressed={!big} disabled={!isHost || (big && humans > 4)} onClick={() => setBig(false)}>
+                  <b>4 người</b>
+                  <small>Mỗi người 4 ngựa</small>
+                </button>
+                <button className={'chip' + (big ? ' on' : '')} aria-pressed={big} disabled={!isHost} onClick={() => setBig(true)}>
+                  <b>6 người</b>
+                  <small>Mỗi người 2 ngựa</small>
+                </button>
+              </div>
+              {isHost && big && humans > 4 && <p className="hint">Đang có {humans} người nên chưa chuyển về bàn 4 người được.</p>}
               <h3>Người chơi</h3>
               <div className="seats">
                 {room.seats.map((s, i) => (
@@ -755,15 +793,24 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                 <label className="setting">
                   <span>Thắng khi về chuồng đủ</span>
                   <select value={room.settings.winCount} disabled={!isHost} onChange={(e) => setSetting('winCount', Number(e.target.value))}>
-                    <option value={4}>4 ngựa (chuẩn, lâu)</option>
-                    <option value={3}>3 ngựa (vừa)</option>
-                    <option value={2}>2 ngựa (ván nhanh)</option>
+                    {big ? (
+                      <>
+                        <option value={1}>1 ngựa (ván nhanh)</option>
+                        <option value={2}>2 ngựa (lâu hơn)</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value={4}>4 ngựa (chuẩn, lâu)</option>
+                        <option value={3}>3 ngựa (vừa)</option>
+                        <option value={2}>2 ngựa (ván nhanh)</option>
+                      </>
+                    )}
                   </select>
                 </label>
                 <label className="setting">
                   <span>Thời gian mỗi lượt</span>
                   <select value={room.settings.turnSeconds} disabled={!isHost} onChange={(e) => setSetting('turnSeconds', Number(e.target.value))}>
-                    {[10, 15, 25, 40, 60].map((x) => (
+                    {[10, 15, 20, 25, 40, 60].map((x) => (
                       <option key={x} value={x}>
                         {x} giây
                       </option>
