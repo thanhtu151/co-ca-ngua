@@ -15,6 +15,10 @@ import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCActio
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
 import { DoanNhac, DoanNhacBoard, SoundCheck, deadline as dnDeadline, setAudioSession, wakeOnTouch, type DNAction, type DNState } from '../games/doannhac'
+import {
+  CLUE_CHOICES, DEFAULT_CLUE, DEFAULT_TALK, GianDiep, GianDiepBoard, TALK_CHOICES, TOPICS, deadline as gdDeadline, mentions, rememberPair, spyCount, wordOf,
+  type GDAction, type GDState,
+} from '../games/giandiep'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -23,6 +27,7 @@ const BOT_NAMES = ['Máy Cam', 'Máy Đỏ', 'Máy Xanh', 'Máy Tím', 'Máy Lam
 interface KindCfg {
   timed?: (s: unknown) => number // hạn chót pha hiện tại (game tính giờ)
   botEveryMs?: number // hỏi máy đều đặn kể cả khi phòng không có gì mới (máy tự canh giờ để đoán)
+  botDelayMs?: number // chờ bao lâu sau mỗi thay đổi mới hỏi máy (mặc định 1200)
   defaults?: GRoom['opts']
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   def: GameDef<any, any>
@@ -129,6 +134,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Quản trò mở nhạc: mỗi lượt một người mở bài bất kỳ trên app nhạc của mình. Ngồi chung thì bật loa; chơi online thì vào chung cuộc gọi (Zoom: Chia sẻ → Nâng cao → Âm thanh máy tính), vì game không truyền nhạc này. Game chỉ chấm đáp án, tính giờ và cộng điểm; quản trò chấm tay được khi máy không nhận ra.</li>
         <li>Người đoán gõ tên bài, không cần dấu. Đoán càng nhanh càng nhiều điểm; nhạc công được 20 điểm cho mỗi người đoán đúng.</li>
         <li>Gần cuối lượt có 4 đáp án để chọn nhanh lấy 25 điểm, nhưng chỉ được chọn một lần.</li>
+      </ul>
+    ),
+  },
+  giandiep: {
+    def: GianDiep,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => gdDeadline(s as GDState),
+    // máy tự canh giờ; ném đồ liên tục không được làm máy đứng hình
+    botEveryMs: 1000,
+    botDelayMs: 250,
+    defaults: { topic: 'all', spies: 0, clueSeconds: 45, talkSeconds: 60 },
+    rules: (
+      <ul>
+        <li>Cả phòng nhận cùng một từ, riêng gián điệp nhận một từ gần giống. Không ai được báo mình là gián điệp, phải tự ngẫm ra.</li>
+        <li>Mỗi vòng ai cũng viết một gợi ý ngắn cùng lúc. Đủ người thì các gợi ý mới mở ra. Không được nhắc thẳng từ của mình.</li>
+        <li>Bàn bạc: chạm vào ảnh để giăng dây nghi ngờ, nhắn tin hỏi vặn, ném cà chua, thả tim trêu nhau.</li>
+        <li>Bỏ phiếu kín, ai nhiều phiếu nhất bị loại. Hoà thì bầu lại một lần giữa những người hoà.</li>
+        <li>Gián điệp bị loại được đoán từ của cả phòng một lần. Đoán trúng là phe gián điệp thắng luôn.</li>
+        <li>Cả phòng thắng khi loại hết gián điệp. Gián điệp thắng khi số gián điệp bằng số người còn lại.</li>
       </ul>
     ),
   },
@@ -448,7 +474,7 @@ function GameRoomView({
         const a = (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(state, i, Math.random, conn.now())
         if (a && a.t !== 'tick') act(i, a)
       })
-    }, 1200)
+    }, cfg.botDelayMs ?? 1200)
     return () => clearTimeout(t)
   }, [cfg, driver, room, state, act, conn, botPulse])
 
@@ -540,6 +566,7 @@ function GameRoomView({
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
+      if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       r.status = 'playing'
       return r
     })
@@ -549,6 +576,12 @@ function GameRoomView({
       delete r.g
       return r
     })
+
+  // gián điệp: không cho lỡ tay nhắn thẳng từ của mình ra khung trò chuyện giữa ván
+  const sendChat = async (t: string) =>
+    kind === 'giandiep' && state && room.status === 'playing' && mentions(t, wordOf(state as GDState, mySeat))
+      ? 'Tin này có từ bí mật của bạn, sửa lại nhé.'
+      : conn.sendChat(t, myName)
 
   let board: ReactNode = null
   if (state && !lobby) {
@@ -575,7 +608,25 @@ function GameRoomView({
           onAction={(a: KCAction) => act(mySeat, a)}
         />
       )
-    else if (kind === 'doannhac')
+    else if (kind === 'giandiep') {
+      const said: Record<number, string> = {}
+      for (const m of chat.slice(-12)) {
+        const i = room.seats.findIndex((s) => s?.id === m.uid)
+        if (i >= 0 && now - m.t < 6000) said[i] = m.text
+      }
+      board = (
+        <GianDiepBoard
+          state={state as GDState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          said={said}
+          recent={chat.slice(-4)}
+          onSay={sendChat}
+          onAction={(a: GDAction) => act(mySeat, a)}
+        />
+      )
+    } else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
           state={state as DNState}
@@ -932,6 +983,38 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'giandiep' && (
+              <div className="gh-opts">
+                {(
+                  [
+                    ['Chủ đề', 'topic', 'all', [['all', 'Trộn tất cả'], ...TOPICS.map((t) => [t.id, t.name])]],
+                    ['Gián điệp', 'spies', 0, [[0, `Tự chia (${spyCount(filled)} người)`], [1, '1 người'], [2, '2 người (phòng từ 6)']]],
+                    ['Viết gợi ý', 'clueSeconds', DEFAULT_CLUE, CLUE_CHOICES.map((n) => [n, `${n} giây`])],
+                    ['Bàn bạc', 'talkSeconds', DEFAULT_TALK, TALK_CHOICES.map((n) => [n, `${n} giây`])],
+                  ] as [string, string, string | number, [string | number, string][]][]
+                ).map(([label, key, def, choices]) => (
+                  <label key={key}>
+                    {label}
+                    <select
+                      value={String(room.opts[key] ?? def)}
+                      disabled={!isHost}
+                      onChange={(e) =>
+                        mutateLobby((r) => {
+                          r.opts = { ...r.opts, [key]: typeof def === 'number' ? Number(e.target.value) : e.target.value }
+                          return r
+                        })
+                      }
+                    >
+                      {choices.map(([v, text]) => (
+                        <option key={v} value={v}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
             {isHost ? (
               <button className="btn primary big" disabled={filled < cfg.def.minPlayers} onClick={start}>
                 Bắt đầu
@@ -955,7 +1038,8 @@ function GameRoomView({
         <main className="gh-play">
           <section className="gh-board">
             {board}
-            {pop && (
+            {/* gián điệp đã hiện tin thành bong bóng cạnh ảnh người nói */}
+            {pop && !(kind === 'giandiep' && room.seats.some((s) => s?.id === pop.uid)) && (
               <div key={pop.id} className="chat-pop" role="status">
                 <b>{pop.by}</b> {pop.text}
               </div>
@@ -968,7 +1052,7 @@ function GameRoomView({
               </button>
             )}
             {room.status === 'playing' && isHost && <EndButton onEnd={backToLobby} />}
-            <ChatBox chat={chat} myId={myId} onSend={(t) => conn.sendChat(t, myName)} />
+            <ChatBox chat={chat} myId={myId} onSend={sendChat} />
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
