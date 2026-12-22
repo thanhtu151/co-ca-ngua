@@ -40,6 +40,18 @@ Web cờ cá ngựa kiểu Việt Nam, 2–6 người (bàn 4 người hoặc b�
 ## Trang quản trị
 `/admin` cho biết đang có bao nhiêu người chơi từng game. Đặt mật khẩu một lần: Firebase Console → **Realtime Database → Data** → rê chuột vào dòng gốc, bấm **+**, khoá `adminKey`, kiểu **string**, giá trị là mật khẩu từ 10 ký tự. Mở `/admin`, nhập mật khẩu, máy đó được nhớ. Đổi hoặc xoá `adminKey` thì mọi máy mất quyền ngay. Game nào dùng Firebase riêng (`VITE_FB_<GAME>`) thì đặt cùng `adminKey` ở project đó.
 
+## Phần online trên Cloudflare
+
+Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói miễn phí) thay cho Firebase. Hai nơi chạy song song: mã phòng 5 chữ là Firebase, 6 chữ là Cloudflare, nên link phòng cũ vẫn mở được.
+
+- Máy chủ ở `worker/`: mỗi phòng một Durable Object, kiểm bằng chính `database.rules.json`. Thêm game mới chỉ cần sửa `scripts/genrules.py` như cũ, rồi **deploy cả worker lẫn luật Firebase**.
+- Trình duyệt dùng `src/net/rtdb.ts` thay cho `firebase/database` (cùng tên hàm). Code mới đừng import thẳng `firebase/database`.
+- Deploy máy chủ: `npm run cloud:deploy` (máy đã `wrangler login`). Địa chỉ web được phép kết nối nằm ở `ORIGIN` trong `worker/index.ts`.
+- Mật khẩu `/admin`: đặt secret `ADMIN_KEY` cho worker `xom-game` trong bảng điều khiển Cloudflare (từ 10 ký tự, nên đặt giống `adminKey`).
+- Bật cho web (biến môi trường lúc build): `VITE_CF_URL=https://xom-game.<tên miền phụ>.workers.dev` và `VITE_CF_GAMES=all`, hoặc liệt kê từng game như `keoco,noitu,cangua`. Muốn quay lại Firebase thì bỏ game khỏi `VITE_CF_GAMES`, giữ nguyên `VITE_CF_URL` để phòng đang mở chơi nốt.
+- Hạn mức miễn phí mỗi ngày: 100.000 yêu cầu (20 tin nhắn tính là 1), 100.000 lượt ghi ổ, làm mới lúc 7 giờ sáng giờ Việt Nam. Hết thì phòng online báo lỗi tới lúc đó, không phát sinh tiền.
+- Thử trên máy: `npm run cloud` (mọi game), `ONLY=keoco npm run cloud`, `E2E_SCRIPT=e2e/rooms.mjs npm run cloud`.
+
 ## Phát triển
 
 ```bash

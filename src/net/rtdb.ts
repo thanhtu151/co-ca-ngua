@@ -62,7 +62,7 @@ function lastOf(node: Node, n: number): Node {
 
 export function ref(db: Database, path = ''): DatabaseReference {
   const d = db as unknown
-  return d instanceof CloudDb ? (new CloudRef(d.room, path) as unknown as DatabaseReference) : fb.ref(db, path)
+  return d instanceof CloudDb ? (new CloudRef(d.room, path) as unknown as DatabaseReference) : path ? fb.ref(db, path) : fb.ref(db)
 }
 
 export function limitToLast(n: number) {

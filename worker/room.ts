@@ -110,7 +110,7 @@ export class Room extends DurableObject<Env> {
     if (m.t === 'w') {
       if (!Array.isArray(m.w) || m.w.length > 200 || !m.w.every((x) => Array.isArray(x) && this.mine(x[0]))) return nack()
       // mỗi lần tạo phòng ghi mốc limits/<uid>: hỏi sổ chung để một người không tạo hàng loạt phòng
-      if (m.w.some(([p]) => p.startsWith('limits/')) && !(await this.registry().allowCreate(uid, s.ip))) return nack()
+      if (m.w.some(([p]) => split(p)[0] === 'limits') && !(await this.registry().allowCreate(uid, s.ip))) return nack()
       if (!this.write(m.w, uid, now)) return nack()
       return this.send(ws, { t: 'ok', i: m.i })
     }
