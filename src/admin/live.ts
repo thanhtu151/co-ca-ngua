@@ -1,9 +1,10 @@
 // Theo dõi trực tiếp ai đang online. Chỉ đọc danh sách online và vài trường của phòng đang có người, không tải cả ván.
 import { onValue, ref, remove, set, type Database } from 'firebase/database'
+import { mergePlays, type Plays } from './plays'
 import { cloudUrl, lockCloud, unlockCloud, watchCloudAdmin } from '../net/cloud'
 import { allBackends } from '../net/groom'
 import { GAMES } from '../hub/games'
-import { summarize, type Presence, type RoomMeta, type Source, type Summary } from './stats'
+import { onlyFresh, summarize, type Presence, type RoomMeta, type Source, type Summary } from './stats'
 
 export const CLOUD_NAME = 'cloudflare'
 
@@ -29,7 +30,7 @@ export async function lock(): Promise<void> {
 
 function watchBranch(db: Database, presPath: string, roomPath: string, src: Source, changed: () => void, denied: (e: Error) => void): () => void {
   const watching = new Map<string, () => void>()
-  const fields = roomPath === 'rooms' ? (['status', 'seats'] as const) : (['kind', 'status', 'seats'] as const)
+  const fields = roomPath === 'rooms' ? (['status', 'seats', 'createdAt', 'resetAt'] as const) : (['kind', 'status', 'seats', 'createdAt', 'resetAt'] as const)
   const stop = onValue(
     ref(db, presPath),
     (s) => {
@@ -69,6 +70,7 @@ export interface LiveState {
   access: Access
   connected: boolean
   summary: Summary
+  plays: Plays
   /** số kết nối theo từng Firebase project, mỗi project có giới hạn riêng */
   projects: { name: string; connections: number; locked: boolean }[]
   error?: string
@@ -82,17 +84,20 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
     b,
     connected: false,
     access: 'checking' as Access,
+    plays: {} as Plays,
     sources: ['rooms', 'grooms'].map((p): Source => ({ prefix: `${b.name}/${p}/`, project: b.name, presence: {}, meta: {} })),
   }))
   let error: string | undefined
   const cloud = { access: (cloudUrl ? 'checking' : 'locked') as Access, connected: !cloudUrl }
   // phòng trên Cloudflare: máy chủ gom sẵn, đổi về cùng dạng với hai nhánh của Firebase
+  let cloudPlays: Plays = {}
   const cloudSource: Source = { prefix: 'cloudflare/', project: CLOUD_NAME, presence: {}, meta: {} }
   if (cloudUrl)
     stops.push(
       watchCloudAdmin((s) => {
         cloud.access = s.access
         cloud.connected = s.connected || s.access === 'locked'
+        cloudPlays = s.access === 'open' ? s.plays : {}
         const rooms = s.access === 'open' ? Object.entries(s.rooms) : []
         cloudSource.presence = Object.fromEntries(rooms.map(([code, r]) => [code, r.people]))
         cloudSource.meta = Object.fromEntries(rooms.map(([code, r]) => [code, r as RoomMeta]))
@@ -106,14 +111,18 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
     cb({
       access,
       connected: items.every((i) => i.connected) && cloud.connected,
-      summary: summarize([...items.flatMap((i) => i.sources), cloudSource]),
+      // máy chủ Cloudflare tự ngắt trang im lặng; Firebase thì lọc ở đây. Số kết nối bên dưới vẫn đếm đủ vì chúng còn chiếm chỗ.
+      summary: summarize([...items.flatMap((i) => i.sources.map((s) => ({ ...s, presence: onlyFresh(s.presence, i.b.now()) }))), cloudSource]),
       projects: [
         ...items.map((i) => ({ name: i.b.name, connections: summarize(i.sources).connections, locked: i.access === 'locked' })),
         ...(cloudUrl ? [{ name: CLOUD_NAME, connections: summarize([cloudSource]).connections, locked: cloud.access === 'locked' }] : []),
       ],
+      plays: mergePlays([...items.map((i) => i.plays), cloudPlays]),
       error,
     })
   }
+  const tick = setInterval(emit, 15_000)
+  stops.push(() => clearInterval(tick))
   for (const it of items) {
     stops.push(it.b.onConnected((c) => ((it.connected = c), emit())))
     it.b.auth.then(
@@ -128,6 +137,8 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
           for (const s of it.sources) s.presence = s.meta = {}
           emit()
         }
+        // bị từ chối ở đây không khoá cả trang: có thể chỉ là luật mới chưa lên
+        stops.push(onValue(ref(it.b.db, 'plays'), (s) => ((it.plays = s.val() || {}), emit()), () => ((it.plays = {}), emit())))
         stops.push(watchBranch(it.b.db, 'presence', 'rooms', it.sources[0], changed, denied))
         stops.push(watchBranch(it.b.db, 'gpresence', 'grooms', it.sources[1], changed, denied))
       },

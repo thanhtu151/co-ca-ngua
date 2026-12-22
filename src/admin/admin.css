@@ -52,3 +52,19 @@
   .ad-names { min-width: 90px; }
 }
 @media (prefers-reduced-motion: reduce) { .ad-bar i { transition: none; } }
+
+/* Xếp hạng lượt chơi */
+.ad-plays-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ad-plays-head h2 { margin: 0; }
+.ad-periods { display: flex; border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.ad-periods button { border: 0; background: #fff; color: var(--ink); padding: 7px 12px; font-size: .88rem; font-weight: 700; }
+.ad-periods button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+.ad-periods button:focus-visible { outline: 3px solid #2a78d6; outline-offset: -3px; }
+.ad-plays { list-style: none; margin: 0 0 10px; padding: 0; }
+.ad-plays li { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.ad-plays li:first-child { border-top: 0; }
+.ad-plays-bar i { display: block; height: 14px; min-width: 3px; background: #2a78d6; border-radius: 0 4px 4px 0; }
+.ad-plays b { font-variant-numeric: tabular-nums; min-width: 60px; text-align: right; }
+@media (max-width: 560px) {
+  .ad-plays li { grid-template-columns: 142px minmax(0, 1fr) auto; gap: 6px; font-size: .88rem; }
+}

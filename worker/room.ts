@@ -12,6 +12,8 @@ const FLUSH_MS = 4000
 /** Trình duyệt gửi ping mỗi 20 giây; im quá lâu coi như đã rớt mạng (tab ẩn bị trình duyệt hãm còn 1 lần/phút) */
 const DEAD_MS = 100_000
 const SWEEP_MS = 10_000
+/** Phòng chỉ còn trang đang ngủ thì không có tin nào tới: tự dậy kiểm tra */
+const WATCH_MS = 100_000
 /** Phòng không ai vào quá lâu thì xoá dữ liệu */
 const EXPIRE_MS = 7 * 86400_000
 const MAX_MSG = 200_000
@@ -65,6 +67,7 @@ export class Room extends DurableObject<Env> {
     for (const r of ctx.storage.sql.exec<{ k: string; v: string }>('SELECT k, v FROM kv')) {
       if (r.k === '.code') this.code = r.v
       else if (r.k === '.told') this.told = r.v
+      else if (r.k === '.empty') continue
       else this.tree = setAt(this.tree, [r.k], JSON.parse(r.v))
     }
   }
@@ -98,6 +101,7 @@ export class Room extends DurableObject<Env> {
       const uid = await uidOf(m.key)
       this.save(ws, { ...s, uid })
       this.send(ws, { t: 'hi', now: Date.now() })
+      void this.ctx.storage.setAlarm(Date.now() + WATCH_MS)
     } else if (!s.uid) return ws.close(1008, 'say hi first')
     else await this.handle(ws, s, s.uid, m)
     this.after()
@@ -184,9 +188,21 @@ export class Room extends DurableObject<Env> {
     const old = this.tree
     this.tree = r.tree
     const changed = r.changes.filter(([p, v]) => !same(getAt(old, p), v))
-    for (const [p] of changed) this.dirty.add(p[0])
+    // báo "vẫn ở đây" mỗi phút thì không đáng ghi ổ
+    for (const [p, v] of changed) if (!(p[0].endsWith('presence') && v !== null && getAt(old, p) !== null)) this.dirty.add(p[0])
     this.tell(changed)
+    this.countPlay(old)
     return true
+  }
+
+  /** Ván vừa bắt đầu thì cộng một lượt chơi cho trang quản trị */
+  private countPlay(old: Node) {
+    for (const branch of ['rooms', 'grooms']) {
+      const status = [branch, this.code, 'status']
+      if (getAt(this.tree, status) !== 'playing' || getAt(old, status) === 'playing') continue
+      const kind = branch === 'rooms' ? 'cangua' : String(getAt(this.tree, [branch, this.code, 'kind']))
+      this.ctx.waitUntil(this.registry().played(kind).catch(() => {}))
+    }
   }
 
   private tell(changes: Change[]) {
@@ -214,9 +230,9 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Sau mỗi tin: dọn kết nối chết, ghi ổ nếu tới giờ, báo sổ chung nếu số người đổi */
-  private after() {
+  private after(check = false) {
     const now = Date.now()
-    if (now - this.swept > SWEEP_MS) {
+    if (check || now - this.swept > SWEEP_MS) {
       this.swept = now
       for (const ws of this.ctx.getWebSockets()) {
         const seen = Math.max(this.session(ws)?.at || 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() || 0)
@@ -227,7 +243,13 @@ export class Room extends DurableObject<Env> {
     this.report()
     const empty = !this.live().length
     if (empty || now - this.flushed > FLUSH_MS) this.flush(now)
-    if (empty) void this.ctx.storage.setAlarm(now + EXPIRE_MS)
+    if (empty) this.sleep(now)
+  }
+
+  /** Không còn ai: hẹn ngày xoá */
+  private sleep(now: number) {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('.empty', ?)", String(now))
+    void this.ctx.storage.setAlarm(now + EXPIRE_MS)
   }
 
   private live() {
@@ -272,7 +294,16 @@ export class Room extends DurableObject<Env> {
     const c = getAt(this.tree, ['rooms', this.code]) as Record<string, Node> | null
     const room = g || c
     const people = getAt(this.tree, [g ? 'gpresence' : 'presence', this.code]) as Record<string, number> | null
-    const info: RoomInfo | null = room && people ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people } : null
+    // giữ lúc vào của từng người, để báo "vẫn ở đây" không bị tính là có thay đổi
+    const before = this.told.startsWith('{') ? (JSON.parse(this.told) as RoomInfo).people : {}
+    const joined = people && Object.fromEntries(Object.entries(people).map(([id, at]) => [id, before[id] ?? at]))
+    const info: RoomInfo | null =
+      room && joined
+        ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people: joined, createdAt: Number(room.createdAt) || 0, resetAt: Number(room.resetAt) || 0 }
+        : null
+    const opts = (room?.opts || room?.settings) as Record<string, Node> | undefined
+    // phòng rủ bạn đang mở cửa thì phải có chủ phòng ở đó mới nhận người lạ
+    if (info && opts?.pub === true && (opts.auto === true || String(room!.hostId) in info.people)) info.pub = true
     const text = info ? JSON.stringify(info) : ''
     if (text === this.told) return
     this.told = text
@@ -285,7 +316,18 @@ export class Room extends DurableObject<Env> {
   }
 
   async alarm() {
-    if (this.ctx.getWebSockets().length) return
+    const now = Date.now()
+    if (this.live().length) {
+      this.after(true)
+      if (this.live().length) void this.ctx.storage.setAlarm(now + WATCH_MS)
+      return
+    }
+    const [e] = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = '.empty'")
+    // còn tên trong danh sách nghĩa là máy chủ vừa khởi động lại, chưa kịp biết mọi người đã rời
+    const names = ['presence', 'gpresence'].some((b) => getAt(this.tree, [b, this.code]) !== null)
+    if (names || !e) return this.after(true)
+    const left = Number(e.v) + EXPIRE_MS - now
+    if (left > 0) return void this.ctx.storage.setAlarm(now + left)
     this.tree = null
     this.dirty.clear()
     this.told = this.code = ''

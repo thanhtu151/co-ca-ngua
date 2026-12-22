@@ -127,10 +127,73 @@ async function scenario(path, root, pres, seen, big) {
   for (const P of [An, Binh, Chi, Dung, Giang]) await P.ctx.close()
 }
 
+// Tab bị bỏ quên: trang ngủ thì sau 3 phút im lặng tính là vắng, thức dậy thì tự vào lại; quá giờ không chạm thì tự rời phòng
+async function forgotten(path, root, pres) {
+  const tag = (root === 'rooms' ? 'cờ' : 'kéo co') + ' (bỏ quên)'
+  const names = (r) => Object.values(r.seats).filter(Boolean).map((s) => s.name).join()
+  const until = async (f, m, ms) => {
+    const t0 = Date.now()
+    for (;;) {
+      if (await f()) return assert(true, `${tag}: ${m} (${((Date.now() - t0) / 1000).toFixed(0)}s)`)
+      if (Date.now() - t0 > ms) assert(false, `${tag}: ${m}`)
+      await sleep(300)
+    }
+  }
+  const An = await (await person('An')).open(path)
+  await An.page.fill('input[placeholder="Nhập tên hiển thị"]', 'An')
+  await An.page.click('text=Tạo phòng mới')
+  await An.page.waitForSelector('.code b', { timeout: 20000 })
+  const code = (await An.page.textContent('.code b')).trim()
+  const room = () => api(`${root}/${code}`)
+  const join = async (name, idleMs) => {
+    const P = await person(name)
+    if (idleMs) await P.ctx.addInitScript((ms) => localStorage.setItem('ccn_idle_ms', ms), String(idleMs))
+    await P.open(path + '?room=' + code)
+    await P.page.fill('input[placeholder="Nhập tên hiển thị"]', name)
+    await P.page.click('text=Vào phòng')
+    await until(async () => names(await room()).includes(name), name + ' vào phòng', 8000)
+    return P
+  }
+  // trang ngủ hẳn, rồi giả như lần báo cuối đã gần 3 phút trước
+  const Binh = await join('Bình')
+  const id = Object.values((await room()).seats).find((s) => s && s.name === 'Bình').id
+  const cdp = await Binh.ctx.newCDPSession(Binh.page)
+  await cdp.send('Page.setWebLifecycleState', { state: 'frozen' })
+  await api(`${pres}/${code}/${id}`, 'PUT', String(Date.now() - 176_000))
+  await until(async () => !names(await room()).includes('Bình'), 'trang ngủ quá 3 phút thì mất ghế', 50000)
+  assert(await An.page.evaluate(() => document.querySelector('.code')), `${tag}: chủ phòng vẫn ở trong phòng`)
+  await cdp.send('Page.setWebLifecycleState', { state: 'active' })
+  await Binh.page.close()
+
+  // không chạm gì quá hạn (rút còn 12 giây) → tự rời, trả ghế, ngắt kết nối; bấm Vào lại thì có ghế
+  const Chi = await join('Chi', 12000)
+  await Chi.page.waitForSelector('text=Vào lại', { timeout: 25000 })
+  assert(!names(await room()).includes('Chi') || (await sleep(1500), !names(await room()).includes('Chi')), `${tag}: tự rời phòng thì trả ghế`)
+  await Chi.page.screenshot({ path: `${OUT}/${root}-bo-quen.png` })
+  await sleep(4500)
+  await Chi.page.click('text=Vào lại')
+  await until(async () => names(await room()).includes('Chi'), 'bấm Vào lại thì có ghế', 10000)
+  for (let i = 0; i < 8; i++) { await Chi.page.mouse.move(100 + i * 9, 200); await sleep(2000) }
+  assert(names(await room()).includes('Chi'), `${tag}: còn thao tác thì không bị rời`)
+  // chủ phòng bỏ quên: vẫn giữ ghế và quyền
+  await An.page.evaluate(() => localStorage.setItem('ccn_idle_ms', '5000'))
+  await An.page.reload()
+  await An.page.waitForSelector('text=Vào lại', { timeout: 25000 })
+  await sleep(1500)
+  const r = await room()
+  assert(names(r).includes('An') && Object.values(r.seats).some((s) => s && s.id === r.hostId), `${tag}: chủ phòng bỏ quên vẫn giữ ghế và quyền`)
+  assert(!Object.keys((await api(`${pres}/${code}`)) || {}).includes(r.hostId), `${tag}: chủ phòng bỏ quên không còn tính là có mặt`)
+  await An.page.click('text=Vào lại')
+  await An.page.waitForSelector('.code b', { timeout: 15000 })
+  for (const P of [An, Binh, Chi]) await P.ctx.close()
+}
+
 try {
   const runs = []
   if (process.env.ONLY !== 'grooms') runs.push(scenario('/', 'rooms', 'presence', 'seen', 'Bắt đầu ván'))
   if (process.env.ONLY !== 'rooms') runs.push(scenario('/keo-co', 'grooms', 'gpresence', 'gseen', 'Bắt đầu'))
+  if (process.env.ONLY !== 'grooms') runs.push(forgotten('/', 'rooms', 'presence'))
+  if (process.env.ONLY !== 'rooms') runs.push(forgotten('/keo-co', 'grooms', 'gpresence'))
   await Promise.all(runs)
 } catch (e) {
   ok = false
