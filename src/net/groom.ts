@@ -74,7 +74,8 @@ function configFor(kind: GameKind | 'cangua') {
 
 interface Backend {
   db: Database
-  auth: Promise<string>
+  /** đăng nhập ẩn danh; lần trước hỏng thì lần đọc sau thử lại */
+  readonly auth: Promise<string>
   offset: number
   connected: boolean
   connSubs: Set<(c: boolean) => void>
@@ -111,9 +112,12 @@ function backend(kind: GameKind | 'cangua'): Backend {
       /* đã nối */
     }
   }
+  let signing: Promise<string> | null = null
   const nb: Backend = {
     db,
-    auth: Promise.resolve(''),
+    get auth() {
+      return (signing ??= signIn())
+    },
     offset: 0,
     connected: false,
     connSubs: new Set(),
@@ -124,10 +128,9 @@ function backend(kind: GameKind | 'cangua'): Backend {
       15000,
       OFFLINE_MSG,
     ).catch((e) => {
-      nb.auth = signIn()
+      signing = null // không tự thử lại ngay: máy chủ từ chối liên tục thì trang sẽ gọi dồn dập không dứt
       throw new Error(friendlyError(e))
     })
-  nb.auth = signIn()
   nb.auth.catch(() => {})
   onValue(ref(db, '.info/serverTimeOffset'), (s) => (nb.offset = s.val() || 0))
   onValue(ref(db, '.info/connected'), (s) => {
