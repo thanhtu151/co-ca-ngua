@@ -9,6 +9,7 @@
 
 import { HOMOT_CALL, HOMOT_NAME } from './name'
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 
 export type Suit = 'mai' | 'dao' | 'truc' | 'sen'
 export const SUITS: Suit[] = ['mai', 'dao', 'truc', 'sen']
@@ -382,6 +383,12 @@ function bestSuit(hand: string[], exclude: string, rnd: () => number): Suit {
   let best: Suit = SUITS[Math.min(3, Math.floor(rnd() * 4))]
   for (const su of SUITS) if (cnt[su] > cnt[best]) best = su
   return best
+}
+
+/** Máy nhìn bài một lúc rồi mới đánh; vừa rút hay vừa hô thì tiếp tay nhanh hơn */
+export function botWait(s: HMState, seat: number): number {
+  const quick = s.drawn || s.called[seat]
+  return quick ? pace(900, 1800, s.seq, seat) : pace(1300, 3400, s.seq, seat)
 }
 
 export function bot(s: HMState, seat: number, rnd: () => number): HMAction {

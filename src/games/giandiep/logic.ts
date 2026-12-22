@@ -10,6 +10,7 @@
 // - Gián điệp bị loại được đoán từ của cả phòng một lần: đúng thì phe gián điệp thắng ngay.
 // - Dân thắng khi hết gián điệp. Gián điệp thắng khi số gián điệp ≥ số dân còn lại, hoặc qua hết MAX_ROUNDS vòng.
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 import { PAIRS, TOPICS, VAGUE, type Topic } from './words'
 
 export const MAX_SEATS = 8
@@ -330,7 +331,7 @@ export function bot(s: GDState, seat: number, rnd: () => number, now?: number): 
   if (!now) return { t: 'tick', now: deadline(s) || Date.now() }
   const idle: GDAction = { t: 'tick', now }
   if (s.phase === 'guess' && seat === s.out && !s.guess) {
-    if (now - s.t0 < 5000) return idle
+    if (now - s.t0 < pace(6000, 13_000, s.t0, seat)) return idle
     const p = PAIRS[s.pair]
     const wrong = PAIRS.filter((x) => x.topic === p?.topic && x !== p).map((x) => x.words[0])
     const right = p?.words.find((x) => x !== wordOf(s, seat))
@@ -338,14 +339,15 @@ export function bot(s: GDState, seat: number, rnd: () => number, now?: number): 
   }
   if (!isAlive(s, seat) || isDone(s, seat)) return idle
   const el = now - s.t0
-  const lag = 700 * s.players.indexOf(seat)
-  if (s.phase === 'word') return el > 1500 + lag / 2 ? { t: 'ready', now } : idle
-  if (s.phase === 'clue') return el > 3500 + lag ? { t: 'clue', text: botClue(s, seat, rnd), now } : idle
+  // mỗi máy một nhịp: đọc, nghĩ rồi mới gõ hay bấm
+  const after = (min: number, max: number) => el > pace(min, max, s.t0, seat, max)
+  if (s.phase === 'word') return after(2500, 7000) ? { t: 'ready', now } : idle
+  if (s.phase === 'clue') return after(6000, 18_000) ? { t: 'clue', text: botClue(s, seat, rnd), now } : idle
   if (s.phase === 'talk') {
-    if (s.sus[seat] === NONE && el > 4000 + lag) return { t: 'sus', target: botSuspect(s, seat, rnd), now }
-    return el > 11_000 + lag ? { t: 'ready', now } : idle
+    if (s.sus[seat] === NONE && after(5000, 15_000)) return { t: 'sus', target: botSuspect(s, seat, rnd), now }
+    return after(15_000, 25_000) ? { t: 'ready', now } : idle
   }
-  if (s.phase === 'vote' && el > 2500 + lag) return { t: 'vote', target: botSuspect(s, seat, rnd), now }
+  if (s.phase === 'vote' && after(4000, 12_000)) return { t: 'vote', target: botSuspect(s, seat, rnd), now }
   return idle
 }
 

@@ -429,7 +429,7 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
 
 /** Lúc máy định buông mũi tên thứ n */
 export function botTime(seed: number, seat: number, n: number): number {
-  return 3_200 + n * 5_800 + hash(seed, 50 + seat * 7 + n) * 3_600
+  return 4_000 + n * 6_000 + hash(seed, 50 + seat * 7 + n) * 4_200
 }
 
 export function bot(s: BNState, seat: number, rnd: () => number, now = 0): BNAction {

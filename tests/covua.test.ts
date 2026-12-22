@@ -207,7 +207,7 @@ describe('cờ vua: máy', () => {
     let s = newState([0, 1], rnd, { side: 'host', host: 0, now: Date.now() - 3000 })
     while (!s.end && moveList(s).length < 300) {
       const me = turn(s)
-      const a = bot({ ...s, level: me === 1 ? 'hard' : 'easy' }, me, rnd, s.t0 + 1000)
+      const a = bot({ ...s, level: me === 1 ? 'hard' : 'easy' }, me, rnd, s.t0 + 5000)
       s = { ...CoVua.apply(s, me, a, rnd)!, t0: Date.now() }
     }
     expect([s.end, s.win]).toEqual(['mate', 1])

@@ -129,7 +129,7 @@ export function surgeAt(seed: number, el: number): boolean {
 }
 
 function botCurve(seed: number, seat: number) {
-  return { b: 0.4 + hash(seed, seat) * 0.15, a: 0.1, om: 0.8 + hash(seed, seat + 20), ph: hash(seed, seat + 40) * 6.28 }
+  return { b: 0.33 + hash(seed, seat) * 0.15, a: 0.1, om: 0.8 + hash(seed, seat + 20), ph: hash(seed, seat + 40) * 6.28 }
 }
 
 export function botPower(seed: number, seat: number, el: number): number {

@@ -1,5 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
+import { BOT_RUN } from '../pace'
 import { angleOf, dirOf, type Pt } from '../tatlon/sim'
 import { EXTRA_MS, FLAG, GRACE_MS, H, LIMIT_MS, LINE, LOB_MS, MAX_PASS, POWER, SAYS, W, dist, isHome, spawnOf, type Ev, type Match, type World } from './world'
 
@@ -68,6 +69,8 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 
 export class Pilot {
   seat: number
+  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
+  pace = 1
   p: Pt
   a = -1
   k: number
@@ -115,7 +118,7 @@ export class Pilot {
       this.dashUntil = -Infinity
       this.tell(ctx, { e: 'u', x: r2(this.p.x), y: r2(this.p.y) }, t)
     }
-    const v = (holding ? HOLD_RUN : RUN) * (t < this.dashUntil ? DASH : 1) * (t < this.dustUntil ? DUST_SLOW : 1)
+    const v = this.pace * (holding ? HOLD_RUN : RUN) * (t < this.dashUntil ? DASH : 1) * (t < this.dustUntil ? DUST_SLOW : 1)
     if (this.a >= 0) this.p = bound({ x: this.p.x + (Math.cos(angleOf(this.a)) * v * dt) / 1000, y: this.p.y + (Math.sin(angleOf(this.a)) * v * dt) / 1000 }, team)
     if (live && holding) {
       const { x, y } = this.p
@@ -243,6 +246,7 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number) {
+    me.pace = BOT_RUN
     const w = ctx.world()
     if (this.k !== w.k) {
       this.k = w.k
@@ -263,11 +267,11 @@ export class Brain {
       return
     }
     if (this.wake < 0) {
-      this.wake = t + 220 + this.rnd() * 330
+      this.wake = t + 320 + this.rnd() * 430
       this.nerve = t + 1_900 + this.rnd() * 4_500
     }
     if (t >= this.wake && t >= this.nextThink) {
-      this.nextThink = t + 80 + this.rnd() * 90
+      this.nextThink = t + 150 + this.rnd() * 150
       this.goal = this.think(ctx, w, me, t)
     }
     const g = this.goal
@@ -301,7 +305,7 @@ export class Brain {
     const foes = w.on.filter((p) => m.team[p] !== team).map((p) => ({ p, q: ctx.pos(p) }))
     if (w.holder !== this.seen) {
       // mắt thấy rồi tay chân mới kịp làm
-      if (this.seenAt < t - 5_000 || this.seenAt < w.start) this.seenAt = t + (w.holder === me.seat ? 90 : 170 + this.rnd() * 230)
+      if (this.seenAt < t - 5_000 || this.seenAt < w.start) this.seenAt = t + (w.holder === me.seat ? 160 : 260 + this.rnd() * 300)
       if (t < this.seenAt) return this.goal
       this.seen = w.holder
       this.seenAt = 0

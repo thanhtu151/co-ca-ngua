@@ -1,4 +1,5 @@
 // Luật cờ cá ngựa kiểu Việt Nam — phần lõi thuần (không phụ thuộc UI / mạng)
+import { pace } from '../games/pace'
 
 export const SEATS = 4
 export const HORSES = 4
@@ -463,6 +464,7 @@ export function doCard(room: Room, seat: number, card: Card, now: number, horse?
   g.hands[seat].splice(g.hands[seat].indexOf(card), 1)
   g.seq++
   g.lastCard = { seat, card, horse, seq: g.seq }
+  if (room.seats[seat]?.bot) g.turnStartedAt = now // máy dùng thẻ xong cũng nghỉ một nhịp rồi mới đi tiếp
   if (card === 'shield') {
     g.shields[seat] = true
     addLog(g, `${who} dùng Khiên: ngựa không bị đá tới lượt sau.`)
@@ -555,9 +557,29 @@ export function chooseBotMove<T extends LegalMove>(room: Room, moves: T[]): T {
   return best
 }
 
+/** Quân đi một ô mất chừng này trên bàn cờ */
+export const STEP_MS = 150
+/** Xúc xắc lăn chừng này mới hiện mặt */
+const DICE_MS = 900
+
+/** Máy chờ bao lâu mới làm bước kế: xem xong hoạt cảnh vừa rồi, cộng thêm lúc nghĩ như người */
+function botWaitMs(g: Game, room: Room): number {
+  const key = [g.seq, g.turn, g.turnStartedAt]
+  let show = 0
+  const mv = g.lastMove
+  if (mv?.seq === g.seq) {
+    const steps = mv.from === STABLE ? 1 : inStairs(mv.to) && !inStairs(mv.from) ? gameSpec(g).gate - mv.from + mv.to - STAIR : Math.abs(mv.to - mv.from)
+    show = STEP_MS * (steps + 1) + (mv.kicked ? 700 : 0)
+  } else if (g.lastRoll?.seq === g.seq) show = DICE_MS
+  if (g.lastCard?.seq === g.seq) show = Math.max(show, 1200)
+  if (g.phase === 'roll') return show + pace(500, 1200, ...key)
+  // chỉ có một nước thì khỏi cân nhắc
+  return show + (choices(g, g.turn, room.settings).length > 1 ? pace(600, 1600, ...key) : pace(350, 700, ...key))
+}
+
 export function turnLimitMs(room: Room) {
   const seat = room.game ? room.seats[room.game.turn] : null
-  if (seat?.bot) return 900
+  if (seat?.bot) return botWaitMs(room.game!, room)
   return Math.max(5, room.settings.turnSeconds) * 1000
 }
 

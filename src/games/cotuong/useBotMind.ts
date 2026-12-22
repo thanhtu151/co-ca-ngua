@@ -3,8 +3,10 @@ import { useEffect, useRef } from 'react'
 import { quickMove } from './ai'
 import { plies, type CTAction, type CTState } from './logic'
 import type { Move } from './rules'
+import { pace } from '../pace'
 
-const LOOK_MS = 900 // để người chơi kịp thấy nước vừa đi
+/** Nghĩ như người: khai cuộc đi nhanh, về sau lâu hơn */
+const thinkMs = (ply: number, key: number) => (ply < 8 ? pace(1200, 2800, ply, key) : pace(1600, 5000, ply, key))
 const RETRY_MS = 5000
 
 export function useBotMind(o: { state: CTState | null; act(seat: number, a: CTAction): void; getNow(): number }) {
@@ -29,7 +31,7 @@ export function useBotMind(o: { state: CTState | null; act(seat: number, a: CTAc
       timer = setTimeout(() => send(m), RETRY_MS) // mạng trục trặc thì gửi lại
     }
     const done = (m: Move | null) => {
-      if (!stop && m) timer = setTimeout(() => send(m), Math.max(0, LOOK_MS - (Date.now() - from)))
+      if (!stop && m) timer = setTimeout(() => send(m), Math.max(0, thinkMs(ply, from) - (Date.now() - from)))
     }
     const local = () => done(quickMove(moves, level, Math.random))
     try {

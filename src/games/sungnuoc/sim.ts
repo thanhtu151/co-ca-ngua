@@ -90,6 +90,8 @@ export interface Input {
 
 export class Pilot {
   seat: number
+  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
+  pace = 1
   p: Pt
   k: number
   a = -1
@@ -136,7 +138,7 @@ export class Pilot {
     else if (this.a >= 0) this.aim = angleOf(this.a)
     if (this.empty && this.water >= 12) this.empty = false
     this.firing = live && input.fire && !this.empty
-    const v = RUN * (this.firing ? FIRING : 1)
+    const v = RUN * this.pace * (this.firing ? FIRING : 1)
     if (this.a >= 0) this.p = walk(this.p, (Math.cos(angleOf(this.a)) * v * dt) / 1000, (Math.sin(angleOf(this.a)) * v * dt) / 1000)
     this.filling = false
     if (live) {

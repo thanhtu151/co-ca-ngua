@@ -8,6 +8,7 @@
 // Nhật ký dùng ký hiệu @0..@5 thay cho tên ghế.
 
 import type { GameDef } from '../types'
+import { pace } from '../pace'
 import { BUS, CARDS, JAM, LEVEL_NAMES, MAX_LEVEL, N, START, STALLS, TILES, groupTiles } from './map'
 
 export const MAX_SEATS = 6
@@ -790,10 +791,22 @@ function stopScore(s: TPState, seat: number, tile: number): number {
   return -rentOf(s, tile)
 }
 
+/** Máy nghĩ bao lâu ở mỗi pha */
+const THINK: Record<Phase, [number, number]> = {
+  roll: [1400, 3400], buy: [1800, 4600], up: [1500, 3800], auction: [1300, 3300], duel: [1300, 3600], take: [1800, 4600], card: [1300, 3400], bus: [2400, 5500], debt: [1800, 4000], over: [0, 0],
+}
+/** Lúc máy ra tay. Đang đấu giá thì tính lại từ lần trả giá gần nhất */
+function botAt(s: TPState, seat: number): number {
+  const [lo, hi] = THINK[s.phase]
+  const from = s.phase !== 'auction' || s.by < 0 ? s.t0 : s.until > s.t0 + LIMIT.auction ? s.until - BID_EXTEND : s.t0 + 1300
+  // bị rút ngắn giờ thì vẫn phải kịp
+  return Math.min(from + pace(lo, hi, s.t0, seat, s.bid, s.built ? 1 : 0), s.until - 1000)
+}
+
 export function bot(s: TPState, seat: number, rnd: () => number, now?: number): TPAction {
   const idle: TPAction = { t: 'tick', now: now ?? s.until }
   if (now === undefined || s.phase === 'over' || !s.order.includes(seat)) return idle
-  const due = now >= s.t0 + 700 && rnd() < 0.7
+  const due = now >= Math.max(s.t0, botAt(s, seat))
   if (!waiting(s).includes(seat) || (s.out[seat] && !s.back[seat])) {
     if (s.guess[seat] === 0 && seat !== s.cur && !(s.out[seat] && s.back[seat]) && rnd() < 0.25)
       return { t: 'guess', g: rnd() < 0.2 ? 2 : rnd() < 0.5 ? 1 : 3, now }

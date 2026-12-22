@@ -261,9 +261,9 @@ interface Skill {
   smart: number // tỉ lệ đánh vào chỗ trống, biết bỏ cầu ra ngoài
 }
 const SKILLS: Skill[] = [
-  { react: 380, miss: 0.2, missSmash: 0.65, jump: 0.2, jitter: 110, smart: 0.35 },
-  { react: 260, miss: 0.09, missSmash: 0.42, jump: 0.5, jitter: 70, smart: 0.65 },
-  { react: 170, miss: 0.03, missSmash: 0.2, jump: 0.8, jitter: 35, smart: 0.9 },
+  { react: 520, miss: 0.2, missSmash: 0.65, jump: 0.2, jitter: 130, smart: 0.35 },
+  { react: 390, miss: 0.1, missSmash: 0.45, jump: 0.4, jitter: 90, smart: 0.65 },
+  { react: 270, miss: 0.04, missSmash: 0.25, jump: 0.65, jitter: 50, smart: 0.9 },
 ]
 interface Plan {
   x: number
@@ -297,7 +297,7 @@ export class Brain {
       this.plan = null
       this.left = false
       this.seen = t + sk.react * (0.8 + this.rnd() * 0.5)
-      this.serveAt = w.start + SERVE_WAIT + 300 + this.rnd() * 900
+      this.serveAt = w.start + SERVE_WAIT + 900 + this.rnd() * 1_600
       this.rest = this.base(m, me.seat)
     }
     let goal = side * this.rest

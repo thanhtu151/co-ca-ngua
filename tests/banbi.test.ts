@@ -200,8 +200,8 @@ describe('bắn bi: luật', () => {
           if (a.t !== 'bet') pranks++
           s = n
         }
-        let bot = ask(s, s.cur, r, s.t0 + 3500)
-        while (bot.t !== 'shoot') bot = ask(s, s.cur, r, s.t0 + 3500)
+        let bot = ask(s, s.cur, r, s.t0 + 7000)
+        while (bot.t !== 'shoot') bot = ask(s, s.cur, r, s.t0 + 7000)
         const next = BanBi.apply(s, s.cur, bot, r)!
         expect(next).not.toBeNull()
         expect(BanBi.normalize(wire(next))).toEqual(next)

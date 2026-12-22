@@ -246,7 +246,7 @@ export function botRun(seed: number, seat: number, track: Track, lane: Peel[], k
   let m = out[0]
   for (let n = 1; n < 200 && m.o !== FINISH; n++) {
     const h = (j: number) => hash(seed, 10_000 + seat * 5_000 + n * 10 + j)
-    const lag = (n === 1 ? 250 : 40) + h(0) * (300 - 130 * skill)
+    const lag = (n === 1 ? 320 : 90) + h(0) * (420 - 150 * skill)
     const from = readyAt(m) + lag
     const x = restX(track, m)
     const peels = lane.filter((p) => p.t <= from)
