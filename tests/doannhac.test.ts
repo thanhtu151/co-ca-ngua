@@ -115,6 +115,16 @@ describe('đoán', () => {
   })
 })
 
+describe('máy chọn bài', () => {
+  it('máy ưu tiên bài có giai điệu ', () => {
+    for (let i = 1; i < 60; i++) {
+      const s = newState([0, 1], mkRnd(i), { now: T0, deck: 'mix' })
+      const a = bot(s, 0, mkRnd(i * 7), T0 + 1)
+      expect(a.t === 'choose' && songById(s.options[a.i])!.kind).toBe('tune')
+    }
+  })
+})
+
 describe('hết giờ và cả ván', () => {
   it('tick chỉ có tác dụng khi hết hạn', () => {
     let s = newState([0, 1], mkRnd(1), { now: T0, rounds: 1 })

@@ -11,7 +11,7 @@ import {
   type DNAction, type DNState, type FeedItem,
 } from './logic'
 import { EMOJI_KEYS, songById, type Song } from './songs'
-import { VOICES, audioReady, playNote, playSong, songTimes, wakeAudio } from './synth'
+import { DRUM, DRUMS, DRUM_BASE, VOICES, audioReady, playNote, playSong, songTimes, wakeAudio } from './synth'
 import './doannhac.css'
 
 /** Gói tiếng đàn: k = mốc bắt đầu lượt, v = tiếng đàn, n = các nốt, t = lúc gõ (ms từ đầu lượt) */
@@ -45,7 +45,16 @@ const AUTO_IDLE_MS = 12_000 // nhạc công chưa gõ gì thì máy đàn giúp
 const AUTO_REST_MS = 1_500
 const KEY_COLORS = ['#ff8fa3', '#ffb65c', '#ffe07a', '#8fdca4', '#8cc8ff', '#c9aef5']
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-const noteY = (m: number) => Math.max(8, Math.min(92, 92 - ((m - 55) / 31) * 84))
+/** Đàn tự do C4..E5: phím trắng theo hàng A S D…, phím đen theo hàng W E T Y U… như đàn thật */
+const PIANO: { m: number; key: string; black: boolean; x: number }[] = (() => {
+  let white = 0
+  return [...'awsedftgyhujkolp;'].map((key, i) => {
+    const black = [1, 3, 6, 8, 10].includes(i % 12)
+    return { m: 60 + i, key, black, x: black ? white : white++ }
+  })
+})()
+const PIANO_WHITE = PIANO.filter((p) => !p.black).length
+const noteY = (m: number) => m < DRUM_BASE + DRUMS.length ? 18 + (m - DRUM_BASE) * 13 : Math.max(8, Math.min(92, 92 - ((m - 55) / 31) * 84))
 
 export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, onNotes, sendNotes }: DoanNhacBoardProps) {
   const me = s.players.includes(mySeat) ? mySeat : -1
@@ -61,6 +70,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
 
   const [mute, setMute] = useState(isMuted)
   const [voice, setVoice] = useState(0)
+  const [drums, setDrums] = useState(false)
 
   // ---------------------------------------------------------------- tiếng đàn
   const [heard, setHeard] = useState<Heard[]>([])
@@ -97,10 +107,12 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
       if (b.seat === me) {
         // tiếng của chính mình đã phát lúc gõ; chỉ dùng để nối tiếp khi mở lại trang giữa lượt
         mine += b.n.length
-        if (tune && mine > sentCount.current) {
+        if (mine > sentCount.current) {
           sentCount.current = mine
-          posRef.current = mine % tune.notes.length
-          setPos(posRef.current)
+          if (tune) {
+            posRef.current = mine % tune.notes.length
+            setPos(posRef.current)
+          }
           b.n.forEach((m, i) => add(m, b.v, b.t[i]))
         }
         return
@@ -134,8 +146,8 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
     const o = out.current
     if (!o.n.length || !turnKey) return
     out.current = { n: [], t: [] }
-    sendNotes({ k: turnKey, seat: me, v: voice, ...o })
-  }, [turnKey, me, voice, sendNotes])
+    sendNotes({ k: turnKey, seat: me, v: tune || !drums ? voice : DRUM, ...o })
+  }, [turnKey, me, voice, tune, drums, sendNotes])
 
   useEffect(() => {
     if (!amPerformer || !turnKey) return
@@ -146,33 +158,43 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
     }
   }, [amPerformer, turnKey, flush])
 
-  const tap = useCallback(() => {
-    if (!tune || !turnKey) return
+  /** Gõ đàn: nốt nào cũng thành nốt kế tiếp của bài. Nhạc trẻ: phát đúng nốt đàn hay tiếng trống đã bấm. */
+  const tap = useCallback((free = 0) => {
+    if (!song || !turnKey || (!tune && !free)) return
     const t = getNow()
-    if (t - lastTap.current < MIN_GAP_MS || t < turnKey || t >= turnKey + s.dur) return
+    // đàn tự do được bấm hợp âm nên chỉ chặn trùng nốt
+    if ((tune && t - lastTap.current < MIN_GAP_MS) || t < turnKey || t >= turnKey + s.dur) return
     lastTap.current = t
     wakeAudio()
-    const n = tune.notes[posRef.current]
-    playNote(n.m, voice)
-    add(n.m, voice, t - turnKey)
-    out.current.n.push(n.m)
+    const m = tune ? tune.notes[posRef.current].m : free
+    const v = tune || !drums ? voice : DRUM
+    playNote(m, v)
+    add(m, v, t - turnKey)
+    out.current.n.push(m)
     out.current.t.push(Math.round(t - turnKey))
     sentCount.current++
     if (out.current.n.length >= 12) flush()
-    posRef.current = (posRef.current + 1) % tune.notes.length
-    setPos(posRef.current)
+    if (tune) {
+      posRef.current = (posRef.current + 1) % tune.notes.length
+      setPos(posRef.current)
+    }
     setByHand(true)
-  }, [tune, turnKey, s.dur, getNow, voice, add, flush])
+  }, [song, tune, turnKey, s.dur, getNow, voice, drums, add, flush])
 
   // bàn phím: phím chữ, số hay phím cách nào cũng gõ được
   useEffect(() => {
-    if (!amPerformer || !tune) return
+    if (!amPerformer || !turnKey) return
     if (typing(document.activeElement)) (document.activeElement as HTMLElement).blur()
     const kd = (e: KeyboardEvent) => {
       if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.code !== 'Space' && !/^(Key|Digit|Arrow)/.test(e.code)) return
+      if (e.code !== 'Space' && !/^(Key|Digit|Arrow|Semicolon)/.test(e.code)) return
       e.preventDefault()
-      if (!e.repeat) tap()
+      if (e.repeat) return
+      if (tune || drums) tap(DRUM_BASE + (e.keyCode % DRUMS.length))
+      else {
+        const code = e.code.startsWith('Key') ? e.code[3].toLowerCase() : e.code === 'Semicolon' ? ';' : ''
+        tap(PIANO.find((p) => p.key === code)?.m)
+      }
     }
     // phím cách nhả ra không được bấm nhầm nút đang chọn
     const ku = (e: KeyboardEvent) => e.code === 'Space' && !typing(e.target) && e.preventDefault()
@@ -182,7 +204,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
       window.removeEventListener('keydown', kd)
       window.removeEventListener('keyup', ku)
     }
-  }, [amPerformer, tune, tap])
+  }, [amPerformer, turnKey, tune, drums, tap])
 
   // máy đàn giúp: theo đồng hồ chung nên mọi người nghe cùng lúc
   const autoFrom = s.t0 + (performerBot ? AUTO_BOT_MS : AUTO_IDLE_MS)
@@ -298,6 +320,21 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
   const slots = song ? hintSlots(song.title, revealedAt(s, now)) : []
   const seeTitle = !!song && (amPerformer || got || s.phase === 'reveal')
   const ranking = result(s)
+  const listenBar = (
+    <div className="dn-listen">
+      {!mute && !audioReady() ? (
+        <button type="button" className="btn primary" onClick={wakeAudio}>
+          🔊 Chạm để nghe nhạc
+        </button>
+      ) : (
+        (tune || heard.length > 0) && (
+          <button type="button" className="btn" disabled={!heard.length} onClick={replay}>
+            🔁 Nghe lại đoạn vừa rồi
+          </button>
+        )
+      )}
+    </div>
+  )
   const line = (f: FeedItem) => {
     const who = <b>{name(f.seat)}</b>
     switch (f.k) {
@@ -379,7 +416,7 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
                   const x = songById(id)!
                   return (
                     <div key={id} className={`dn-opt dn-${x.kind}`} style={{ '--i': i } as CSSProperties}>
-                      <span className="dn-kind">{x.kind === 'tune' ? '🎵 Gõ đàn' : '🧩 Xếp emoji'}</span>
+                      <span className="dn-kind">{x.kind === 'tune' ? '🎵 Gõ đàn' : '🎹 Đàn tự do + hình'}</span>
                       <b>{x.title}</b>
                       <small>{x.cat}</small>
                       {x.kind === 'tune' && (
@@ -462,28 +499,85 @@ export function DoanNhacBoard({ state: s, seats, mySeat, now, getNow, onAction, 
                   </div>
                 </div>
               ) : (
-                <div className="dn-listen">
-                  {!mute && !audioReady() ? (
-                    <button type="button" className="btn primary" onClick={wakeAudio}>
-                      🔊 Chạm để nghe nhạc
-                    </button>
-                  ) : (
-                    <button type="button" className="btn" disabled={!heard.length} onClick={replay}>
-                      🔁 Nghe lại đoạn vừa rồi
-                    </button>
-                  )}
-                </div>
+                listenBar
               )}
             </>
           )}
 
           {live && song && !tune && (
             <>
-              <div className="dn-clue" aria-live="polite">
+              {heard.length > 0 && !amPerformer && <Stage seat={s.performer} heard={heard} own={false} />}
+              <div className={'dn-clue' + (shownClue.length ? '' : ' dn-none')} aria-live="polite">
                 {shownClue.length ? shownClue.map((e, i) => <span key={i + e}>{e}</span>) : (
-                  <p>{amPerformer ? 'Bấm các hình bên dưới để diễn tả tên bài' : 'Đang xếp hình…'}</p>
+                  <p>{amPerformer ? 'Bấm hình bên dưới để diễn tả tên bài' : 'Đang xếp hình…'}</p>
                 )}
               </div>
+              {!amPerformer && listenBar}
+              {amPerformer && (
+                <div className="dn-sing">
+                  <div className="dn-voices" role="group" aria-label="Chọn nhạc cụ">
+                    {[...VOICES, { id: 'trong', name: 'Trống', emoji: '🥁' }].map((v, i) => {
+                      const on = i < VOICES.length ? !drums && voice === i : drums
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          className={on ? 'on' : ''}
+                          aria-pressed={on}
+                          onClick={() => {
+                            flush()
+                            setDrums(i >= VOICES.length)
+                            if (i < VOICES.length) setVoice(i)
+                          }}
+                        >
+                          {v.emoji} {v.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {!drums && (
+                    <div className="dn-piano" style={{ '--n': PIANO_WHITE } as CSSProperties}>
+                      {PIANO.map((p) => (
+                        <button
+                          key={p.m}
+                          type="button"
+                          className={p.black ? 'black' : ''}
+                          aria-label={`Nốt ${['Đô', 'Đô thăng', 'Rê', 'Rê thăng', 'Mi', 'Fa', 'Fa thăng', 'Sol', 'Sol thăng', 'La', 'La thăng', 'Si'][p.m % 12]}`}
+                          style={{ '--x': p.x } as CSSProperties}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return
+                            e.preventDefault()
+                            tap(p.m)
+                          }}
+                          onClick={(e) => e.detail === 0 && tap(p.m)}
+                          onContextMenu={(e) => e.preventDefault()}
+                        >
+                          <kbd>{p.key.toUpperCase()}</kbd>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {drums && <div className="dn-drums">
+                    {DRUMS.map((d, i) => (
+                      <button
+                        key={d}
+                        type="button"
+                        style={{ '--kc': KEY_COLORS[i] } as CSSProperties}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return
+                          e.preventDefault()
+                          tap(DRUM_BASE + i)
+                        }}
+                        onClick={(e) => e.detail === 0 && tap(DRUM_BASE + i)}
+                        onContextMenu={(e) => e.preventDefault()}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>}
+                  <p className="dn-tip">{drums ? 'Gõ trống theo nhịp bài hát, cả phòng nghe thấy.' : 'Tự bấm giai điệu bài hát, cả phòng nghe thấy.'}</p>
+                </div>
+              )}
               {amPerformer && (
                 <div className="dn-emo">
                   <div className="dn-sug">
@@ -594,7 +688,7 @@ function Stage({ seat, heard, own }: { seat: number; heard: Heard[]; own: boolea
             key={h.id}
             style={{ left: `${100 - (show.length - i) * 7.6}%`, top: `${noteY(h.m)}%`, '--kc': KEY_COLORS[h.m % KEY_COLORS.length], opacity: 0.25 + (0.75 * (i + 1)) / show.length } as CSSProperties}
           >
-            {h.v === 3 ? '🐾' : '♪'}
+            {h.v === DRUM ? '🥁' : h.v === 3 ? '🐾' : '♪'}
           </span>
         ))}
       </div>

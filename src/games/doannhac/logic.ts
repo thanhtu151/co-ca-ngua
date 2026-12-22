@@ -1,5 +1,5 @@
 // Luật "Đoán Bài Hát": mỗi lượt một người làm nhạc công, cả phòng đoán tên bài.
-// Bài đàn: nhạc công gõ nhịp, mỗi lần gõ đàn hát lên nốt kế tiếp. Bài emoji: nhạc công xếp hình diễn tả tên bài.
+// Bài đàn: nhạc công gõ nhịp, mỗi lần gõ đàn hát lên nốt kế tiếp. Nhạc trẻ: nhạc công tự bấm đàn hoặc gõ trống, kèm xếp emoji.
 // Tiếng đàn KHÔNG nằm trong trạng thái (gửi riêng qua gnotes để không đụng giao dịch của phòng).
 import type { GameDef } from '../types'
 import { editDistance, guessPoints, isLetter, normText } from '../vedoan/logic'
@@ -227,7 +227,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     host: players.includes(host) ? host : (players[0] ?? 0),
     rounds: pick<number>(ROUND_CHOICES, Number(options?.rounds), 2),
     playSec: pick<number>(PLAY_CHOICES, Number(options?.playSeconds), 60),
-    deck: pick<Deck>(DECKS, options?.deck, 'mix'),
+    deck: pick<Deck>(DECKS, options?.deck, 'tune'),
     round: 1,
     idx: 0,
     phase: 'choose',
@@ -275,7 +275,7 @@ export function normalize(raw: unknown): DNState {
     host: num(o.host, players[0] ?? 0),
     rounds: num(o.rounds, 2),
     playSec: num(o.playSec, 60),
-    deck: DECKS.includes(o.deck as Deck) ? (o.deck as Deck) : 'mix',
+    deck: DECKS.includes(o.deck as Deck) ? (o.deck as Deck) : 'tune',
     round: num(o.round, 1),
     idx: num(o.idx),
     phase: ['choose', 'play', 'reveal', 'over'].includes(phase) ? phase : 'choose',
@@ -370,7 +370,13 @@ function dice(s: DNState, seat: number): number {
 
 /** Nước đi của máy, hoặc 'tick' khi hết giờ (now bỏ trống = đúng hạn của pha) */
 export function bot(s: DNState, seat: number, rnd: () => number, now = deadline(s)): DNAction {
-  if (s.phase === 'choose' && seat === s.performer) return { t: 'choose', i: pickInt(rnd, s.options.length || 1), now }
+  if (s.phase === 'choose' && seat === s.performer) {
+    // hết giờ hoặc máy chọn: ưu tiên bài có giai điệu để máy đàn được
+    const all = s.options.map((_, i) => i)
+    const tunes = all.filter((i) => songById(s.options[i])?.kind === 'tune')
+    const from = tunes.length ? tunes : all
+    return { t: 'choose', i: from[pickInt(rnd, from.length)] ?? 0, now }
+  }
   if (s.phase === 'play' && seat !== s.performer && !s.got[seat] && !s.locked.includes(seat) && now < deadline(s)) {
     // khoảng một nửa số lượt máy gõ đúng giữa chừng, còn lại chờ chọn nhanh
     const x = dice(s, seat)

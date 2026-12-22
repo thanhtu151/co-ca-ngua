@@ -335,6 +335,8 @@ async function playSongs() {
   await sleep(400)
   await A.selectOption('.gh-opts select >> nth=0', '2')
   await A.selectOption('.gh-opts select >> nth=1', '45')
+  assert((await A.inputValue('.gh-opts select >> nth=2')) === 'tune', 'nhạc: mặc định chỉ bài có giai điệu')
+  await A.selectOption('.gh-opts select >> nth=2', 'mix')
   await A.screenshot({ path: `${OUT}/doannhac-lobby.png` })
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   const g = async () => (await groom(A)).g
@@ -388,6 +390,15 @@ async function playSongs() {
   await small(B, 'nhạc: màn chọn bài không tràn ngang')
   await B.locator('.dn-opt.dn-emoji >> nth=0 >> text=Chọn bài này').tap()
   await B.waitForSelector('.dn-emo')
+  await B.locator('.dn-piano').scrollIntoViewIfNeeded()
+  for (const n of ['Đô', 'Mi', 'Sol', 'Fa thăng']) { await B.locator(`.dn-piano [aria-label="Nốt ${n}"]`).first().tap(); await sleep(150) }
+  await sleep(1400)
+  assert((await A.locator('.dn-notes span').count()) === 4 && (await seq(A)).split('♪').length === 5, 'nhạc: đàn tự do trên điện thoại tới máy kia, cả phím đen')
+  await B.screenshot({ path: `${OUT}/doannhac-piano-phone.png` })
+  await B.locator('.dn-voices >> text=Trống').tap()
+  for (let i = 0; i < 6; i++) { await B.locator('.dn-drums button').nth(i).tap(); await sleep(150) }
+  await sleep(1400)
+  assert((await A.locator('.dn-notes span').count()) === 10, 'nhạc: 6 tiếng trống tới máy kia')
   await B.locator('.dn-sug button >> nth=0').tap()
   await B.locator('.dn-sug button >> nth=1').tap()
   await B.locator('.dn-grid button >> nth=3').tap()

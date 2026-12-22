@@ -61,9 +61,20 @@
 .dn-voices { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .dn-voices button { min-height: 40px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-weight: 700; font-size: .9rem; }
 .dn-voices button.on { background: #ffe28a; }
-.dn-listen { text-align: center; }
+.dn-listen { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.dn-sing { display: flex; flex-direction: column; gap: 8px; }
+.dn-piano { position: relative; height: 150px; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; background: var(--ink); }
+.dn-piano button { position: absolute; top: 0; bottom: 0; left: calc(100% / var(--n) * var(--x)); width: calc(100% / var(--n)); padding: 0 0 8px; display: flex; align-items: flex-end; justify-content: center; border: 1.5px solid var(--ink); border-radius: 0 0 8px 8px; background: #fff; color: var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dn-piano button.black { z-index: 1; bottom: 40%; width: calc(100% / var(--n) * .64); margin-left: calc(100% / var(--n) * -.32); background: var(--ink); color: #fff; }
+.dn-piano button:active { background: #ff9dbb; }
+.dn-piano kbd { font: inherit; font-size: .75rem; font-weight: 700; }
+@media (pointer: coarse) { .dn-piano kbd { display: none; } }
+.dn-drums { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.dn-drums button { min-height: 58px; padding: 2px; border: 3px solid var(--ink); border-radius: 16px; background: var(--kc); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 800; box-shadow: 0 4px 0 var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dn-drums button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 
 .dn-clue { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; min-height: 150px; padding: 10px; border: 3px dashed var(--ink); border-radius: 20px; background: #fff; font-size: clamp(38px, 7vw, 64px); line-height: 1.1; }
+.dn-clue.dn-none { min-height: 56px; }
 .dn-clue span { animation: dnPop .3s ease-out; }
 .dn-clue p { margin: 0; font-size: 1rem; font-weight: 700; color: var(--muted); }
 .dn-emo button { display: grid; place-items: center; min-width: 0; height: 44px; padding: 0; border: 2px solid #e6d2b4; border-radius: 12px; background: #fff; color: var(--ink); font-size: 24px; }
@@ -131,6 +142,8 @@
   .dn-singer svg { width: 76px; height: 76px; }
   .dn-track { height: 64px; }
   .dn-keys button { height: 116px; }
-  .dn-clue { min-height: 92px; }
+  .dn-clue { min-height: 80px; }
+  .dn-drums { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dn-drums button { min-height: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .dn * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }

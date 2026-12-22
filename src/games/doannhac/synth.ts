@@ -9,6 +9,11 @@ export const VOICES = [
   { id: 'meo', name: 'Mèo', emoji: '🐱' },
 ] as const
 
+/** Bộ trống để gõ nhịp nhạc trẻ: gửi chung đường với nốt nhạc, tiếng số DRUM, nốt = DRUM_BASE + thứ tự */
+export const DRUM = 4
+export const DRUM_BASE = 36
+export const DRUMS = ['Bùm', 'Chát', 'Vỗ tay', 'Xì', 'Tùng', 'Cốc'] as const
+
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
 
@@ -36,11 +41,51 @@ export function audioReady(): boolean {
   return audio()?.ctx.state === 'running'
 }
 
+let hiss: AudioBuffer | null = null
+function drum(a: { ctx: AudioContext; out: GainNode }, i: number, t: number): () => void {
+  const env = a.ctx.createGain()
+  env.connect(a.out)
+  const len = [0.28, 0.2, 0.16, 0.07, 0.35, 0.09][i] ?? 0.2
+  env.gain.setValueAtTime(i === 3 ? 0.4 : 1, t)
+  env.gain.exponentialRampToValueAtTime(0.0001, t + len)
+  const parts: AudioScheduledSourceNode[] = []
+  if (i !== 2 && i !== 3) {
+    const o = a.ctx.createOscillator()
+    const f = [150, 190, 0, 0, 210, 820][i] ?? 200
+    o.type = i === 5 ? 'square' : 'sine'
+    o.frequency.setValueAtTime(f, t)
+    if (i !== 5) o.frequency.exponentialRampToValueAtTime(f * (i === 0 ? 0.3 : 0.6), t + len * 0.7)
+    o.connect(env)
+    parts.push(o)
+  }
+  if (i >= 1 && i <= 3) {
+    if (!hiss) {
+      hiss = a.ctx.createBuffer(1, a.ctx.sampleRate / 4, a.ctx.sampleRate)
+      const d = hiss.getChannelData(0)
+      for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1
+    }
+    const n = a.ctx.createBufferSource()
+    const flt = a.ctx.createBiquadFilter()
+    n.buffer = hiss
+    flt.type = i === 2 ? 'bandpass' : 'highpass'
+    flt.frequency.value = [0, 1500, 1300, 7000][i]
+    n.connect(flt).connect(env)
+    parts.push(n)
+  }
+  for (const p of parts) {
+    p.start(t)
+    p.stop(t + len + 0.02)
+  }
+  parts[0].onended = () => env.disconnect()
+  return () => parts.forEach((p) => p.stop())
+}
+
 /** Phát một nốt sau `delay` giây. Trả về hàm dừng. */
 export function playNote(midi: number, voice: number, dur = 0.5, delay = 0): () => void {
   const a = isMuted() ? null : audio()
   if (!a || a.ctx.state !== 'running') return () => {}
   const t = a.ctx.currentTime + Math.max(0, delay)
+  if (voice === DRUM) return drum(a, midi - DRUM_BASE, t)
   const f = 440 * 2 ** ((midi - 69) / 12)
   const env = a.ctx.createGain()
   env.connect(a.out)

@@ -119,12 +119,12 @@ const KINDS: Record<GameKind, KindCfg> = {
     idleMs: 0,
     timed: (s) => dnDeadline(s as DNState),
     botEveryMs: 2500,
-    defaults: { rounds: 2, playSeconds: 60, deck: 'mix' },
+    defaults: { rounds: 2, playSeconds: 60, deck: 'tune' },
     rules: (
       <ul>
         <li>Mỗi lượt một người làm nhạc công, chọn 1 trong 3 bài rồi diễn cho cả phòng đoán.</li>
         <li>Bài gõ đàn: gõ phím nào cũng ra đúng nốt kế tiếp, nhạc công chỉ cần giữ nhịp. Đổi được tiếng đàn, sáo, kèn, mèo.</li>
-        <li>Bài emoji: nhạc công xếp các hình để diễn tả tên bài.</li>
+        <li>Nhạc trẻ: nhạc công tự bấm giai điệu trên đàn tự do, gõ trống theo nhịp và xếp emoji gợi ý. Game không đàn sẵn vì nhạc còn bản quyền.</li>
         <li>Người đoán gõ tên bài, không cần dấu. Đoán càng nhanh càng nhiều điểm; nhạc công được 20 điểm cho mỗi người đoán đúng.</li>
         <li>Gần cuối lượt có 4 đáp án để chọn nhanh lấy 25 điểm, nhưng chỉ được chọn một lần.</li>
       </ul>
@@ -459,10 +459,11 @@ function GameRoomView({
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
   const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
   const dn = kind === 'doannhac' ? (state as DNState | null) : null
-  const newSongAt = dn?.phase === 'choose' ? dn.t0 : 0
+  // dọn lúc chọn bài mới, lúc hết ván và lúc huỷ ván
+  const quiet = kind !== 'doannhac' || !room ? '' : !dn ? 'lobby' : dn.phase === 'choose' || dn.phase === 'over' ? dn.phase + dn.t0 : ''
   useEffect(() => {
-    if (newSongAt && driver && mySeat >= 0) conn.clearNotes()
-  }, [newSongAt, driver, mySeat, conn])
+    if (quiet && driver && mySeat >= 0) conn.clearSounds()
+  }, [quiet, driver, mySeat, conn])
 
   // dọn nét vẽ của lượt trước
   const curKey = kind === 'vedoan' && state ? strokeKey(state as VDState) : ''
@@ -792,7 +793,7 @@ function GameRoomView({
                 <label>
                   Kiểu bài
                   <select
-                    value={String(room.opts.deck || 'mix')}
+                    value={String(room.opts.deck || 'tune')}
                     disabled={!isHost}
                     onChange={(e) =>
                       mutateLobby((r) => {
@@ -801,9 +802,9 @@ function GameRoomView({
                       })
                     }
                   >
+                    <option value="tune">Có giai điệu (gõ đàn)</option>
+                    <option value="emoji">Nhạc trẻ (đàn tự do, xếp hình)</option>
                     <option value="mix">Trộn cả hai</option>
-                    <option value="tune">Chỉ gõ đàn</option>
-                    <option value="emoji">Chỉ xếp emoji</option>
                   </select>
                 </label>
               </div>

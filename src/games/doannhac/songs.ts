@@ -1,6 +1,7 @@
 // Kho bài hát cho "Đoán Bài Hát".
 // - TUNES: bài dân ca / cổ điển đã hết bản quyền, có sẵn giai điệu để đàn trong trình duyệt (không dùng file nhạc).
-// - EMOJIS: bài nhạc Việt quen thuộc, chỉ dùng TÊN bài và diễn tả bằng emoji, không có giai điệu hay lời.
+// - EMOJIS: bài nhạc Việt quen thuộc, chỉ dùng TÊN bài, không kèm giai điệu hay lời (còn bản quyền).
+//   Tiếng nhạc do nhạc công tự bấm trên đàn tự do hoặc trống.
 import { normText } from '../vedoan/logic'
 
 export interface Note {
@@ -60,6 +61,12 @@ const TUNE_SRC: [string, string, string, number, string][] = [
     'g4:.5 g4:1 f4:.25 g4 a4:.5 g4 f4:.25 g4 a4:.5 g4:1 f4:.5 d4 c4 d4:1.5 d4:.5 c4:1 d4:.5 f4 g4 f4 d4 d4:1 g4:.25 f4 g4:.5 a4 g4:1 c4:.5 d4 f4 d4 c4 d4 f4 g3:1.5'],
   ['Cò lả', 'con cò bay lả bay la', FOLK, 88,
     'c5:.5 g4 g4 c5 g4 c5:.25 d5 c5:1 g4:.25 c5 c5:.5 a4:.25 g4 a4:1 a4:.25 g4 f4:.5 f4 c4 c4 g4:.25 c5:.75 a4:.5 a4:.25 g4 a4 g4 a4 c5 f4:1 f4:.5 g4:.25 c5 a4 g4 a4:.5 g4:.25 c5 f4:1.5'],
+  ['Xòe hoa', 'xoè hoa|múa xòe|bùng boong bính boong', FOLK, 120,
+    'c4:.5 f4 a4 g4:1.5 g4:.5 g4 a4 d4 f4 f4:1.5 g4:.5 a4 g4 f4 d4 c4 c4:1 g4:.5 a4 d4 f4 g4 f4 d4:1 g4:.5 a4 g4 f4 d4 c4 f4:1.5'],
+  ['Đi cấy', 'lên chùa bẻ một cành sen|đi cấy thanh hóa', FOLK, 108,
+    'g4:.5 d4 d4:.25 e4 d4:.5 d4 g4:1 g4:.5 d4 d4:.25 e4 d4:.5 d4 g4:1 g4:.5 g4 d4 d4 g4:.25 a4 b4:.5 b4:.25 a4 g4:1 g4:.5 a4 g4 a4 f4 f4 g4 a4 f4:.25 g4 f4:.5 g4:1.5'],
+  ['Cây trúc xinh', 'trúc xinh', FOLK, 84,
+    'd5:.5 f5:.25 d5 d5:.5 d5:.25 c5 a4:1 a4:.25 c5 d5:.5 d5:.25 c5 a4:1 d5:.25 f5 f5 d5 a4 f5 d5:.5 c5 d5:1.5 a4:.5 d5 d5 d5:.25 c5 a4:.5 a4 a4 a4:.25 b4 a4:.5 d5:1.5'],
 
   ['Kìa con bướm vàng', 'frère jacques|frere jacques|con bướm vàng|are you sleeping', KIDS, 132,
     'c4:1 d4 e4 c4 c4 d4 e4 c4 e4 f4 g4:2 e4:1 f4 g4:2 g4:.5 a4 g4 f4 e4:1 c4 g4:.5 a4 g4 f4 e4:1 c4 c4 g3 c4:2 c4:1 g3 c4:2'],

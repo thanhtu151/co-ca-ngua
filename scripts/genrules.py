@@ -79,6 +79,10 @@ groom = {
   "$o": no,
 }
 
+# nhạc công của lượt đang diễn (đoán bài hát)
+gplayer = "auth != null && !data.exists() && newData.exists() && (" + " || ".join([f"(root.child('grooms/' + $code + '/g/performer').val() === {i} && root.child('grooms/' + $code + '/seats/{i}/id').val() === auth.uid)" for i in range(8)]) + ")"
+gturn = "root.child('grooms/' + $code + '/g/phase').val() === 'play' && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && newData.child('seat').val() === root.child('grooms/' + $code + '/g/performer').val()"
+
 rules = {"rules": {
   ".read": False, ".write": False,
   "rooms": {"$code": room},
@@ -134,8 +138,8 @@ rules = {"rules": {
   # tiếng đàn (đoán bài hát): chỉ nhạc công của lượt đang diễn được ghi, gói đã gửi không sửa được
   "gnotes": {"$code": {".read": "auth != null",
      ".write": "auth != null && !newData.exists() && " + gmember("root.child('grooms/' + $code)"),
-     "$k": {".write": "auth != null && !data.exists() && newData.exists() && (" + " || ".join([f"(root.child('grooms/' + $code + '/g/performer').val() === {i} && root.child('grooms/' + $code + '/seats/{i}/id').val() === auth.uid)" for i in range(8)]) + ")",
-       ".validate": "$k.length <= 24 && newData.hasChildren(['k', 'seat', 'v', 'n', 't']) && root.child('grooms/' + $code + '/g/phase').val() === 'play' && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && newData.child('seat').val() === root.child('grooms/' + $code + '/g/performer').val()",
+     "$k": {".write": gplayer,
+       ".validate": "$k.length <= 24 && newData.hasChildren(['k', 'seat', 'v', 'n', 't']) && " + gturn,
        "k": num,
        "seat": small(0, 7),
        "v": small(0, 9),

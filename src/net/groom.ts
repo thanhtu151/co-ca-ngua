@@ -228,7 +228,8 @@ export interface GameConn {
   // tiếng đàn (chỉ game đoán bài hát)
   onNotes(cb: (b: GNotes) => void): () => void
   sendNotes(b: GNotes): void
-  clearNotes(): void
+  /** Xoá tiếng đàn của lượt trước */
+  clearSounds(): void
   now(): number
   close(): void
 }
@@ -374,7 +375,7 @@ export function connectGame(kind: GameKind, code: string, myId: string): GameCon
       const send = () => set(push(ref(d, 'gnotes/' + code)), b)
       send().catch(() => setTimeout(() => send().catch(() => {}), 500))
     },
-    clearNotes() {
+    clearSounds() {
       remove(ref(d, 'gnotes/' + code)).catch(() => {})
     },
     now() {
