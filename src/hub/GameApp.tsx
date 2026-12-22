@@ -250,22 +250,25 @@ const KINDS: Record<GameKind, KindCfg> = {
   },
   covua: {
     def: CoVua,
-    seats: 2,
+    seats: 8,
     bots: true,
     idleMs: 0,
     timed: (s) => cvDeadline(s as CVState),
-    botEveryMs: 3000,
-    botDelayMs: 700,
+    botTickMs: 500,
     defaults: { time: DEFAULT_TIME, side: 'random', level: 'normal' },
     rules: (
       <ul>
-        <li>Hai người, Trắng đi trước. Chiếu hết Vua đối phương thì thắng.</li>
+        <li>Hai người đấu, Trắng đi trước. Chiếu hết Vua đối phương thì thắng. Mọi người khác ngồi khán đài và vẫn chơi cùng.</li>
+        <li>Khán đài: đi thử trên bàn để đoán nước kế tiếp, trúng được 3 điểm, đúng quân được 1 điểm. Chọn bên cổ vũ, bên đó thắng được 5 điểm.</li>
+        <li>Người đang đánh được hỏi khán đài 2 lần mỗi ván, lời hiến kế hiện thành mũi tên trên bàn.</li>
+        <li>Hết ván, người thắng được 10 điểm và ở lại, người kế trong khán đài vào thay người thua. 🔥 là số ván thắng liền. Hoà mỗi bên 4 điểm.</li>
+        <li>Chạm vào hình hoặc tên ai đó để ném cà chua, tặng hoa.</li>
         <li>Chạm hoặc kéo quân để đi. Chạm vào quân nào thì các ô đi được sẽ sáng lên, kèm lời nhắc cách đi của quân đó.</li>
         <li>Có nhập thành (đi Vua hai ô về phía Xe), bắt tốt qua đường, phong cấp khi tốt tới hàng cuối.</li>
         <li>Mỗi bên có đồng hồ riêng, đi xong một nước được cộng thêm vài giây. Hết giờ là thua, trừ khi đối thủ không còn đủ quân để chiếu hết.</li>
         <li>Chưa tới lượt vẫn đặt trước được một nước. Tới lượt, nếu nước đó còn hợp lệ thì quân tự đi.</li>
         <li>Tự động hoà khi hết nước đi mà không bị chiếu, thế cờ lặp lại ba lần, 50 nước không ăn quân và không đi tốt, hoặc hai bên không đủ quân.</li>
-        <li>Xin hoà và xin đi lại cần đối thủ đồng ý. Người vào thêm được ngồi xem.</li>
+        <li>Xin hoà và xin đi lại cần đối thủ đồng ý.</li>
       </ul>
     ),
   },
@@ -801,6 +804,8 @@ function GameRoomView({
   const solo = kind === 'keoco' && room.opts.mode === 'solo'
   const filled = seatsShown.filter(Boolean).length
   const lobby = room.status === 'lobby'
+  // cờ vua đánh nhiều ván liền, chủ phòng dừng lúc nào cũng được
+  const cvEnd = kind === 'covua' && !!(state as CVState | null)?.end
   const boardSeats = room.seats.map((s) => (s ? { name: s.name, bot: s.bot } : null))
   const link = location.origin + info.path + '?room=' + code
 
@@ -1356,7 +1361,7 @@ function GameRoomView({
                 {(
                   [
                     ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
-                    ['Cầm Trắng', 'side', 'random', CV_SIDES],
+                    ['Ván đầu cầm Trắng', 'side', 'random', CV_SIDES],
                     ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', 'normal', CV_LEVELS]] : []),
                   ] as [string, string, string, [string, string][]][]
                 ).map(([label, key, def, choices]) => (
@@ -1514,13 +1519,13 @@ function GameRoomView({
             )}
           </section>
           <aside className="gh-card gh-side">
-            {room.status === 'over' && isHost && (
-              <button className="btn primary" onClick={backToLobby}>
-                Về phòng chờ, chơi ván mới
+            {(room.status === 'over' || cvEnd) && isHost && (
+              <button className={cvEnd ? 'btn' : 'btn primary'} onClick={backToLobby}>
+                {cvEnd ? 'Kết thúc buổi chơi, về phòng chờ' : 'Về phòng chờ, chơi ván mới'}
               </button>
             )}
             {room.status === 'over' && hostAway && <p className="muted center">Chủ phòng đang vắng. Đợi chủ phòng quay lại để chơi ván mới.</p>}
-            {room.status === 'playing' && isHost && <EndButton onEnd={backToLobby} />}
+            {room.status === 'playing' && !cvEnd && isHost && <EndButton onEnd={backToLobby} />}
             <ChatBox chat={chat} myId={myId} onSend={sendChat} />
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>

@@ -1290,7 +1290,8 @@ async function playChess() {
     throw new Error(`SAI: cờ vua: đợi ${n} nước, đang có ${m.length}: ${m.join(' ')}`)
   }
   let r = await groom(A)
-  assert(r.seats.filter(Boolean).length === 2, 'cờ vua: 2 người ngồi, người thứ ba xem, phòng ' + code)
+  assert(r.seats.filter(Boolean).length === 3, 'cờ vua: 3 người vào phòng ' + code)
+  await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
   await A.selectOption('.gh-opts select >> nth=0', '5+3')
   await A.selectOption('.gh-opts select >> nth=1', 'host')
   await A.screenshot({ path: `${OUT}/covua-lobby.png` })
@@ -1304,9 +1305,17 @@ async function playChess() {
   await tap(A, 'g1')
   assert((await A.locator('.cv-sq.go').count()) === 2, 'cờ vua: chọn Mã thì sáng đúng 2 ô')
   await A.screenshot({ path: `${OUT}/covua-start.png` })
-  await tap(C, 'e2')
-  assert(!(await C.locator('.cv-sq.sel').count()), 'cờ vua: người xem không cầm quân được')
+  await tap(C, 'e2'); await tap(C, 'e4')
+  await A.waitForSelector('.cv-stand button.done')
+  assert(!(await g()).moves, 'cờ vua: khán đài đoán nước, bàn cờ không đổi')
+  await C.click('.cv-cheer button >> nth=1')
+  await C.click('.cv-bar[data-side="w"] .cv-face')
+  await C.click('.cv-tray button >> nth=0')
+  await A.waitForSelector('.cv-toss')
+  await sleep(700)
+  await C.screenshot({ path: `${OUT}/covua-fan.png` })
   await tap(A, 'e2'); await tap(A, 'e4'); await until(1)
+  assert((await g()).pts[2] === 3, 'cờ vua: đoán trúng được 3 điểm')
   await tap(B, 'a7'); await tap(B, 'a6'); await until(2)
   await drag(A, 'e4', 'e5'); await until(3)
   await tap(B, 'd7'); await tap(B, 'd5'); await until(4)
@@ -1324,6 +1333,12 @@ async function playChess() {
   const sans = await C.locator('.cv-moves button').allTextContents()
   assert(sans.some((x) => x.includes('O-O')), 'cờ vua: nhập thành')
   await A.screenshot({ path: `${OUT}/covua-mid.png` })
+  await A.click('text=Hỏi khán đài')
+  await C.waitForSelector('text=đang hỏi khán đài')
+  await tap(C, 'a2'); await tap(C, 'a3')
+  await A.waitForFunction(() => document.querySelectorAll('.cv-arrows line').length === 2, null, { timeout: 6000 })
+  await A.screenshot({ path: `${OUT}/covua-help.png` })
+  assert(true, 'cờ vua: người và máy ở khán đài hiến kế bằng mũi tên')
   await drag(A, 'a2', 'a3'); await until(++n)
   await tap(B, 'g2'); await tap(B, 'f1')
   await B.waitForSelector('.cv-promo')
@@ -1352,9 +1367,20 @@ async function playChess() {
   await A.click('text=Chắc chưa?')
   await B.waitForSelector('.cv-end >> text=Bạn thắng!')
   r = await groom(C)
-  assert(r.status === 'over' && r.g.end === 'resign' && r.g.win === 1, 'cờ vua: đầu hàng')
+  assert(r.g.end === 'resign' && r.g.win === 1 && r.g.pts[2] >= 11, 'cờ vua: đầu hàng, cổ vũ đúng bên được 5 điểm')
+  // thắng ở lại: Chi vào thay An
+  await C.click('.cv-end >> text=Ván tiếp')
+  await A.waitForFunction(() => window.__ccnGRoom.g.round === 2)
+  r = await groom(A)
+  assert(r.g.white === 2 && r.g.black === 1 && r.g.queue.join() === '3,0', 'cờ vua: người thắng ở lại, khán đài vào thay')
+  await tap(C, 'd2'); await tap(C, 'd4'); await until(1)
+  await B.locator('.cv-stand').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/covua-stand-phone.png` })
+  await C.click('text=Đầu hàng')
+  await C.click('text=Chắc chưa?')
+  await A.waitForSelector('.cv-end')
   // ván hai: chiếu hết nhanh, có bàn phím
-  await A.click('text=Về phòng chờ, chơi ván mới')
+  await A.click('text=Kết thúc buổi chơi')
   await A.waitForSelector('.gh-lobby')
   await begin()
   await A.focus('.cv-board')
@@ -1370,7 +1396,7 @@ async function playChess() {
   await B.locator('.cv-board').scrollIntoViewIfNeeded()
   await B.screenshot({ path: `${OUT}/covua-mate-phone.png` })
   // ván ba: hết giờ
-  await A.click('text=Về phòng chờ, chơi ván mới')
+  await A.click('text=Kết thúc buổi chơi')
   await A.waitForSelector('.gh-lobby')
   await begin()
   await A.evaluate(() => window.__ccnSetClock(2500))
@@ -1392,7 +1418,7 @@ async function playChessBot() {
   let undone = false, r
   while (Date.now() < end) {
     r = await groom(A)
-    if (r.status === 'over') break
+    if (r.g.end) break
     if (!undone && (await len()) >= 6) {
       await A.waitForFunction(() => { const s = window.__ccnGRoom.g; return s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b') })
       const n = await len()
@@ -1404,7 +1430,7 @@ async function playChessBot() {
     await A.evaluate(() => { const s = window.__ccnGRoom.g; if (s && s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b')) window.__ccnBotMove() }).catch(() => {})
     await sleep(300)
   }
-  assert(r.status === 'over', `cờ vua: đấu máy tới hết ván (${r.g.end}, ${await len()} nước)`)
+  assert(r.g.end, `cờ vua: đấu máy tới hết ván (${r.g.end}, ${await len()} nước)`)
   await A.context().close()
 }
 

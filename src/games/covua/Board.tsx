@@ -2,8 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type Po
 import { Confetti } from '../../Confetti'
 import { sfx } from '../../sound'
 import type { BoardProps } from '../types'
-import { K, P, START, fromUci, inCheck, kingOf, legal, make, notation, parseFen, pseudo, sqName, toUci, type Move, type Side } from './engine'
-import { EMOTES, LEVELS, canUndo, clockOf, moveList, other, seatOf, sideOf, sideToMove, turn, type CVAction, type CVEnd, type CVState } from './logic'
+import { K, P, START, fromUci, inCheck, kingOf, legal, make, notation, parseFen, pseudo, sqName, sqOf, toUci, type Move, type Side } from './engine'
+import { EMOTES, FAN_UNTIL, LEVELS, PTS, TOSSES, canCheer, canHelp, isFan, canUndo, clockOf, moveList, other, seatOf, sideOf, sideToMove, turn, type CVAction, type CVEnd, type CVState } from './logic'
 import { PieceArt } from './Piece'
 import './covua.css'
 
@@ -88,6 +88,13 @@ interface Props extends BoardProps<CVState, CVAction> {
 
 export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAction }: Props) {
   const mySide = sideOf(s, mySeat)
+  // khán đài cầm thử quân của bên tới lượt để đoán nước kế tiếp
+  const fan = isFan(s, mySeat)
+  const myGuess = fan ? s.guess.find((g) => g.seat === mySeat) : undefined
+  const guessing = fan && !s.end && !myGuess
+  const handSide = mySide || (guessing ? sideToMove(s) : 0)
+  const inRoom = s.people.includes(mySeat)
+  const [aim, setAim] = useState(-1)
   const [turned, setTurned] = useState(false)
   const flip = (mySide < 0) !== turned
   const boardRef = useRef<HTMLDivElement>(null)
@@ -120,8 +127,8 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
   const last = upto ? fromUci(list[upto - 1]) : null
   const check = inCheck(p)
   const myTurn = !s.end && !waiting && mySide !== 0 && turn(s) === mySeat
-  const canTouch = live && !s.end && mySide !== 0
-  const legalNow = useMemo(() => (myTurn && live ? legal(p) : []), [myTurn, live, p])
+  const canTouch = live && !s.end && handSide !== 0
+  const legalNow = useMemo(() => ((myTurn || guessing) && live ? legal(p) : []), [myTurn, guessing, live, p])
 
   useEffect(() => {
     if (!sent) return
@@ -144,6 +151,7 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
     if (n === before) return
     setView(null)
     setPromo(null)
+    if (fan) setSel(-1)
     if (n < before) {
       setSel(-1)
       setPre(null)
@@ -160,6 +168,7 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
     if (s.end && !ended.current) sfx.win()
     ended.current = s.end
     if (s.end) setPre(null)
+    else setHideEnd(false)
   }, [s.end])
 
   const play = (m: Move) => {
@@ -172,6 +181,12 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
   }
   /** Thử đi từ ô a sang ô b; trả false nếu không đi được */
   const attempt = (a: number, b: number): boolean => {
+    if (fan) {
+      if (!legalNow.some((m) => m.from === a && m.to === b)) return false
+      setSel(-1)
+      onAction({ t: 'guess', m: sqName(a) + sqName(b) })
+      return true
+    }
     if (myTurn) {
       const ms = legalNow.filter((m) => m.from === a && m.to === b)
       if (!ms.length) return false
@@ -196,7 +211,7 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myTurn, live, legalNow])
 
-  const own = (sq: number) => sq >= 0 && p.b[sq] * mySide > 0
+  const own = (sq: number) => sq >= 0 && p.b[sq] * handSide > 0
   const press = (sq: number): 'pick' | 'again' | 'done' => {
     if (pre) setPre(null)
     if (sel >= 0 && sel !== sq && attempt(sel, sq)) return 'done'
@@ -266,8 +281,8 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
   }
   const targets = useMemo(() => {
     if (sel < 0 || !canTouch) return []
-    return myTurn ? [...new Set(legalNow.filter((m) => m.from === sel).map((m) => m.to))] : freeReach(p.b[sel], sel)
-  }, [sel, canTouch, myTurn, legalNow, p])
+    return myTurn || guessing ? [...new Set(legalNow.filter((m) => m.from === sel).map((m) => m.to))] : freeReach(p.b[sel], sel)
+  }, [sel, canTouch, myTurn, guessing, legalNow, p])
 
   const nameOf = (seat: number) => seats[seat]?.name || `Ghế ${seat + 1}`
   const foe = mySide ? other(s, mySeat) : -1
@@ -283,9 +298,14 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
     return d < 0.1 ? [0, 0] : [Math.round(((ex - c) / d) * 10) / 10, Math.round(((ey - r) / d) * 10) / 10]
   }
 
+  const nextUp = s.queue.find((x) => !absent.includes(x))
+  const helping = live && !s.end && s.helpAt === real.length
   let status: string
   if (!live) status = upto ? `Đang xem lại nước ${Math.ceil(upto / 2)}${upto % 2 ? ' của Trắng' : ' của Đen'}: ${sans[upto - 1]}` : 'Đang xem lại lúc bắt đầu ván.'
   else if (s.end) status = s.win >= 0 ? `${nameOf(s.win)} thắng. ${REASON[s.end]}.` : `Hoà. ${REASON[s.end]}.`
+  else if (fan && helping) status = myGuess ? `Bạn đã hiến kế cho ${nameOf(turn(s))}.` : `${nameOf(turn(s))} đang hỏi khán đài! Đi thử một nước để hiến kế.`
+  else if (fan && myGuess) status = `Bạn đoán ${sqName(sqOf(myGuess.m))} → ${myGuess.m.slice(2)}. Chờ xem ${nameOf(turn(s))} đi gì.`
+  else if (fan && sel < 0 && now >= s.t0) status = `${nameOf(turn(s))} sắp đi gì? Đi thử trên bàn để đoán, trúng được ${PTS.exact} điểm.`
   else if (sel >= 0) status = TIP[Math.abs(p.b[sel])]
   else if (pre) status = `Đã đặt trước ${sqName(pre.from)} → ${sqName(pre.to)}. Chạm bàn cờ để bỏ.`
   else if (now < s.t0 && !list.length) status = mySide ? `Bạn cầm quân ${mySide > 0 ? 'Trắng, đi trước' : 'Đen, đi sau'}.` : 'Ván cờ sắp bắt đầu.'
@@ -293,21 +313,38 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
   else if (mySide) status = `${check ? 'Chiếu! ' : ''}Đợi ${nameOf(foe)} đi. Bạn đặt trước nước sau được.`
   else status = `Tới lượt ${nameOf(turn(s))}${check ? ', đang bị chiếu' : ''}.`
 
+  const spots = (seat: number) => {
+    const emo = s.emo.find((x) => x.seat === seat && now - x.at < 3500)
+    return (
+      <>
+        {emo && <span key={'e' + emo.at} className="cv-emo">{EMOTES[emo.e]}</span>}
+        {s.toss.filter((x) => x.to === seat && now - x.at < 2200).map((x) => (
+          <span key={x.seat + ':' + x.at} className={'cv-toss k' + x.k} title={nameOf(x.seat)}>{TOSSES[x.k]}</span>
+        ))}
+        {live && s.hit.filter((h) => h.seat === seat).map((h) => <span key={'h' + real.length} className="cv-plus">+{h.p}</span>)}
+      </>
+    )
+  }
+  const aimAt = (seat: number) => (inRoom && seat !== mySeat ? () => setAim(aim === seat ? -1 : seat) : undefined)
+
   const bar = (side: Side) => {
     const seat = seatOf(s, side)
     const left = clockOf(s, side, now)
     const on = !s.end && sideToMove(s) === side
     const eaten = men.filter((m) => m.dead && m.x * side < 0).sort((a, b) => WORTH[Math.abs(a.x)] - WORTH[Math.abs(b.x)] || a.x - b.x)
     const lead = p.b.reduce((n, x) => n + Math.sign(x) * side * WORTH[Math.abs(x)], 0)
-    const emo = s.emo.find((x) => x.seat === seat && now - x.at < 3500)
+    const cheer = s.queue.filter((x) => s.fans[x] === side).length
     return (
       <div className={'cv-bar' + (on ? ' on' : '') + (side > 0 ? ' white' : ' black')} data-side={side > 0 ? 'w' : 'b'}>
-        <span className="cv-face"><PieceArt kind={K} white={side > 0} scared={live && check && p.side === side} /></span>
+        <button className="cv-face" disabled={!aimAt(seat)} onClick={aimAt(seat)} aria-label={`Ném đồ vào ${nameOf(seat)}`}><PieceArt kind={K} white={side > 0} scared={live && check && p.side === side} /></button>
         <span className="cv-who">
           <b>
             {nameOf(seat)}
             {seat === mySeat && <i> · bạn</i>}
             {seats[seat]?.bot && <i> · máy {LEVELS.find(([l]) => l === s.level)![1].toLowerCase()}</i>}
+            {s.queue.length > 0 && <i> · {s.pts[seat]}đ</i>}
+            {s.streak > 0 && !s.end && seat === s.champ && <i> · 🔥{s.streak}</i>}
+            {cheer > 0 && <i> · 📣{cheer}</i>}
             {absent.includes(seat) && <i> · mất kết nối</i>}
           </b>
           <span className="cv-eaten" aria-label={`Đã ăn ${eaten.length} quân`}>
@@ -316,7 +353,7 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
           </span>
         </span>
         <span className={'cv-clock' + (left < 20_000 ? ' low' : '')} role="timer">{clockText(left)}</span>
-        {emo && <span key={emo.at} className="cv-emo">{EMOTES[emo.e]}</span>}
+        {spots(seat)}
       </div>
     )
   }
@@ -355,9 +392,10 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
                 if (last && (sq === last.from || sq === last.to)) cls.push('last')
                 if (sq === sel) cls.push('sel')
                 if (pre && (sq === pre.from || sq === pre.to)) cls.push('pre')
+                if (live && myGuess && (sq === sqOf(myGuess.m) || sq === sqOf(myGuess.m.slice(2)))) cls.push('pre')
                 if (sq === kingSq) cls.push('check')
                 if (sq === cursor) cls.push('cursor')
-                if (targets.includes(sq)) cls.push(p.b[sq] ? 'take' : 'go', myTurn ? '' : 'soft')
+                if (targets.includes(sq)) cls.push(p.b[sq] ? 'take' : 'go', myTurn || guessing ? '' : 'soft')
                 return (
                   <div key={i} className={cls.join(' ')} data-sq={sqName(sq)}>
                     {c === 0 && <small className="rk">{8 - (sq >> 3)}</small>}
@@ -382,10 +420,21 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
                     lx={lx}
                     ly={ly}
                     scared={m.sq === kingSq && !m.dead}
-                    mine={canTouch && m.x * mySide > 0}
+                    mine={canTouch && m.x * handSide > 0}
                   />
                 )
               })}
+              {helping && (
+                <svg className="cv-arrows" viewBox="0 0 8 8" aria-hidden>
+                  <defs>
+                    <marker id="cv-tip" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L10 5 L0 10 Z" /></marker>
+                  </defs>
+                  {s.guess.map((g) => {
+                    const [x, y] = pos(sqOf(g.m)), [u, v] = pos(sqOf(g.m.slice(2)))
+                    return <line key={g.seat} x1={x + 0.5} y1={y + 0.5} x2={u + 0.5} y2={v + 0.5} markerEnd="url(#cv-tip)" />
+                  })}
+                </svg>
+              )}
               {promo && (
                 <div className="cv-promo" onPointerDown={(e) => e.stopPropagation()}>
                   <b>Phong cấp thành</b>
@@ -406,7 +455,11 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
                     : <span className="cv-end-pic two"><PieceArt kind={K} white /><PieceArt kind={K} white={false} /></span>}
                   <h3>{s.win < 0 ? 'Ván cờ hoà' : s.win === mySeat ? 'Bạn thắng!' : `${nameOf(s.win)} thắng!`}</h3>
                   <p>{REASON[s.end as Exclude<CVEnd, ''>]} · {Math.ceil(real.length / 2)} nước</p>
-                  <button className="btn sm" onClick={() => setHideEnd(true)}>Xem lại ván cờ</button>
+                  {inRoom && nextUp !== undefined && <p>Ván tới: {nameOf(nextUp)} vào thay {nameOf(s.win >= 0 ? other(s, s.win) : s.champ >= 0 ? s.champ : s.white)}</p>}
+                  <span className="cv-end-acts">
+                    {inRoom && <button className="btn sm primary" onClick={() => onAction({ t: 'next', now: getNow(), away: absent })}>{nextUp !== undefined ? 'Ván tiếp' : 'Đổi màu, đánh tiếp'}</button>}
+                    <button className="btn sm" onClick={() => setHideEnd(true)}>Xem lại</button>
+                  </span>
                 </div>
               )}
             </div>
@@ -437,11 +490,47 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
               </div>
             </>
           )}
-          {mySide !== 0 && (
+          {s.end && hideEnd && inRoom && <button className="btn sm primary" onClick={() => onAction({ t: 'next', now: getNow(), away: absent })}>{nextUp !== undefined ? 'Ván tiếp' : 'Đổi màu, đánh tiếp'}</button>}
+          {mySide !== 0 && s.queue.length > 0 && !s.end && (
+            <button className="btn sm cv-help" disabled={!canHelp(s, mySeat) || !myTurn} onClick={() => onAction({ t: 'help' })}>
+              {helping && myTurn ? `Khán đài đang hiến kế (${s.guess.length})` : `🙋 Hỏi khán đài (còn ${s.help[mySide > 0 ? 0 : 1]} lần)`}
+            </button>
+          )}
+          {canCheer(s, mySeat) && (
+            <div className="cv-cheer">
+              <b>Bạn cổ vũ ai? <small>Thắng được {PTS.fan} điểm, chọn trong {FAN_UNTIL / 2} nước đầu</small></b>
+              <span>
+                <button className="btn sm" onClick={() => onAction({ t: 'fan', side: 1 })}>{nameOf(s.white)}</button>
+                <button className="btn sm" onClick={() => onAction({ t: 'fan', side: -1 })}>{nameOf(s.black)}</button>
+              </span>
+            </div>
+          )}
+          {s.queue.length > 0 && (
+            <div className="cv-stand">
+              <b>Khán đài{s.guess.length > 0 && <small> · {s.guess.length} người đã đoán</small>}</b>
+              {s.queue.map((x, i) => (
+                <button key={x} data-seat={x} disabled={!aimAt(x)} onClick={aimAt(x)} className={s.guess.some((g) => g.seat === x) ? 'done' : ''}>
+                  <small>{i + 1}</small>
+                  <span>{nameOf(x)}{x === mySeat && ' (bạn)'}{seats[x]?.bot && ' 🤖'}</span>
+                  {s.fans[x] !== 0 && <em>📣 {nameOf(s.fans[x] > 0 ? s.white : s.black)}</em>}
+                  <i>{s.pts[x]}đ</i>
+                  {spots(x)}
+                </button>
+              ))}
+            </div>
+          )}
+          {inRoom && aim >= 0 && (
+            <div className="cv-tray">
+              <b>Ném vào {nameOf(aim)}</b>
+              <span>{TOSSES.map((t, k) => <button key={t} onClick={() => onAction({ t: 'toss', k, to: aim, now: getNow() })}>{t}</button>)}</span>
+            </div>
+          )}
+          {inRoom && (
             <div className="cv-emos" aria-label="Thả cảm xúc">
               {EMOTES.map((e, i) => <button key={e} onClick={() => onAction({ t: 'emo', e: i, now: getNow() })}>{e}</button>)}
             </div>
           )}
+          {inRoom && aim < 0 && <p className="cv-note">Chạm vào hình hoặc tên một người để ném cà chua, tặng hoa.</p>}
           <div className="cv-log">
             <div className="cv-nav">
               <button className="btn xs" disabled={!upto} onClick={() => setView(0)} aria-label="Về đầu ván">⏮</button>

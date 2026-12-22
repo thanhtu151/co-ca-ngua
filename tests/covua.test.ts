@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { think } from '../src/games/covua/ai'
 import { START, deadDraw, fromUci, legal, make, notation, parseFen, toFen, toUci, unmake, type Pos } from '../src/games/covua/engine'
-import { CoVua, clockOf, deadline, moveList, newState, turn, type CVAction, type CVState } from '../src/games/covua/logic'
+import { CoVua, bot, clockOf, deadline, moveList, newState, turn, type CVAction, type CVState } from '../src/games/covua/logic'
 
 function perft(p: Pos, d: number): number {
   const ms = legal(p)
@@ -62,7 +62,6 @@ describe('cờ vua: ván đấu', () => {
   it('chiếu hết', () => {
     const s = play(fresh(), 'f2f3', 'e7e5', 'g2g4', 'd8h4')
     expect([s.end, s.win, turn(s)]).toEqual(['mate', 1, -1])
-    expect(CoVua.result(s)).toEqual([1, 0])
     expect(CoVua.apply(s, 0, { t: 'resign' }, Math.random)).toBeNull()
   })
   it('hết nước đi (pat)', () => {
@@ -125,6 +124,60 @@ describe('cờ vua: ván đấu', () => {
   })
 })
 
+describe('cờ vua: khán đài', () => {
+  const room = () => newState([0, 1, 2, 3], () => 0.1, { host: 0, side: 'host', now: T, bots: [1] })
+  const act = (s: CVState, seat: number, a: CVAction) => CoVua.apply(s, seat, a, Math.random)
+  it('người thật đánh trước, máy ngồi khán đài', () => {
+    expect(room()).toMatchObject({ white: 0, black: 2, queue: [3, 1] })
+  })
+  it('đoán nước, chấm điểm, không chấm hai lần khi đi lại', () => {
+    let s = act(room(), 3, { t: 'guess', m: 'e2e4' })!
+    expect(act(s, 3, { t: 'guess', m: 'd2d4' })).toBeNull()
+    expect(act(s, 1, { t: 'guess', m: 'e2e5' })).toBeNull()
+    expect(act(s, 2, { t: 'guess', m: 'e2e4' })).toBeNull() // người đang đánh
+    s = act(s, 1, { t: 'guess', m: 'e2e3' })!
+    s = play(s, 'e2e4')
+    expect(s.pts.slice(0, 4)).toEqual([0, 1, 0, 3])
+    expect(firebase(s)).toEqual(s)
+    s = act(act(s, 0, { t: 'ask', what: 'undo' })!, 2, { t: 'reply', ok: true, now: s.t0 })!
+    s = play(act(s, 3, { t: 'guess', m: 'e2e4' })!, 'e2e4')
+    expect(s.pts[3]).toBe(3)
+  })
+  it('hỏi khán đài tối đa hai lần', () => {
+    let s = room()
+    expect(act(s, 2, { t: 'help' })).toBeNull()
+    for (const m of ['e2e4 e7e5', 'd2d4 d7d5']) {
+      s = act(s, 0, { t: 'help' })!
+      expect(act(s, 0, { t: 'help' })).toBeNull()
+      expect(bot(s, 1, Math.random, s.t0 + 2000).t).toBe('guess')
+      s = play(s, ...m.split(' '))
+    }
+    expect(act(s, 0, { t: 'help' })).toBeNull()
+  })
+  it('thắng ở lại, thua nhường ghế, cổ vũ đúng được điểm', () => {
+    let s = act(room(), 3, { t: 'fan', side: -1 })!
+    expect(act(s, 3, { t: 'fan', side: 1 })).toBeNull()
+    expect(act(s, 0, { t: 'next', now: T, away: [] })).toBeNull()
+    s = act(s, 0, { t: 'resign' })!
+    expect(s.pts.slice(0, 4)).toEqual([0, 0, 10, 5])
+    expect(act(s, 3, { t: 'next', now: T, away: [3] })).toMatchObject({ white: 1, black: 2, queue: [3, 0] })
+    s = act(s, 3, { t: 'next', now: T, away: [] })!
+    expect(s).toMatchObject({ white: 3, black: 2, queue: [1, 0], champ: 2, streak: 1, end: '', moves: '', fans: [0, 0, 0, 0, 0, 0, 0, 0] })
+    s = act(s, 3, { t: 'resign' })!
+    expect(s.streak).toBe(2)
+    expect(firebase(s)).toEqual(s)
+  })
+  it('hai người thì đổi màu', () => {
+    expect(act(act(fresh(), 0, { t: 'resign' })!, 0, { t: 'next', now: T, away: [] })).toMatchObject({ white: 1, black: 0, queue: [] })
+  })
+  it('ném đồ có giãn cách, không ném vào mình', () => {
+    const s = act(room(), 3, { t: 'toss', k: 0, to: 0, now: T })!
+    expect(act(s, 3, { t: 'emo', e: 0, now: T + 500 })).toBeNull()
+    expect(act(s, 3, { t: 'toss', k: 0, to: 3, now: T + 9000 })).toBeNull()
+    expect(act(s, 5, { t: 'toss', k: 0, to: 0, now: T })).toBeNull()
+  })
+})
+
 describe('cờ vua: máy', () => {
   it('thấy chiếu hết trong một và hai nước', () => {
     for (const lv of ['easy', 'normal', 'hard'] as const) expect(toUci(think(parseFen('6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1'), lv, rng(3))!)).toBe('a1a8')
@@ -140,12 +193,11 @@ describe('cờ vua: máy', () => {
       let s = newState([0, 1], rnd, { level: g % 2 ? 'normal' : 'easy', now: Date.now() - 3000 })
       let n = 0
       while (!s.end) {
-        const next = CoVua.apply(s, turn(s), CoVua.bot(s, turn(s), rnd), rnd)
+        const next = CoVua.apply(s, turn(s), bot(s, turn(s), rnd, s.t0 + 5000), rnd)
         if (!next) throw new Error('máy đi sai ở ' + s.fen)
         s = firebase({ ...next, t0: Date.now() })
         if (++n > 1200) throw new Error('ván quá dài')
       }
-      expect(CoVua.result(s)).toHaveLength(2)
       expect(n).toBeGreaterThan(8)
       expect(s.end).not.toBe('time')
     }
@@ -155,7 +207,7 @@ describe('cờ vua: máy', () => {
     let s = newState([0, 1], rnd, { side: 'host', host: 0, now: Date.now() - 3000 })
     while (!s.end && moveList(s).length < 300) {
       const me = turn(s)
-      const a = CoVua.bot({ ...s, level: me === 1 ? 'hard' : 'easy' }, me, rnd)
+      const a = bot({ ...s, level: me === 1 ? 'hard' : 'easy' }, me, rnd, s.t0 + 1000)
       s = { ...CoVua.apply(s, me, a, rnd)!, t0: Date.now() }
     }
     expect([s.end, s.win]).toEqual(['mate', 1])

@@ -10,7 +10,9 @@
 
 .cv-bar { position: relative; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 8px; border-radius: 16px; background: rgba(255, 250, 240, .75); border: 2px solid transparent; }
 .cv-bar.on { background: #fffaf0; border-color: #3a2412; box-shadow: 0 3px 0 #3a2412; }
-.cv-face { width: 38px; height: 38px; flex: none; border-radius: 12px; background: #c98f56; padding: 2px; }
+.cv-face { width: 38px; height: 38px; flex: none; border-radius: 12px; background: #c98f56; padding: 2px; border: 0; }
+.cv-face:not(:disabled) { cursor: pointer; }
+.cv-face:not(:disabled):hover { box-shadow: 0 0 0 3px #f6d566; }
 .cv-bar.black .cv-face { background: #f7e3bc; }
 .cv-art { display: block; width: 100%; height: 100%; }
 .cv-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -85,12 +87,38 @@
 .cv-moves button small { min-width: 1.6em; font-weight: 500; color: #7a6248; }
 .cv-moves button:hover { background: #f7e9cd; }
 .cv-moves button.on { background: #f6d566; }
+
+/* khán đài và ném đồ */
+.cv-stand, .cv-cheer, .cv-tray { background: #fffaf0; border: 2px solid #e3cfa8; border-radius: 14px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.cv-stand > b, .cv-cheer > b, .cv-tray > b { font-size: .92rem; }
+.cv-stand small, .cv-cheer small { font-weight: 500; color: #7a6248; }
+.cv-stand button { position: relative; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 8px; border: 0; border-radius: 10px; background: #f7ecd6; font: inherit; font-weight: 600; font-size: .9rem; color: inherit; text-align: left; }
+.cv-stand button:not(:disabled) { cursor: pointer; }
+.cv-stand button.done { box-shadow: inset 4px 0 0 #3ea65b; }
+.cv-stand button > span:not([class]) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-stand em { font-style: normal; font-weight: 500; font-size: .78rem; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.cv-stand i { font-style: normal; font-variant-numeric: tabular-nums; }
+.cv-cheer > span, .cv-end-acts { display: flex; gap: 6px; }
+.cv-cheer .btn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-cheer small { display: block; }
+.cv-tray > span { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cv-tray button { min-height: 44px; border: 0; border-radius: 10px; background: #f7ecd6; font-size: 24px; cursor: pointer; }
+.cv-help { width: 100%; }
+.cv-stand .cv-emo { right: 44px; font-size: 26px; }
+.cv-toss { position: absolute; left: 40%; top: 50%; font-size: 38px; line-height: 1; z-index: 7; pointer-events: none; animation: cv-toss 2.1s ease-out both; }
+.cv-toss.k0 { filter: drop-shadow(0 0 7px #e2483d); }
+.cv-plus { position: absolute; right: 8px; top: 0; font-weight: 800; font-size: 1.1rem; color: #1f7a3d; text-shadow: 0 0 4px #fff, 0 0 4px #fff; pointer-events: none; z-index: 7; animation: cv-plus 2.4s ease-out both; }
+.cv-arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+.cv-arrows line { stroke: #2f8fd8; stroke-width: .14; stroke-opacity: .75; stroke-linecap: round; }
+.cv-arrows path { fill: #2f8fd8; }
 @container (max-width: 699px) {
   .cv-emos button { min-height: 44px; font-size: 22px; }
   .cv-acts .btn { min-height: 44px; }
   .cv-moves { height: 124px; }
 }
 
+@keyframes cv-toss { 0% { opacity: 1; transform: translate(-160px, 240px) rotate(-540deg) scale(.7); } 28% { transform: translate(-50%, -50%) rotate(0) scale(1.7, 1.2); } 36%, 80% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, 20%) scale(1); } }
+@keyframes cv-plus { 0% { opacity: 0; transform: translateY(12px); } 15%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-14px); } }
 @keyframes cv-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-4%) rotate(-3deg); } 75% { transform: translateX(4%) rotate(3deg); } }
 @keyframes cv-beat { 50% { scale: 1.06; } }
 @keyframes cv-pop { from { opacity: 0; scale: .85; } }
