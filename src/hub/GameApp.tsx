@@ -26,6 +26,8 @@ import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBStat
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
+import { CO_DEFAULT_NEED, CO_NEEDS, CuopCo, CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
+import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import './hub.css'
@@ -223,6 +225,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc không ném được, nút đó là chạy vọt. Chạm vào lon đang nằm thì sút nó đi xa hơn, tối đa 2 lần mỗi lượt lon đổ.</li>
         <li>Trúng lon 1 điểm, mỗi chiếc dép đem về 2 điểm, người canh bắt được 1 người 3 điểm. 30 giây cuối nhân đôi điểm.</li>
         <li>Hết dép mà không dám lên nhặt thì chờ 12 giây để được mượn một chiếc.</li>
+      </ul>
+    ),
+  },
+  cuopco: {
+    def: CuopCo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // trận chạy theo đồng hồ riêng trên bàn chơi
+    defaults: { need: CO_DEFAULT_NEED },
+    rules: (
+      <ul>
+        <li>Chia Đội Đỏ và Đội Xanh theo ghế ngồi, mỗi người mang một số. Đội ít người hơn thì có người mang hai, ba số.</li>
+        <li>Quản trò gọi số nào thì người mang số đó của hai đội chạy lên chỗ cắm cờ. Có lượt gọi hai số cùng lúc. Đè phím chạy trước tiếng gọi thì bị khựng nửa giây.</li>
+        <li>Giật cờ rồi chạy về sau vạch đội mình thì được 1 điểm. Đang cầm cờ mà bị chạm thì đội kia được 1 điểm.</li>
+        <li>Người cầm cờ chạy chậm hơn và không vọt được, nên hãy nhử cho bên kia vọt hụt rồi mới giật.</li>
+        <li>Có đồng đội cùng ở trên sân thì chuyền cờ được, mỗi lượt tối đa 2 lần.</li>
+        <li>Chưa tới số thì hò reo cho đồng đội mau vọt lại. Hò đủ 4 tiếng được ném một bao bột, ai bên kia dính là hắt xì, chạy chậm lại 1 giây. Thấy dấu tròn dưới chân thì né ngay.</li>
+        <li>Bấm câu trêu bất cứ lúc nào để chọc cho bên kia nóng ruột mà giật vội.</li>
+        <li>Rình nhau 8 giây chưa ai giật thì quản trò gọi thêm một số, nếu mỗi đội còn người. Quá 18 giây thì hết lượt, không ai có điểm.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để chạy, phím cách để giật cờ, vọt, chuyền, hò reo hoặc ném bột, F hoặc Enter để nhử, phím 1 tới 5 để trêu. Điện thoại: cần gạt bên trái, hai nút bên phải.</li>
       </ul>
     ),
   },
@@ -660,6 +683,7 @@ function GameRoomView({
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
 
   const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
+  const coArena = useCallback((rid: string) => conn.arena<CoMove, CoEv>(rid), [conn])
 
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
@@ -770,6 +794,8 @@ function GameRoomView({
   const seatTotal = seatCount(kind, room.opts)
   const seatsShown = room.seats.slice(0, seatTotal)
   const solo = kind === 'keoco' && room.opts.mode === 'solo'
+  // hai đội xen kẽ theo ghế
+  const teamed = (kind === 'keoco' && !solo) || kind === 'cuopco'
   const filled = seatsShown.filter(Boolean).length
   const lobby = room.status === 'lobby'
   const boardSeats = room.seats.map((s) => (s ? { name: s.name, bot: s.bot } : null))
@@ -895,6 +921,21 @@ function GameRoomView({
           onAction={(a: TLAction) => act(mySeat >= 0 ? mySeat : (state as TLState).players[0], a)}
         />
       )
+    else if (kind === 'cuopco')
+      board = (
+        <CuopCoBoard
+          state={state as CCState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={coArena}
+          clearArenas={clearArenas}
+          onAction={(a: CCAction) => act(mySeat >= 0 ? mySeat : (state as CCState).players[0], a)}
+        />
+      )
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
@@ -974,7 +1015,7 @@ function GameRoomView({
             </p>
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
-                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: kind === 'keoco' ? SIDE_COLORS[solo ? i : i % 2] : SEAT_COLORS[i] }}>
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teamed ? SIDE_COLORS[i % 2] : solo ? SIDE_COLORS[i] : SEAT_COLORS[i] }}>
                   <span className="gh-dot" />
                   {s ? (
                     <span className="gh-seat-name">
@@ -983,14 +1024,14 @@ function GameRoomView({
                         {s.name}
                       </b>
                       <small>
-                        {kind === 'keoco' && !solo && TEAM_NAMES[i % 2] + ' '}
+                        {teamed && TEAM_NAMES[i % 2] + ' '}
                         {s.id === room.hostId && 'chủ phòng'}
                         {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
                         {!s.bot && !present.has(s.id) && ' · mất kết nối'}
                       </small>
                     </span>
                   ) : (
-                    <span className="muted">Ghế trống{kind === 'keoco' && !solo && ' · ' + TEAM_NAMES[i % 2]}</span>
+                    <span className="muted">Ghế trống{teamed && ' · ' + TEAM_NAMES[i % 2]}</span>
                   )}
                   <span className="gh-seat-act">
                     {!s && mySeat < 0 && (
@@ -1366,6 +1407,29 @@ function GameRoomView({
                 </label>
               </div>
             )}
+            {kind === 'cuopco' && (
+              <div className="gh-opts">
+                <label>
+                  Thắng trận khi
+                  <select
+                    value={Number(room.opts.need || CO_DEFAULT_NEED)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, need: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {CO_NEEDS.map((n) => (
+                      <option key={n} value={n}>
+                        được {n} điểm
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             {kind === 'masoi' && (
               <div className="gh-opts">
                 <label>
@@ -1463,7 +1527,7 @@ function GameRoomView({
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
-                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : SEAT_COLORS[i] }}>
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'cuopco' ? SIDE_COLORS[(state as CCState | null)?.team[i] || 0] : SEAT_COLORS[i] }}>
                     ● <span>{s.name}</span>
                   </span>
                 ) : null,

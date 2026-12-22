@@ -23,23 +23,23 @@ function paint(g: G, fill?: string, stroke?: string, lw = 0.05) {
     g.stroke()
   }
 }
-function box(g: G, x: number, y: number, w: number, h: number, r: number, fill?: string, stroke?: string, lw?: number) {
+export function box(g: G, x: number, y: number, w: number, h: number, r: number, fill?: string, stroke?: string, lw?: number) {
   g.beginPath()
   g.roundRect(x, y, w, h, r)
   paint(g, fill, stroke, lw)
 }
-function oval(g: G, x: number, y: number, rx: number, ry: number, fill?: string, stroke?: string, lw?: number, rot = 0) {
+export function oval(g: G, x: number, y: number, rx: number, ry: number, fill?: string, stroke?: string, lw?: number, rot = 0) {
   g.beginPath()
   g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2)
   paint(g, fill, stroke, lw)
 }
-function poly(g: G, pts: number[], fill?: string, stroke?: string, lw?: number) {
+export function poly(g: G, pts: number[], fill?: string, stroke?: string, lw?: number) {
   g.beginPath()
   for (let i = 0; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1])
   g.closePath()
   paint(g, fill, stroke, lw)
 }
-function line(g: G, pts: number[], color: string, lw: number) {
+export function line(g: G, pts: number[], color: string, lw: number) {
   g.beginPath()
   g.moveTo(pts[0], pts[1])
   for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1])
@@ -268,9 +268,7 @@ function cap(g: G, color: string, front: boolean) {
 }
 
 /** Một đứa trẻ trong xóm; gốc = giữa hai chân, cao khoảng 1,2 */
-export function kid(g: G, seat: number, pose: Pose, t: number) {
-  const main = COLORS[seat]
-  const deep = DEEP[seat]
+export function kid(g: G, seat: number, pose: Pose, t: number, main = COLORS[seat], deep = DEEP[seat]) {
   const side = Math.abs(Math.cos(pose.dir)) > 0.38 ? Math.sign(Math.cos(pose.dir)) : 0
   const front = Math.sin(pose.dir) > -0.5
   const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
