@@ -1260,6 +1260,154 @@ async function playSpy(bots) {
   for (const P of pages) await P.context().close()
 }
 
+// Cờ Vua: An (chuột) đấu Bình (điện thoại cảm ứng), Chi ngồi xem
+async function playChess() {
+  log('== Cờ Vua ==')
+  const { A, others, code } = await setup('/co-vua', 3, -1, 1)
+  const [B, C] = others
+  const g = async (p = C) => (await groom(p)).g
+  const at = async (p, sq) => {
+    const b = await p.locator(`.cv-sq[data-sq="${sq}"]`).boundingBox()
+    return [b.x + b.width / 2, b.y + b.height / 2]
+  }
+  const tap = async (p, sq) => (p === B ? p.touchscreen.tap(...(await at(p, sq))) : p.mouse.click(...(await at(p, sq))))
+  const drag = async (p, a, b) => {
+    const [x, y] = await at(p, a), [u, v] = await at(p, b)
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.mouse.move((x + u) / 2, (y + v) / 2, { steps: 4 })
+    await p.mouse.move(u, v, { steps: 4 })
+    await p.mouse.up()
+  }
+  const until = async (n) => {
+    const end = Date.now() + 6000
+    let m = []
+    while (Date.now() < end) {
+      m = ((await g()).moves || '').split(' ').filter(Boolean)
+      if (m.length === n) return m
+      await sleep(80)
+    }
+    throw new Error(`SAI: cờ vua: đợi ${n} nước, đang có ${m.length}: ${m.join(' ')}`)
+  }
+  let r = await groom(A)
+  assert(r.seats.filter(Boolean).length === 2, 'cờ vua: 2 người ngồi, người thứ ba xem, phòng ' + code)
+  await A.selectOption('.gh-opts select >> nth=0', '5+3')
+  await A.selectOption('.gh-opts select >> nth=1', 'host')
+  await A.screenshot({ path: `${OUT}/covua-lobby.png` })
+  const begin = async () => {
+    await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+    for (const p of [A, B, C]) await p.waitForSelector('.cv-board', { timeout: 10000 })
+    await B.locator('.cv-board').scrollIntoViewIfNeeded()
+  }
+  await begin()
+  assert((await g()).clk[0] === 300000, 'cờ vua: đồng hồ 5 phút')
+  await tap(A, 'g1')
+  assert((await A.locator('.cv-sq.go').count()) === 2, 'cờ vua: chọn Mã thì sáng đúng 2 ô')
+  await A.screenshot({ path: `${OUT}/covua-start.png` })
+  await tap(C, 'e2')
+  assert(!(await C.locator('.cv-sq.sel').count()), 'cờ vua: người xem không cầm quân được')
+  await tap(A, 'e2'); await tap(A, 'e4'); await until(1)
+  await tap(B, 'a7'); await tap(B, 'a6'); await until(2)
+  await drag(A, 'e4', 'e5'); await until(3)
+  await tap(B, 'd7'); await tap(B, 'd5'); await until(4)
+  // Đen đặt trước nước ăn lại
+  await tap(B, 'c7'); await tap(B, 'd6')
+  assert((await B.locator('.cv-sq.pre').count()) === 2, 'cờ vua: đặt trước nước đi khi chưa tới lượt')
+  await drag(A, 'e5', 'd6')
+  const m = await until(6)
+  assert(m[4] === 'e5d6' && m[5] === 'c7d6', 'cờ vua: bắt tốt qua đường, nước đặt trước tự đi')
+  let n = 6
+  for (const [w, b] of [['g1f3', 'h7h6'], ['f1e2', 'g7g5'], ['e1g1', 'g5g4'], ['f3d4', 'h6h5'], ['h2h3', 'g4h3'], ['b2b3', 'h3g2']]) {
+    await drag(A, w.slice(0, 2), w.slice(2)); await until(++n)
+    await tap(B, b.slice(0, 2)); await tap(B, b.slice(2)); await until(++n)
+  }
+  const sans = await C.locator('.cv-moves button').allTextContents()
+  assert(sans.some((x) => x.includes('O-O')), 'cờ vua: nhập thành')
+  await A.screenshot({ path: `${OUT}/covua-mid.png` })
+  await drag(A, 'a2', 'a3'); await until(++n)
+  await tap(B, 'g2'); await tap(B, 'f1')
+  await B.waitForSelector('.cv-promo')
+  await sleep(400)
+  await B.screenshot({ path: `${OUT}/covua-promo-phone.png` })
+  await B.tap('.cv-promo button[aria-label="Mã"]')
+  assert((await until(++n)).at(-1) === 'g2f1n', 'cờ vua: phong cấp thành Mã')
+  // xin hoà bị từ chối, xin đi lại được đồng ý
+  await A.click('text=Xin hoà')
+  await B.waitForSelector('.cv-ask')
+  await B.locator('.cv-ask').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/covua-ask-phone.png` })
+  await B.tap('.cv-ask >> text=Từ chối')
+  await A.waitForSelector('text=không đồng ý')
+  await B.locator('.cv-acts >> text=Đi lại').tap()
+  await A.click('.cv-ask >> text=Đồng ý')
+  await until(--n)
+  assert((await A.locator('.cv-man:not(.dead)').count()) === 28, 'cờ vua: đi lại thì quân bị ăn đứng lại bàn')
+  await A.click('.cv-emos button >> nth=5')
+  await B.waitForSelector('.cv-emo')
+  assert(true, 'cờ vua: thả cảm xúc sang máy khác')
+  await A.click('[aria-label="Về đầu ván"]')
+  assert((await A.locator('.cv-man').count()) === 32, 'cờ vua: xem lại từ đầu ván')
+  await A.click('[aria-label="Về thế hiện tại"]')
+  await A.click('text=Đầu hàng')
+  await A.click('text=Chắc chưa?')
+  await B.waitForSelector('.cv-end >> text=Bạn thắng!')
+  r = await groom(C)
+  assert(r.status === 'over' && r.g.end === 'resign' && r.g.win === 1, 'cờ vua: đầu hàng')
+  // ván hai: chiếu hết nhanh, có bàn phím
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await A.waitForSelector('.gh-lobby')
+  await begin()
+  await A.focus('.cv-board')
+  for (const k of ['ArrowRight', 'Enter', 'ArrowUp', 'Enter']) await A.keyboard.press(k)
+  assert((await until(1))[0] === 'f2f3', 'cờ vua: đi bằng bàn phím')
+  await tap(B, 'e7'); await tap(B, 'e5'); await until(2)
+  await tap(A, 'g2'); await tap(A, 'g4'); await until(3)
+  await tap(B, 'd8'); await tap(B, 'h4')
+  await A.waitForSelector('.cv-end')
+  await sleep(700)
+  assert((await g()).end === 'mate', 'cờ vua: chiếu hết')
+  await A.screenshot({ path: `${OUT}/covua-mate.png` })
+  await B.locator('.cv-board').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/covua-mate-phone.png` })
+  // ván ba: hết giờ
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await A.waitForSelector('.gh-lobby')
+  await begin()
+  await A.evaluate(() => window.__ccnSetClock(2500))
+  await C.waitForSelector('.cv-end', { timeout: 9000 })
+  assert((await g()).end === 'time' && (await g()).win === 1, 'cờ vua: hết giờ thì thua')
+  for (const p of [A, B, C]) await p.context().close()
+}
+// một người đấu máy tới hết ván; máy đồng ý cho đi lại
+async function playChessBot() {
+  const { A } = await setup('/co-vua', 1)
+  await A.locator('.gh-seat >> nth=1 >> text=Thêm máy').click()
+  await A.waitForSelector('text=Mức của máy')
+  await A.selectOption('.gh-opts select >> nth=0', '3+2')
+  await A.selectOption('.gh-opts select >> nth=2', 'easy')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.cv-board')
+  const len = async () => ((await groom(A)).g.moves || '').split(' ').filter(Boolean).length
+  const end = Date.now() + 7 * 60000
+  let undone = false, r
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    if (!undone && (await len()) >= 6) {
+      await A.waitForFunction(() => { const s = window.__ccnGRoom.g; return s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b') })
+      const n = await len()
+      await A.click('.cv-acts >> text=Đi lại')
+      await A.waitForFunction((k) => window.__ccnGRoom.g.moves.split(' ').length === k, n - 2, { timeout: 6000 })
+      undone = true
+      assert(true, 'cờ vua: máy cho đi lại')
+    }
+    await A.evaluate(() => { const s = window.__ccnGRoom.g; if (s && s.fen.split(' ')[1] === (s.white === 0 ? 'w' : 'b')) window.__ccnBotMove() }).catch(() => {})
+    await sleep(300)
+  }
+  assert(r.status === 'over', `cờ vua: đấu máy tới hết ván (${r.g.end}, ${await len()} nước)`)
+  await A.context().close()
+}
+
 /** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
 // Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
 async function playRich() {
@@ -1466,6 +1614,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
+  if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()
   // chạy cuối vì nạp luật thật cho cả emulator

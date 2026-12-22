@@ -28,6 +28,7 @@ import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLSt
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
+import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -244,6 +245,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc chờ, đoán lượt lắc kế tiếp: nhỏ hoặc lớn trúng được 30 xu, đúng 7 được 100 xu.</li>
         <li>Thiếu tiền thì bán bớt nhà đất, không đủ nữa là phá sản. Người phá sản đoán trúng 3 lần thì được làm lại từ đầu với 500 xu, một lần mỗi ván.</li>
         <li>3 vòng cuối là cao điểm: tiền thuê nhân đôi. Hết số vòng, ai nhiều tài sản nhất (xu, đất và nhà) thì thắng.</li>
+      </ul>
+    ),
+  },
+  covua: {
+    def: CoVua,
+    seats: 2,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => cvDeadline(s as CVState),
+    botEveryMs: 3000,
+    botDelayMs: 700,
+    defaults: { time: DEFAULT_TIME, side: 'random', level: 'normal' },
+    rules: (
+      <ul>
+        <li>Hai người, Trắng đi trước. Chiếu hết Vua đối phương thì thắng.</li>
+        <li>Chạm hoặc kéo quân để đi. Chạm vào quân nào thì các ô đi được sẽ sáng lên, kèm lời nhắc cách đi của quân đó.</li>
+        <li>Có nhập thành (đi Vua hai ô về phía Xe), bắt tốt qua đường, phong cấp khi tốt tới hàng cuối.</li>
+        <li>Mỗi bên có đồng hồ riêng, đi xong một nước được cộng thêm vài giây. Hết giờ là thua, trừ khi đối thủ không còn đủ quân để chiếu hết.</li>
+        <li>Chưa tới lượt vẫn đặt trước được một nước. Tới lượt, nếu nước đó còn hợp lệ thì quân tự đi.</li>
+        <li>Tự động hoà khi hết nước đi mà không bị chiếu, thế cờ lặp lại ba lần, 50 nước không ăn quân và không đi tốt, hoặc hai bên không đủ quân.</li>
+        <li>Xin hoà và xin đi lại cần đối thủ đồng ý. Người vào thêm được ngồi xem.</li>
       </ul>
     ),
   },
@@ -601,8 +623,8 @@ function GameRoomView({
     if (!due || sentRef.current === tag) return
     sentRef.current = tag
     const s = state
-    // tỉ phú cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc
-    act(turn, kind === 'tiphu' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
+    // tỉ phú cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc; cờ vua cần để xử hết giờ
+    act(turn, kind === 'tiphu' || kind === 'covua' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
   }, [now, room, state, driver, kind, cfg, act, seq, present, conn])
 
   // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
@@ -743,6 +765,13 @@ function GameRoomView({
         conn.mutate((r) => {
           const s = cfg.def.normalize(r.g) as TPState
           r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now(), until: conn.now() + limit }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'covua')
+      w.__ccnSetClock = (ms: number) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as CVState
+          r.g = { ...s, clk: [ms, ms], t0: conn.now(), seq: s.seq + 1 }
           return r
         })
     w.__ccnBotMove = () => {
@@ -897,6 +926,8 @@ function GameRoomView({
       )
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
+    else if (kind === 'covua')
+      board = <CoVuaBoard state={state as CVState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CVAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1318,6 +1349,37 @@ function GameRoomView({
                     ))}
                   </select>
                 </label>
+              </div>
+            )}
+            {kind === 'covua' && (
+              <div className="gh-opts">
+                {(
+                  [
+                    ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
+                    ['Cầm Trắng', 'side', 'random', CV_SIDES],
+                    ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', 'normal', CV_LEVELS]] : []),
+                  ] as [string, string, string, [string, string][]][]
+                ).map(([label, key, def, choices]) => (
+                  <label key={key}>
+                    {label}
+                    <select
+                      value={String(room.opts[key] ?? def)}
+                      disabled={!isHost}
+                      onChange={(e) =>
+                        mutateLobby((r) => {
+                          r.opts = { ...r.opts, [key]: e.target.value }
+                          return r
+                        })
+                      }
+                    >
+                      {choices.map(([v, text]) => (
+                        <option key={v} value={v}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
               </div>
             )}
             {kind === 'datbom' && (

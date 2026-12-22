@@ -1,0 +1,243 @@
+// Cờ Vua: ván đấu 2 người có đồng hồ, xin hoà, xin đi lại, đầu hàng. Trạng thái là JSON thuần.
+// Thế cờ hiện tại nằm ở fen; moves là toàn bộ nước đi (ký hiệu "e2e4", cách nhau bằng dấu cách)
+// để dựng lại bàn cờ, xét lặp thế và đi lại.
+import type { GameDef } from '../types'
+import { think, quickScore, type Level } from './ai'
+import { START, canMate, deadDraw, fromUci, inCheck, legal, make, parseFen, posKey, toFen, toUci, type Pos, type Side } from './engine'
+
+export type CVEnd = '' | 'mate' | 'time' | 'resign' | 'agree' | 'stale' | 'repeat' | 'fifty' | 'dead' | 'timedead'
+export type CVAsk = 'draw' | 'undo'
+export const EMOTES = ['👏', '😎', '🤔', '😱', '😭', '🔥', '🙏', '☕']
+
+export type CVAction =
+  | { t: 'mv'; m: string; now: number }
+  | { t: 'tick'; now: number }
+  | { t: 'resign' }
+  | { t: 'ask'; what: CVAsk }
+  | { t: 'reply'; ok: boolean; now: number }
+  | { t: 'emo'; e: number; now: number }
+
+export interface CVState {
+  v: 1
+  white: number // ghế cầm Trắng
+  black: number
+  fen: string
+  moves: string
+  clk: [number, number] // mili giây còn lại lúc bắt đầu lượt: Trắng, Đen
+  inc: number // mili giây được cộng sau mỗi nước
+  t0: number // lúc đồng hồ của lượt này bắt đầu chạy
+  level: Level
+  ask: { seat: number; what: CVAsk } | null
+  asked: [number, number] // số nước đã đi lúc mỗi bên xin lần cuối, để không xin liên tục
+  no: number // ghế vừa bị từ chối lời xin, -1 nếu không có
+  end: CVEnd
+  win: number // ghế thắng, -1 nếu hoà hoặc chưa xong
+  emo: { seat: number; e: number; at: number }[]
+  seq: number
+}
+
+export const TIMES: { id: string; name: string; min: number; inc: number }[] = [
+  { id: '3+2', name: '3 phút, cộng 2 giây mỗi nước', min: 3, inc: 2 },
+  { id: '5+3', name: '5 phút, cộng 3 giây mỗi nước', min: 5, inc: 3 },
+  { id: '10+5', name: '10 phút, cộng 5 giây mỗi nước', min: 10, inc: 5 },
+  { id: '20+10', name: '20 phút, cộng 10 giây mỗi nước', min: 20, inc: 10 },
+]
+export const DEFAULT_TIME = '10+5'
+export const LEVELS: [Level, string][] = [['easy', 'Dễ'], ['normal', 'Vừa'], ['hard', 'Khó']]
+export const SIDES: [string, string][] = [['random', 'Bốc thăm'], ['host', 'Chủ phòng'], ['guest', 'Đối thủ']]
+/** Chờ mọi người nhìn thấy bàn cờ rồi đồng hồ mới chạy */
+const INTRO = 3000
+const EMO_GAP = 1200
+
+export const moveList = (s: CVState) => (s.moves ? s.moves.split(' ') : [])
+export const sideToMove = (s: CVState): Side => (s.fen.split(' ')[1] === 'b' ? -1 : 1)
+export const seatOf = (s: CVState, side: Side) => (side > 0 ? s.white : s.black)
+export const sideOf = (s: CVState, seat: number): Side | 0 => (seat < 0 ? 0 : seat === s.white ? 1 : seat === s.black ? -1 : 0)
+export const turn = (s: CVState) => (s.end ? -1 : seatOf(s, sideToMove(s)))
+export const other = (s: CVState, seat: number) => (seat === s.white ? s.black : s.white)
+
+/** Thời gian còn lại của một bên */
+export function clockOf(s: CVState, side: Side, now: number): number {
+  const left = s.clk[side > 0 ? 0 : 1]
+  return s.end || sideToMove(s) !== side ? left : Math.max(0, left - Math.max(0, now - s.t0))
+}
+export const deadline = (s: CVState) => (s.end ? 0 : s.t0 + s.clk[sideToMove(s) > 0 ? 0 : 1])
+
+/** Đi lại từ đầu, trả thế cờ và số lần mỗi thế đã xuất hiện */
+function replay(moves: string[]): { p: Pos; seen: Map<string, number> } {
+  const p = parseFen(START)
+  const seen = new Map([[posKey(p), 1]])
+  for (const u of moves) {
+    make(p, fromUci(u))
+    const k = posKey(p)
+    seen.set(k, (seen.get(k) || 0) + 1)
+  }
+  return { p, seen }
+}
+
+export function newState(seats: number[], rnd: () => number, o: Record<string, unknown> = {}): CVState {
+  const [a, b] = seats
+  const host = seats.includes(o.host as number) ? (o.host as number) : a
+  const guest = host === a ? b : a
+  const hostWhite = o.side === 'host' || (o.side !== 'guest' && rnd() < 0.5)
+  const time = TIMES.find((x) => x.id === o.time) || TIMES.find((x) => x.id === DEFAULT_TIME)!
+  return {
+    v: 1,
+    white: hostWhite ? host : guest,
+    black: hostWhite ? guest : host,
+    fen: START,
+    moves: '',
+    clk: [time.min * 60_000, time.min * 60_000],
+    inc: time.inc * 1000,
+    t0: (typeof o.now === 'number' ? o.now : Date.now()) + INTRO,
+    level: LEVELS.some(([l]) => l === o.level) ? (o.level as Level) : 'normal',
+    ask: null,
+    asked: [-1, -1],
+    no: -1,
+    end: '',
+    win: -1,
+    emo: [],
+    seq: 0,
+  }
+}
+
+function finish(s: CVState, end: CVEnd, win = -1): CVState {
+  return { ...s, end, win, ask: null }
+}
+
+/** Bên đang đi hết giờ: thua, trừ khi đối phương không còn đủ quân để chiếu hết */
+function flag(s: CVState): CVState {
+  const side = sideToMove(s)
+  const clk: [number, number] = [...s.clk]
+  clk[side > 0 ? 0 : 1] = 0
+  const foe = -side as Side
+  return canMate(parseFen(s.fen), foe) ? finish({ ...s, clk }, 'time', seatOf(s, foe)) : finish({ ...s, clk }, 'timedead')
+}
+
+export function apply(s0: CVState, seat: number, a: CVAction): CVState | null {
+  if (!a || typeof a !== 'object') return null
+  const s: CVState = { ...s0, seq: s0.seq + 1 }
+  if (a.t === 'emo') {
+    // hết ván vẫn thả cảm xúc được
+    if (!sideOf(s, seat) || !EMOTES[a.e] || typeof a.now !== 'number') return null
+    const mine = s.emo.find((x) => x.seat === seat)
+    if (mine && a.now - mine.at < EMO_GAP) return null
+    return { ...s, emo: [...s.emo.filter((x) => x.seat !== seat), { seat, e: a.e, at: a.now }] }
+  }
+  if (s.end) return null
+  if (a.t === 'tick') return typeof a.now === 'number' && a.now >= deadline(s) ? flag(s) : null
+  const mySide = sideOf(s, seat)
+  if (!mySide) return null
+  const mi = mySide > 0 ? 0 : 1
+  const list = moveList(s)
+
+  if (a.t === 'resign') return finish(s, 'resign', other(s, seat))
+
+  if (a.t === 'ask') {
+    if (s.ask || s.asked[mi] === list.length) return null
+    if (a.what === 'undo' ? !canUndo(s, seat) : a.what !== 'draw') return null
+    const asked: [number, number] = [...s.asked]
+    asked[mi] = list.length
+    return { ...s, ask: { seat, what: a.what }, asked, no: -1 }
+  }
+
+  if (a.t === 'reply') {
+    if (!s.ask || s.ask.seat === seat || typeof a.now !== 'number') return null
+    if (!a.ok) return { ...s, ask: null, no: s.ask.seat }
+    if (s.ask.what === 'draw') return finish(s, 'agree')
+    // đi lại: lùi tới trước nước gần nhất của người xin; giờ đã dùng thì không trả
+    const side = sideToMove(s)
+    const clk: [number, number] = [...s.clk]
+    clk[side > 0 ? 0 : 1] = Math.max(1000, clockOf(s, side, a.now))
+    const back = list.slice(0, list.length - (turn(s) === s.ask.seat ? 2 : 1))
+    return { ...s, fen: toFen(replay(back).p), moves: back.join(' '), clk, t0: Math.max(a.now, s.t0), ask: null, asked: [-1, -1], no: -1 }
+  }
+
+  if (a.t !== 'mv' || typeof a.m !== 'string' || typeof a.now !== 'number' || turn(s) !== seat) return null
+  const p = parseFen(s.fen)
+  const m = legal(p).find((x) => toUci(x) === a.m)
+  if (!m) return null
+  const left = clockOf(s, mySide, a.now)
+  if (left <= 0) return flag(s)
+  make(p, m)
+  const clk: [number, number] = [...s.clk]
+  clk[mi] = left + s.inc
+  const moves = [...list, a.m]
+  const n: CVState = {
+    ...s,
+    fen: toFen(p),
+    moves: moves.join(' '),
+    clk,
+    t0: Math.max(a.now, s.t0),
+    // lời xin hoà của người vừa đi vẫn còn hiệu lực; mọi lời xin khác coi như bỏ qua
+    ask: s.ask && s.ask.what === 'draw' && s.ask.seat === seat ? s.ask : null,
+    no: -1,
+  }
+  if (!legal(p).length) return inCheck(p) ? finish(n, 'mate', seat) : finish(n, 'stale')
+  if (deadDraw(p)) return finish(n, 'dead')
+  if (p.half >= 100) return finish(n, 'fifty')
+  if ((replay(moves).seen.get(posKey(p)) || 0) >= 3) return finish(n, 'repeat')
+  return n
+}
+
+/** Người này đã đi ít nhất một nước để xin đi lại */
+export function canUndo(s: CVState, seat: number): boolean {
+  return !s.end && !!sideOf(s, seat) && moveList(s).length >= (turn(s) === seat ? 2 : 1)
+}
+
+export function bot(s: CVState, seat: number, rnd: () => number, now: number = Date.now()): CVAction {
+  if (s.end) return { t: 'tick', now }
+  if (s.ask && s.ask.seat !== seat) {
+    if (s.ask.what === 'undo') return { t: 'reply', ok: true, now }
+    const p = parseFen(s.fen)
+    const mine = quickScore(p) * (turn(s) === seat ? 1 : -1)
+    return { t: 'reply', ok: mine < -150 || (moveList(s).length > 60 && mine < 60), now }
+  }
+  if (turn(s) !== seat) return { t: 'tick', now }
+  const { p, seen } = replay(moveList(s))
+  const m = think(p, s.level, rnd, seen)
+  return m ? { t: 'mv', m: toUci(m), now } : { t: 'tick', now }
+}
+
+export function result(s: CVState): number[] | null {
+  if (!s.end) return null
+  return s.win === s.black ? [s.black, s.white] : [s.white, s.black]
+}
+
+const num = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d)
+const vals = (x: unknown): unknown[] => (Array.isArray(x) ? x : x && typeof x === 'object' ? Object.values(x) : [])
+const pair = (x: unknown, d: number): [number, number] => {
+  const o = (x || {}) as Record<number, unknown>
+  return [num(o[0], d), num(o[1], d)]
+}
+
+export function normalize(raw: unknown): CVState {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const ask = r.ask as { seat?: unknown; what?: unknown } | undefined
+  return {
+    v: 1,
+    white: num(r.white, 0),
+    black: num(r.black, 1),
+    fen: typeof r.fen === 'string' ? r.fen : START,
+    moves: typeof r.moves === 'string' ? r.moves : '',
+    clk: pair(r.clk, 0),
+    inc: num(r.inc, 0),
+    t0: num(r.t0, 0),
+    level: LEVELS.some(([l]) => l === r.level) ? (r.level as Level) : 'normal',
+    ask: ask && typeof ask.seat === 'number' ? { seat: ask.seat, what: ask.what === 'undo' ? 'undo' : 'draw' } : null,
+    asked: pair(r.asked, -1),
+    no: num(r.no, -1),
+    end: typeof r.end === 'string' ? (r.end as CVEnd) : '',
+    win: num(r.win, -1),
+    emo: vals(r.emo).flatMap((x) => {
+      const e = x as { seat?: unknown; e?: unknown; at?: unknown } | null
+      return e && typeof e.seat === 'number' && typeof e.e === 'number' ? [{ seat: e.seat, e: e.e, at: num(e.at, 0) }] : []
+    }),
+    seq: num(r.seq, 0),
+  }
+}
+
+export const CoVua: GameDef<CVState, CVAction> = {
+  id: 'covua', name: 'Cờ Vua', minPlayers: 2, maxPlayers: 2,
+  newState, normalize, turn, apply, bot, result,
+}
