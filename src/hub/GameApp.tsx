@@ -42,7 +42,7 @@ import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVEL
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
-import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
+import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import { BanBi, BanBiBoard, DEFAULT_TURNS, TURN_CHOICES, deadline as biDeadline, type BBiAction, type BBiState } from '../games/banbi'
 import { DEFAULT_ROUNDS as XD_ROUNDS, ROUND_CHOICES as XD_ROUND_CHOICES, XiDach, XiDachBoard, type XDAction, type XDState } from '../games/xidach'
@@ -425,12 +425,15 @@ const KINDS: Record<GameKind, KindCfg> = {
     defaults: { rounds: BN_ROUNDS },
     rules: (
       <ul>
-        <li>Mỗi vòng cả phòng cùng bắn vào một tấm bia, mỗi người 3 mũi tên trong 24 giây, không phải chờ lượt.</li>
+        <li>Trận đấu xen hai kiểu vòng: vòng bắn bia và vòng Đấu bóng bay. Vòng cuối luôn là Đấu bóng bay, mọi điểm nhân đôi.</li>
         <li>Nhấn giữ vào sân để kéo cung, rê chuột hoặc ngón tay để ngắm, thả ra để bắn. Bàn phím: giữ phím cách, ngắm bằng phím mũi tên. Muốn thôi thì bấm Esc.</li>
-        <li>Thả khi vòng ngắm vừa chuyển xanh là lúc tay vững nhất. Thả non thì tên rơi thấp, giữ lâu quá thì tay mỏi và rung.</li>
-        <li>Nhìn cờ và số gió để ngắm lệch về phía ngược gió. Bia đang chạy thì ngắm đón đầu.</li>
-        <li>Trúng tâm được 10 điểm, ra tới mép còn 1 điểm. Cắm sát mũi tên của người khác là chẻ tên, thưởng thêm 3 điểm. Vòng cuối điểm vòng bia nhân đôi.</li>
-        <li>Bắn được 9 hoặc 10 thì có một con gà, bắn xong cả 3 mũi cũng được một con, giữ tối đa 2 con. Thả gà vào ai thì người đó bị che mắt và rung tay vài giây. Bị thả gà thì chạm vào gà (hoặc phím X) để đuổi; đuổi thật nhanh thì gà bay ngược về người thả.</li>
+        <li>Đấu bóng bay: mỗi người giữ 3 quả bóng và có 12 mũi tên trong 40 giây. Bắn nổ bóng của người khác được 5 điểm, người bị nổ mất 2 điểm. Mất hết bóng thì lát sau có lại 3 quả.</li>
+        <li>Thấy tên bay tới thì bấm nút Né (phím Q và E), né trúng lúc được 2 điểm. Đang kéo cung mà né thì phải kéo lại từ đầu.</li>
+        <li>Bắn trả người vừa bắn nổ bóng mình được thưởng 3 điểm. Người dẫn đầu lúc vào vòng đội 👑, ai bắn nổ bóng người đó được thưởng 2 điểm.</li>
+        <li>Bắn bia: 3 mũi trong 20 giây, trúng tâm được 10 điểm, ra tới mép còn 1 điểm. Cắm sát mũi tên của người khác là chẻ tên, thưởng thêm 3 điểm.</li>
+        <li>Thả khi vòng ngắm vừa chuyển xanh là lúc tay vững nhất, màu xanh chỉ giữ chừng một giây. Thả non thì tên rơi thấp, giữ lâu quá thì tay mỏi và rung.</li>
+        <li>Gió giật liên tục, nhìn cờ và số gió rồi ngắm lệch về phía ngược gió. Bia đang chạy thì ngắm đón đầu.</li>
+        <li>Bắn bia được 8 điểm trở lên thì có một con gà, bắn xong cả 3 mũi cũng được một con, giữ tối đa 2 con. Thả gà vào ai thì người đó bị che mắt và rung tay vài giây. Bị thả gà thì chạm vào gà (hoặc phím X) để đuổi; đuổi thật nhanh thì gà bay ngược về người thả.</li>
         <li>Lúc xem bảng điểm, bấm Thách để rủ một người đấu tay đôi ở vòng sau. Người kia nhận kèo thì ai bắn ít điểm hơn phải đưa người kia 5 điểm.</li>
         <li>Lúc nào cũng ném được cà chua, hoa, tràng vỗ tay vào nhau: chọn món rồi chạm vào tên người đó.</li>
         <li>Hết các vòng, ai nhiều điểm nhất thì thắng. Bằng điểm thì ai trúng hồng tâm nhiều hơn xếp trên.</li>
@@ -863,22 +866,23 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       r.status = 'playing'
       return r
     })
-  // nhảy bao bố: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
-  const unknown = kind === 'baobo' && room?.status === 'lobby' && mySeat >= 0 && room.opts[knowsKey(myId)] !== true
+  // nhảy bao bố, bắn cung: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
+  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : ''
+  const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && room.opts[mark] !== true
   useEffect(() => {
     if (!unknown) return
     conn.mutate((r) => {
-      if (r.status !== 'lobby' || !r.seats.some((q) => q?.id === myId) || r.opts[knowsKey(myId)] === true) return
-      r.opts = { ...r.opts, [knowsKey(myId)]: true }
+      if (r.status !== 'lobby' || !r.seats.some((q) => q?.id === myId) || r.opts[mark] === true) return
+      r.opts = { ...r.opts, [mark]: true }
       return r
     })
-  }, [unknown, conn, myId])
+  }, [unknown, mark, conn, myId])
   // phòng do nút Chơi ngay mở
   const auto = room?.opts.auto === true
   const backToLobby = () =>

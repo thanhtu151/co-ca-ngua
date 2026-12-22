@@ -3,7 +3,9 @@ import {
   ARROWS, BanCung, DUEL_STAKE, HEN_MAX, HEN_MS, READY_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS, STAGES, TOY_MS,
   apply, bot, deadline, henOn, impact, newState, normalize, perfectAim, result, ringOf, stageOf, standings, sway, windAt,
   type BNState,
+  allKnow, knowsKey, shootMs,
 } from '../src/games/bancung/logic'
+import { DODGE, FLY_MS, POP, POP_LOSS, REFILL_MS, REVENGE, STEP_GAP, aimAt, balloonsAt, battlePoints, canStep, laneAt, replay } from '../src/games/bancung/battle'
 
 const T = 1_700_000_000_000
 const rng = (seed: number) => () => {
@@ -177,5 +179,123 @@ describe('bắn cung', () => {
   })
   it('GameDef: 2 đến 8 người', () => {
     expect([BanCung.minPlayers, BanCung.maxPlayers]).toEqual([2, 8])
+  })
+})
+
+/** Vòng đấu bóng của luật mới; hai người đầu chưa ai có điểm nên chưa ai đội vương miện */
+const battle = (players = [0, 1, 2]): BNState => ({ ...start(players, { x: true }), round: 2 })
+const fire = (s: BNState, by: number, to: number, e: number) => {
+  const a = aimAt(s, replay(s), by, to, e)!
+  return apply(s, by, { t: 'shoot', k: s.t0, n: s.shots[by].length, e, x: a.x, y: a.y, p: 1 }, Math.random)!
+}
+
+describe('bắn cung, luật mới', () => {
+  it('luật cũ giữ nguyên từng điểm, để tab cũ và tab mới chung phòng ra cùng kết quả', () => {
+    // số này tính từ mã trên main trước khi có luật mới; đổi số là làm lệch người đang chơi trên trang cũ
+    let h = 0
+    for (let g = 0; g < 6; g++) {
+      const r = rng(g + 1)
+      const bots = [0, 1, 3, 5]
+      let now = T
+      let a = newState(bots, r, { now, rounds: [3, 5, 7][g % 3], bots })
+      while (!result(a)) {
+        now += 350
+        for (const p of bots) {
+          const x = bot(a, p, r, now)
+          if (x.t !== 'tick') a = apply(a, p, x, r)!
+        }
+        a = apply(a, 0, { t: 'tick', now }, r) ?? a
+        h = [...JSON.stringify([a.round, a.phase, a.shots, a.total, a.stock, a.hens, a.duels])].reduce((v, c) => (Math.imul(v, 31) + c.charCodeAt(0)) | 0, h)
+      }
+    }
+    expect(h).toBe(-460639480)
+  })
+  it('chỉ chơi luật mới khi mọi người trong ván đều mở trang mới', () => {
+    const seats = [{ id: 'an-uid-1234567890abc' }, { id: 'binh' }, null, { id: 'bot2x', bot: true }]
+    expect(allKnow(seats, { [knowsKey('an-uid-1234567890abc')]: true })).toBe(false)
+    expect(allKnow(seats, { [knowsKey('an-uid-1234567890abc')]: true, [knowsKey('binh')]: true })).toBe(true)
+    expect(knowsKey('x'.repeat(40)).length).toBeLessThanOrEqual(24)
+    expect(start().x).toBeUndefined()
+    expect(start([0, 1], { x: true }).x).toBe(1)
+  })
+  it('bắn nổ bóng: người bắn được điểm, người bị bắn mất điểm, chỉ tính lúc tên tới nơi', () => {
+    const s = fire(battle(), 0, 1, 2000)
+    const evs = replay(s)
+    expect(evs[0]).toMatchObject({ kind: 'pop', by: 0, to: 1, pts: POP })
+    expect(battlePoints(evs, 0, 2000 + FLY_MS - 1)).toBe(0)
+    expect(battlePoints(evs, 0)).toBe(POP)
+    expect(balloonsAt(evs, 1, 9999).up.filter(Boolean)).toHaveLength(2)
+    const q = fire(s, 2, 1, 2300)
+    expect(battlePoints(replay(q), 1)).toBe(0) // không xuống dưới 0
+  })
+  it('né đúng lúc thì không mất bóng và được thưởng, dù tin né tới trước hay sau', () => {
+    const s = battle()
+    const step = { t: 'step' as const, k: s.t0, d: 1, e: 2500 }
+    const a = apply(fire(s, 0, 1, 2000), 1, step, Math.random)!
+    const b = fire(apply(s, 1, step, Math.random)!, 0, 1, 2000)
+    expect(replay(a)).toEqual(replay(b))
+    expect(replay(a)[0]).toMatchObject({ kind: 'dodge', to: 1, pts: DODGE })
+    // né xong mới bị nhắm thì vẫn trúng
+    expect(replay(fire(a, 2, 1, 4000)).at(-1)).toMatchObject({ kind: 'pop', to: 1 })
+  })
+  it('né có hồi chiêu và không ra khỏi ba ô', () => {
+    let s = battle()
+    for (const [d, e, ok] of [[1, 1000, true], [-1, 1000 + STEP_GAP - 1, false], [1, 1000 + STEP_GAP, false], [-1, 1000 + STEP_GAP, true]] as const) {
+      expect(canStep(s, 1, d, e)).toBe(ok)
+      const n = apply(s, 1, { t: 'step', k: s.t0, d, e }, Math.random)
+      expect(!!n).toBe(ok)
+      s = n ?? s
+    }
+    expect(laneAt(s, 1, 9999)).toBe(0)
+    expect(apply(start([0, 1], { x: true }), 0, { t: 'step', k: start().t0, d: 1, e: 1000 }, Math.random)).toBeNull() // vòng bia không né
+  })
+  it('trả đũa người vừa bắn mình được thưởng một lần', () => {
+    let s = fire(battle(), 0, 1, 1000)
+    s = fire(s, 1, 0, 1000 + FLY_MS + 50)
+    s = fire(s, 1, 0, 4000)
+    expect(replay(s).map((v) => [v.by, v.pts, v.revenge])).toEqual([[0, POP, false], [1, POP + REVENGE, true], [1, POP, false]])
+  })
+  it('hết bóng thì không bị bắn nữa, lát sau có lại ba quả', () => {
+    let s = battle()
+    for (const e of [1000, 2000, 3000]) s = fire(s, 0, 1, e)
+    const at = 3000 + FLY_MS
+    expect(aimAt(s, replay(s), 0, 1, at)).toBeNull()
+    expect(balloonsAt(replay(s), 1, at + REFILL_MS).up).toEqual([true, true, true])
+  })
+  it('chốt vòng cộng điểm một lần, trận cuối nhân đôi, đi qua mạng vẫn nguyên', () => {
+    const s = { ...fire(battle(), 0, 1, 2000), round: 3 }
+    expect(normalize(wire(s))).toEqual(s)
+    expect(apply(s, 0, { t: 'tick', now: deadline(s) - 1 }, Math.random)).toBeNull()
+    const n = apply(s, 0, { t: 'tick', now: deadline(s) }, Math.random)!
+    expect(n.phase).toBe('show')
+    expect(n.total.slice(0, 3)).toEqual([POP * 2, 0, 0])
+    expect(POP_LOSS).toBeGreaterThan(0)
+  })
+  it('máy chơi trọn trận, có bắn trúng, có né, có trượt; mọi nước đều hợp lệ', () => {
+    const seen = { pop: 0, dodge: 0, miss: 0 }
+    for (const n of [2, 5, 8]) {
+      const bots = Array.from({ length: n }, (_, i) => i)
+      const r = rng(n)
+      let now = T
+      let s = newState(bots, r, { now, rounds: 5, bots, x: true })
+      while (!result(s)) {
+        now += 700
+        for (const p of bots) {
+          const a = bot(s, p, r, now)
+          if (a.t === 'tick') continue
+          const q = apply(s, p, a, r)
+          expect(q).toBeTruthy()
+          s = normalize(wire(q))
+        }
+        const q = apply(s, 0, { t: 'tick', now }, r)
+        if (q?.phase === 'show' && stageOf(s).battle) for (const v of replay(s)) seen[v.kind]++
+        s = q ?? s
+      }
+      expect(now - T).toBeLessThan(5 * (READY_MS + shootMs(stageOf(s)) + 3000 + SHOW_MS))
+    }
+    const all = seen.pop + seen.dodge + seen.miss
+    expect(seen.pop / all).toBeGreaterThan(0.25)
+    expect(seen.pop / all).toBeLessThan(0.55)
+    expect(seen.dodge).toBeGreaterThan(5)
   })
 })
