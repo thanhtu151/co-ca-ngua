@@ -20,7 +20,43 @@ export const GAMES: GameInfo[] = [
   { kind: 'vedoan', path: '/ve-doan', name: 'Vẽ Vời Đoán Ý', tagline: 'Một người vẽ, cả phòng đoán. Dân thiết kế vào đây', players: '2–8 người', emoji: '🎨', color: '#8A5CD1' },
 ]
 
-export function gameByPath(pathname: string): GameInfo | null {
+/** Đường dẫn riêng của cờ cá ngựa, dùng được trên mọi tên miền */
+export const CANGUA_PATH = '/co-ca-ngua'
+/** Đường dẫn sảnh, dùng được trên mọi tên miền */
+export const HUB_PATH = '/sanh'
+
+/**
+ * Tên miền sảnh: trang gốc '/' mở sảnh thay vì cờ cá ngựa.
+ * Tên miền cũ co-ca-ngua-*.vercel.app (bài Threads) và máy dev giữ '/' là cờ cá ngựa.
+ */
+export function isHubHost(hostname: string = location.hostname): boolean {
+  const h = hostname.toLowerCase()
+  if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]') return false
+  return !h.startsWith('co-ca-ngua')
+}
+
+/** Link tới một game, đúng với tên miền đang mở */
+export function gameHref(g: GameInfo): string {
+  return g.kind === 'cangua' && isHubHost() ? CANGUA_PATH : g.path
+}
+
+export type Route = { page: 'hub' } | { page: 'game'; info: GameInfo }
+
+export function routeFor(pathname: string, search = '', hostname?: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/'
-  return GAMES.find((g) => g.path === p) || null
+  const cangua = GAMES[0]
+  if (p === HUB_PATH) return { page: 'hub' }
+  if (p === CANGUA_PATH) return { page: 'game', info: cangua }
+  if (p === '/') {
+    // link mời cờ cá ngựa dạng /?room=… luôn vào phòng cờ
+    if (isHubHost(hostname) && !new URLSearchParams(search).get('room')) return { page: 'hub' }
+    return { page: 'game', info: cangua }
+  }
+  const g = GAMES.find((x) => x.path === p)
+  return g ? { page: 'game', info: g } : { page: 'game', info: cangua }
+}
+
+export function gameByPath(pathname: string): GameInfo | null {
+  const r = routeFor(pathname)
+  return r.page === 'game' ? r.info : null
 }

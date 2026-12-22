@@ -2,17 +2,20 @@ import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
-import { gameByPath } from './hub/games'
+import { routeFor } from './hub/games'
+import { HubHome } from './hub/HubHome'
 
-// Mỗi game một đường dẫn riêng; '/' vẫn là cờ cá ngựa (giữ link cũ)
+// Mỗi game một đường dẫn riêng. '/' là cờ cá ngựa trên tên miền cũ, là sảnh trên tên miền sảnh.
 const GameApp = lazy(() => import('./hub/GameApp').then((m) => ({ default: m.GameApp })))
-const info = gameByPath(location.pathname)
+const route = routeFor(location.pathname, location.search)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {info && info.kind !== 'cangua' ? (
+    {route.page === 'hub' ? (
+      <HubHome />
+    ) : route.info.kind !== 'cangua' ? (
       <Suspense fallback={<div className="loading">Đang tải…</div>}>
-        <GameApp info={info as typeof info & { kind: Exclude<typeof info.kind, 'cangua'> }} />
+        <GameApp info={route.info as typeof route.info & { kind: Exclude<typeof route.info.kind, 'cangua'> }} />
       </Suspense>
     ) : (
       <App />

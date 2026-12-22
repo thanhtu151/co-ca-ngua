@@ -51,3 +51,24 @@
   .gh-card { padding: 12px; border-radius: 18px; }
   .gh-seats { grid-template-columns: 1fr; }
 }
+
+/* Trang sảnh */
+.gh-strip-title a { color: inherit; text-decoration: none; }
+.gh-strip-title a:hover { text-decoration: underline; }
+.gh-hub { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 40px 14px 32px; }
+.gh-hub-head { text-align: center; margin: 8px auto 18px; max-width: 640px; }
+.gh-hub-head h1 { margin: 6px 0 4px; font-size: clamp(2rem, 6vw, 3rem); }
+.gh-hub-emojis { display: flex; justify-content: center; gap: 6px; font-size: 34px; }
+.gh-hub-emojis span { display: inline-block; animation: ghBob 2.4s ease-in-out infinite; }
+.gh-hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; width: min(980px, 100%); margin: 0 auto; }
+.gh-hub-card { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 22px; background: #fffaf0; color: #3a2412; text-decoration: none;
+  border: 3px solid #3a2412; box-shadow: 0 6px 0 color-mix(in srgb, var(--gc) 70%, #3a2412); transition: transform .15s, box-shadow .15s; }
+.gh-hub-card:hover, .gh-hub-card:focus-visible { transform: translateY(-3px); box-shadow: 0 9px 0 color-mix(in srgb, var(--gc) 70%, #3a2412); }
+.gh-hub-card:active { transform: translateY(2px); box-shadow: 0 3px 0 color-mix(in srgb, var(--gc) 70%, #3a2412); }
+.gh-hub-icon { flex: none; width: 64px; height: 64px; display: grid; place-items: center; font-size: 38px; border-radius: 20px; background: color-mix(in srgb, var(--gc) 20%, #fff); border: 2px solid color-mix(in srgb, var(--gc) 55%, #3a2412); }
+.gh-hub-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.gh-hub-text b { font-size: 1.15rem; }
+.gh-hub-text span { font-size: .9rem; color: #5a4632; }
+.gh-hub-text small { font-weight: 800; color: color-mix(in srgb, var(--gc) 80%, #3a2412); }
+.gh-hub-go { flex: none; padding: 8px 14px; border-radius: 999px; background: var(--gc); color: #fff; font-weight: 800; }
+@media (max-width: 480px) { .gh-hub-go { display: none; } .gh-hub-icon { width: 54px; height: 54px; font-size: 32px; } }
