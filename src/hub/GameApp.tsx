@@ -26,6 +26,8 @@ import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBStat
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
+import { CO_DEFAULT_NEED, CO_NEEDS, CuopCo, CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
+import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
@@ -253,6 +255,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Đánh mạnh: cầu cao thì phông sâu, cầu thấp thì hất bổng, đang nhảy thì đập. Đánh nhẹ: bỏ nhỏ sát lưới.</li>
         <li>Canh cầu vào đúng tầm rồi mới đánh, đủ 4 lần thì đầy lực, cú nhảy đập kế tiếp thành đập lửa, nhanh hơn hẳn.</li>
         <li>Chạm mốc 5, 11 hoặc 21 điểm và hơn 2 điểm thì thắng. Giằng co mãi thì ai tới 7, 15 hoặc 30 trước là thắng.</li>
+      </ul>
+    ),
+  },
+  cuopco: {
+    def: CuopCo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: () => 0, // trận chạy theo đồng hồ riêng trên bàn chơi
+    defaults: { need: CO_DEFAULT_NEED },
+    rules: (
+      <ul>
+        <li>Chia Đội Đỏ và Đội Xanh theo ghế ngồi, mỗi người mang một số. Đội ít người hơn thì có người mang hai, ba số.</li>
+        <li>Quản trò gọi số nào thì người mang số đó của hai đội chạy lên chỗ cắm cờ. Có lượt gọi hai số cùng lúc. Đè phím chạy trước tiếng gọi thì bị khựng nửa giây.</li>
+        <li>Giật cờ rồi chạy về sau vạch đội mình thì được 1 điểm. Đang cầm cờ mà bị chạm thì đội kia được 1 điểm.</li>
+        <li>Người cầm cờ chạy chậm hơn và không vọt được, nên hãy nhử cho bên kia vọt hụt rồi mới giật.</li>
+        <li>Có đồng đội cùng ở trên sân thì chuyền cờ được, mỗi lượt tối đa 2 lần.</li>
+        <li>Chưa tới số thì hò reo cho đồng đội mau vọt lại. Hò đủ 4 tiếng được ném một bao bột, ai bên kia dính là hắt xì, chạy chậm lại 1 giây. Thấy dấu tròn dưới chân thì né ngay.</li>
+        <li>Bấm câu trêu bất cứ lúc nào để chọc cho bên kia nóng ruột mà giật vội.</li>
+        <li>Rình nhau 8 giây chưa ai giật thì quản trò gọi thêm một số, nếu mỗi đội còn người. Quá 18 giây thì hết lượt, không ai có điểm.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để chạy, phím cách để giật cờ, vọt, chuyền, hò reo hoặc ném bột, F hoặc Enter để nhử, phím 1 tới 5 để trêu. Điện thoại: cần gạt bên trái, hai nút bên phải.</li>
       </ul>
     ),
   },
@@ -784,6 +807,7 @@ function GameRoomView({
 
   const cauArena = useCallback((rid: string) => conn.arena<CauMove, CauEv>(rid), [conn])
   const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
+  const coArena = useCallback((rid: string) => conn.arena<CoMove, CoEv>(rid), [conn])
 
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
@@ -908,7 +932,7 @@ function GameRoomView({
   const seatTotal = seatCount(kind, room.opts)
   const seatsShown = room.seats.slice(0, seatTotal)
   const solo = kind === 'keoco' && room.opts.mode === 'solo'
-  const teams = kind === 'keoco' || kind === 'caulong' // ghế chẵn lẻ là hai đội
+  const teams = kind === 'keoco' || kind === 'caulong' || kind === 'cuopco' // ghế chẵn lẻ là hai đội
   const filled = seatsShown.filter(Boolean).length
   // cầu lông: mấy người đầu lên sân, còn lại chờ
   const court = kind === 'caulong' ? courtSize(room.opts.mode) : MAX_GSEATS
@@ -1052,6 +1076,21 @@ function GameRoomView({
           arena={cauArena}
           clearArenas={clearArenas}
           onAction={(a: CLAction) => act(mySeat >= 0 ? mySeat : (state as CLState).players[0], a)}
+        />
+      )
+    else if (kind === 'cuopco')
+      board = (
+        <CuopCoBoard
+          state={state as CCState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={coArena}
+          clearArenas={clearArenas}
+          onAction={(a: CCAction) => act(mySeat >= 0 ? mySeat : (state as CCState).players[0], a)}
         />
       )
     else if (kind === 'tiphu')
@@ -1624,6 +1663,29 @@ function GameRoomView({
                 ))}
               </div>
             )}
+            {kind === 'cuopco' && (
+              <div className="gh-opts">
+                <label>
+                  Thắng trận khi
+                  <select
+                    value={Number(room.opts.need || CO_DEFAULT_NEED)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, need: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {CO_NEEDS.map((n) => (
+                      <option key={n} value={n}>
+                        được {n} điểm
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             {kind === 'masoi' && (
               <div className="gh-opts">
                 <label>
@@ -1721,7 +1783,7 @@ function GameRoomView({
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
-                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'caulong' ? ((state as CLState | null)?.players.includes(i) ? SIDE_COLORS[(state as CLState).team[i]] : '#8a7a66') : SEAT_COLORS[i] }}>
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'caulong' ? ((state as CLState | null)?.players.includes(i) ? SIDE_COLORS[(state as CLState).team[i]] : '#8a7a66') : kind === 'cuopco' ? SIDE_COLORS[(state as CCState | null)?.team[i] || 0] : SEAT_COLORS[i] }}>
                     ● <span>{s.name}</span>
                   </span>
                 ) : null,

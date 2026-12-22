@@ -27,7 +27,7 @@ import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 import { keepPresence } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -288,7 +288,7 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
   const arenas = new Set<string>()
-  const arenaRoot = kind === 'tatlon' ? 'glon' : kind === 'caulong' ? 'gcau' : 'gbomb'
+  const arenaRoot = kind === 'tatlon' ? 'glon' : kind === 'caulong' ? 'gcau' : kind === 'cuopco' ? 'gflag' : 'gbomb'
   const life = keepPresence(
     d,
     { room: 'grooms/' + code, presence: 'gpresence/' + code, seen: 'gseen/' + code },
