@@ -1,9 +1,13 @@
+import { useEffect } from 'react'
 import { Bunting } from '../App'
 import { GAMES, gameHref } from './games'
 import './hub.css'
 
 /** Trang sảnh: chọn game, mỗi game một link riêng */
 export function HubHome() {
+  useEffect(() => {
+    document.title = 'Xóm Game: chơi cùng cả phòng'
+  }, [])
   return (
     <div className="home gh-hub">
       <Bunting />
@@ -13,7 +17,7 @@ export function HubHome() {
             <span key={g.kind} style={{ animationDelay: `${i * 0.25}s` }}>{g.emoji}</span>
           ))}
         </div>
-        <h1>Sảnh Trò Chơi</h1>
+        <h1>Xóm Game</h1>
         <p className="sub">Rủ cả phòng vào chơi chung. Tạo phòng, gửi link, vậy là xong.</p>
       </header>
       <div className="gh-hub-grid">

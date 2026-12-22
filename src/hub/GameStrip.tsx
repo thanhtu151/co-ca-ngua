@@ -4,9 +4,9 @@ import './hub.css'
 /** Dải chuyển nhanh sang các game khác trong sảnh */
 export function GameStrip({ current }: { current: GameInfo['kind'] }) {
   return (
-    <nav className="gh-strip" aria-label="Sảnh trò chơi">
+    <nav className="gh-strip" aria-label="Xóm Game">
       <div className="gh-strip-title">
-        <a href={isHubHost() ? '/' : HUB_PATH}>Sảnh trò chơi</a>
+        <a href={isHubHost() ? '/' : HUB_PATH}>🏡 Xóm Game · xem tất cả game</a>
       </div>
       <div className="gh-strip-row">
         {GAMES.filter((g) => g.kind !== current).map((g) => (
