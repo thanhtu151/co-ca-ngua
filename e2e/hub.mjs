@@ -326,6 +326,122 @@ async function playTug(mode, n, bots) {
   for (const P of pages) await P.context().close()
 }
 
+/** Người chơi tự động cho Nhảy Bao Bố: đọc đường đua rồi nhấn giữ, thả bằng down/up thật trên trang */
+function hopper(P, down, up, { late = 90, throws } = {}) {
+  let on = true
+  const seen = { hops: 0, thrown: 0 }
+  const done = (async () => {
+    while (on) {
+      const b = await P.evaluate(() => { const r = window.__ccnRace?.(); return r && { el: r.el, ready: r.ready, from: r.from, hz: r.hz, gifts: r.track.baskets, m: r.m, k: r.k } }).catch(() => null)
+      if (!b || b.el < 0 || b.from >= 60) { await sleep(120); continue }
+      if (b.el < b.ready) { await sleep(Math.min(200, b.ready - b.el + 5)); continue }
+      if (throws && (await throws())) seen.thrown++
+      let y = b.from + 2.75
+      const gift = b.gifts.find((g) => g > b.from + 1 && g < b.from + 2.9)
+      if (gift) y = gift
+      for (let j = 0; j < 3; j++) {
+        const h = b.hz.find(([p, q]) => y > p - 0.3 && y < q + 0.3)
+        if (!h) break
+        if (h[1] + 0.35 < b.from + 3.1) y = h[1] + 0.35
+        else { y = Math.max(b.from + 0.6, h[0] - 0.4); break }
+      }
+      await sleep(late)
+      const want = (y - b.from - 0.5) / 2.7
+      await down()
+      // canh theo đồng hồ của chính trang để không lệch vì máy chậm
+      await P.evaluate((w) => new Promise((ok) => { const t = Date.now(); const f = () => { const c = window.__ccnRace().charge; if (c >= w - 0.02 || Date.now() - t > 2500) ok(); else setTimeout(f, 4) }; f() }), want).catch(() => {})
+      await up()
+      seen.hops++
+      await sleep(60)
+    }
+  })()
+  return Object.assign(() => ((on = false), done.then(() => seen)), { seen })
+}
+
+/** Nhảy Bao Bố: 3 người (bàn phím, chuột, điện thoại nhỏ cảm ứng) + máy */
+async function playSacks(bots, rounds) {
+  const label = `baobo-${3 + bots}`
+  log(`== ${label} ==`)
+  const { A, others } = await setup('/nhay-bao-bo', 3, -1, 2)
+  const [B, C] = others
+  for (let i = 0; i < bots; i++) { await A.locator(`.gh-seat >> nth=${3 + i} >> text=Thêm máy`).click(); await sleep(350) }
+  await A.selectOption('.gh-opts select >> nth=0', String(rounds))
+  await sleep(400)
+  await A.screenshot({ path: `${OUT}/${label}-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const race = (P) => P.evaluate(() => window.__ccnRace?.())
+  const until = async (P, f, m, ms = 15000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { const b = await race(P); if (b && f(b)) return b; await sleep(60) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  await until(A, (b) => b.el > -2600, 'đếm ngược')
+  await A.screenshot({ path: `${OUT}/${label}-ready.png` })
+  await A.focus('.chat-form input') // đang gõ chat lúc xuất phát thì phím vẫn nhảy được
+  const small = await C.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.bb-field canvas', '.bb-jump', '.bb-throw'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), `${label}: đường đua và nút nằm trọn trong điện thoại 360×640 ` + JSON.stringify(small.slice(1)))
+  await until(A, (b) => b.el > 60, 'xuất phát')
+  const cdp = await C.context().newCDPSession(C)
+  const jb = await C.locator('.bb-jump').boundingBox()
+  const tb = await C.locator('.bb-throw').boundingBox()
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const cv = await B.locator('.bb-field canvas').boundingBox()
+  await B.mouse.move(cv.x + cv.width / 2, cv.y + cv.height / 2)
+  const thrower = (P, act) => async () => { if (await P.locator('.bb-throw:not(:disabled)').count()) { await act(); return true } }
+  const stops = [
+    hopper(A, () => A.keyboard.down('Space'), () => A.keyboard.up('Space'), { throws: thrower(A, () => A.keyboard.press('ArrowRight')) }),
+    hopper(B, () => B.mouse.down(), () => B.mouse.up(), { late: 260 }),
+    hopper(C, () => touch('touchStart', [{ x: jb.x + 60, y: jb.y + 50, id: 1 }]), () => touch('touchEnd', []), { late: 330, throws: thrower(C, () => C.touchscreen.tap(tb.x + tb.width / 2, tb.y + tb.height / 2)) }),
+  ]
+  await until(A, (b) => b.x[0] > 3 && b.x[1] > 3 && b.x[2] > 3, 'cả ba nhảy được')
+  assert(true, `${label}: nhảy được bằng phím cách, chuột và cảm ứng`)
+  assert(!(await A.inputValue('.chat-form input')).trim(), `${label}: phím nhảy không lọt vào ô chat`)
+  const T = Date.now() + 25000
+  let peel = null, shots = 0
+  while (Date.now() < T && !(peel && shots > 2)) {
+    const b = await race(A)
+    if (!b || b.el > 26000) break
+    if (b.charge > 0.55 && shots < 3) { shots++; await A.screenshot({ path: `${OUT}/${label}-play${shots}.png` }); await C.screenshot({ path: `${OUT}/${label}-play${shots}-small.png` }) }
+    if (!peel) for (const [p, m] of Object.entries(b.m)) if (m.p?.length) peel = { by: +p, ...m.p[0] }
+    if (peel && shots < 9) { shots = 9; await sleep(250); await A.screenshot({ path: `${OUT}/${label}-peel.png` }) }
+    await sleep(120)
+  }
+  assert(peel, `${label}: có người ném vỏ chuối ` + JSON.stringify(peel))
+  const other = await until(B, (b) => b.m[peel.by].p?.length, 'vỏ chuối tới máy B')
+  assert(other.m[peel.by].p[0].x === peel.x, `${label}: máy khác thấy vỏ chuối cùng chỗ`)
+  const [xa, xb] = await Promise.all([race(A), race(B)])
+  assert(Object.keys(xa.x).every((p) => Math.abs(xa.x[p] - xb.x[p]) < 3.4), `${label}: hai máy thấy mọi người gần cùng chỗ ` + JSON.stringify([xa.x, xb.x]))
+  // mở lại trang giữa chặng vẫn chạy tiếp từ chỗ cũ
+  if (bots < 3 && xb.x[1] < 50 && !(await groom(A)).g.last?.k) {
+    const at = (await race(B)).from
+    await B.reload()
+    const back = await until(B, (b) => b.from > 0, 'B mở lại trang', 20000)
+    assert(back.from >= at - 0.01, `${label}: mở lại trang giữa chặng vẫn ở chỗ cũ (${at} → ${back.from})`)
+  }
+  const end = Date.now() + 200_000
+  let r, shot = false
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (!shot && r.g.phase !== 'race') { shot = true; await sleep(900); await A.screenshot({ path: `${OUT}/${label}-result.png` }); await C.screenshot({ path: `${OUT}/${label}-result-small.png` }) }
+    if (r.status === 'over') break
+    await sleep(200)
+  }
+  const hops = await Promise.all(stops.map((f) => f()))
+  log('  số lần nhảy, ném:', JSON.stringify(hops), 'về đích:', JSON.stringify(r.g.last.f), 'điểm:', JSON.stringify(r.g.pts))
+  assert(r.status === 'over' && r.g.round === rounds, `${label}: xong ${rounds} chặng`)
+  assert(r.g.last.f[0] > 0, `${label}: người chơi về đích`)
+  assert((await A.evaluate(() => scrollY)) === 0, `${label}: phím nhảy không làm cuộn trang`)
+  await sleep(1000)
+  const all = await Promise.all([A, B, C].map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(all[0].g)), `${label}: mọi máy cùng kết quả`)
+  await A.screenshot({ path: `${OUT}/${label}-over.png` })
+  await C.screenshot({ path: `${OUT}/${label}-over-small.png` })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(C)).status === 'lobby', `${label}: về phòng chờ`)
+  for (const P of [A, B, C]) await P.context().close()
+}
+
 /** Nối Từ: gõ thật ở lượt chính và dây phụ, từ sai, vật phẩm, cà chua, duyệt từ lạ, hồn ma, hết ván */
 async function playWords() {
   log('== Nối Từ ==')
@@ -1000,6 +1116,10 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'keoco') {
     await Promise.all([playTug('solo', 2, 0), playTug('team', 3, 3)])
     await playTug('solo', 4, 0)
+  }
+  if (!process.env.ONLY || process.env.ONLY === 'baobo') {
+    await playSacks(1, 1)
+    await playSacks(5, 3)
   }
   if (!process.env.ONLY || process.env.ONLY === 'noitu') await playWords()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()

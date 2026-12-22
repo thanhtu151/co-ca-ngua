@@ -22,6 +22,7 @@ import {
 } from '../games/giandiep'
 import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
+import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -138,6 +139,25 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Phải đổi phím thì lần nhấn mới được tính. Nhấn càng nhanh càng khoẻ, tới 8 lần/giây là hết mức nên không cần đập phím. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
         <li>Tới nhịp “Dô ta!” lực của mọi người được nhân 1,5 trong 2 giây.</li>
         <li>Khi đấu đội, lực tính trung bình cả đội, nên đội ít người hơn vẫn có cơ hội.</li>
+      </ul>
+    ),
+  },
+  baobo: {
+    def: BaoBo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => bbDeadline(s as BBState),
+    defaults: { rounds: 3 },
+    rules: (
+      <ul>
+        <li>Mỗi chặng dài 60 mét, ai về trước được nhiều điểm hơn. Hết các chặng, ai nhiều điểm nhất thì vô địch.</li>
+        <li>Nhấn giữ phím cách (hoặc giữ nút trên điện thoại) để lấy đà rồi thả ra để nhảy. Giữ càng lâu nhảy càng xa, nhưng quá vạch đỏ thì ngã.</li>
+        <li>Mỗi giây chỉ cần nhấn khoảng một lần. Đập phím liên tục chỉ nhảy được bước ngắn, chậm hơn hẳn.</li>
+        <li>Nhấn lại đúng lúc vừa chạm đất thì được tính đúng nhịp, lần sau lấy đà nhanh hơn. Đúng nhịp liên tiếp thì càng nhanh.</li>
+        <li>Rơi vào vũng bùn thì mất hơn một giây để bò lên. Lỡ ngã thì nhấn vài cái để vùng dậy sớm.</li>
+        <li>Đáp trúng giỏ quà thì được vỏ chuối. Bấm phím → để ném xuống trước mặt người ngay phía trước bạn; đang dẫn đầu thì ném người bám sát nhất.</li>
+        <li>Khi có người về đích, mọi người còn 12 giây để về theo. Không kịp về thì chặng đó không có điểm.</li>
       </ul>
     ),
   },
@@ -480,6 +500,9 @@ function GameRoomView({
     })
   }, [room, conn, myId, myName, kind])
 
+  // giữ nguyên mảng khi danh sách không đổi, vì bàn chơi dùng nó trong vòng lặp hoạt cảnh
+  const absentKey = room ? room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : [])).join() : ''
+  const absentSeats = useMemo(() => (absentKey ? absentKey.split(',').map(Number) : []), [absentKey])
   const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
   const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
   const isHost = room?.hostId === myId
@@ -570,6 +593,10 @@ function GameRoomView({
   const getNow = useCallback(() => conn.now(), [conn])
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
+
+  // nhảy bao bố
+  const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
+  const sendRun = useCallback((seat: number, m: Parameters<GameConn['sendRun']>[1]) => conn.sendRun(seat, m), [conn])
 
   // đặt bom: mỗi hiệp một đường riêng
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
@@ -716,6 +743,21 @@ function GameRoomView({
           onPulls={onPulls}
           sendPull={sendPull}
           onAction={(a: KCAction) => act(mySeat, a)}
+        />
+      )
+    else if (kind === 'baobo')
+      board = (
+        <BaoBoBoard
+          state={state as BBState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          onRuns={onRuns}
+          sendRun={sendRun}
+          onAction={(a: BBAction) => act(mySeat >= 0 ? mySeat : (state as BBState).players[0], a)}
         />
       )
     else if (kind === 'noitu')
@@ -1081,6 +1123,29 @@ function GameRoomView({
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={n}>
                         thắng {n} hiệp
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'baobo' && (
+              <div className="gh-opts">
+                <label>
+                  Số chặng
+                  <select
+                    value={Number(room.opts.rounds || 3)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 3, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n} chặng
                       </option>
                     ))}
                   </select>
