@@ -62,6 +62,10 @@ export const sfx = {
     tone(1540, 0.2, 'square', 0.025 * vol, 0.09)
     tone(1960, 0.16, 'triangle', 0.05 * vol, 0.17)
   },
+  /** Cười khúc khích */
+  giggle(vol = 1) {
+    for (let i = 0; i < 4; i++) tone(i % 2 ? 980 : 1180, 0.07, 'triangle', 0.07 * vol, i * 0.1)
+  },
   whoosh() {
     for (let i = 0; i < 4; i++) tone(520 - i * 70, 0.06, 'sine', 0.05, i * 0.035)
   },
