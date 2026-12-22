@@ -3,6 +3,8 @@ import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync } from 'node:fs'
 const BASE = (process.env.BASE || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const OUT = 'e2e/shots/hub'
+// tên và link game bài đổi hệ lấy từ mã nguồn, đổi tên không phải sửa ở đây
+const HOMOT = Object.fromEntries([...readFileSync('src/games/homot/name.ts', 'utf8').matchAll(/HOMOT_(\w+) = '([^']+)'/g)].map((m) => [m[1], m[2]]))
 mkdirSync(OUT, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
@@ -1298,11 +1300,13 @@ try {
   await H.goto(BASE + '/')
   assert(await H.locator('.gh-strip a[href="/o-an-quan"]').count(), 'trang cờ cá ngựa có link sang sảnh')
   await H.goto(BASE + '/ho-mot')
-  assert((await H.textContent('h1')).includes('Hô Một'), 'link riêng /ho-mot mở đúng game')
+  assert((await H.textContent('h1')).includes(HOMOT.NAME), 'link cũ /ho-mot vẫn mở đúng game')
+  await H.goto(BASE + HOMOT.PATH)
+  assert((await H.textContent('h1')).includes(HOMOT.NAME), `link riêng ${HOMOT.PATH} mở đúng game`)
   await H.screenshot({ path: `${OUT}/homot-home.png` })
   await H.context().close()
   if (!process.env.ONLY || process.env.ONLY === 'oanquan') await playTurnBased('/o-an-quan', 'oanquan')
-  if (!process.env.ONLY || process.env.ONLY === 'homot') await playTurnBased('/ho-mot', 'homot')
+  if (!process.env.ONLY || process.env.ONLY === 'homot') await playTurnBased(HOMOT.PATH, 'homot')
   if (!process.env.ONLY || process.env.ONLY === 'baucua') await playTurnBased('/bau-cua', 'baucua', 2, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '5') })
   if (!process.env.ONLY || process.env.ONLY === 'baucua' || process.env.ONLY === 'baucua-tay') await playBauCuaHands()
   if (!process.env.ONLY || process.env.ONLY === 'masoi') await playTurnBased('/ma-soi', 'masoi', 3, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '60') })

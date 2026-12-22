@@ -1,4 +1,4 @@
-// Kiểm thử luật game "Hô Một!" + fuzz bằng bot
+// Kiểm thử luật game "Bài đổi hệ!" + fuzz bằng bot
 import { describe, expect, it } from 'vitest'
 import {
   HoMot, TOTAL_CARDS, apply, bot, cardPoints, fullDeck, matches, newState, normalize, result, turn,
@@ -46,7 +46,7 @@ function stripEmpty(x: unknown): unknown {
 
 const countAll = (s: HMState) => s.hands.reduce((a, h) => a + h.length, 0) + s.draw.length + s.discard.length
 
-describe('Hô Một — bộ bài và chia bài', () => {
+describe('Bài đổi hệ — bộ bài và chia bài', () => {
   it('bộ bài 108 lá, không trùng', () => {
     const d = fullDeck()
     expect(d).toHaveLength(TOTAL_CARDS)
@@ -65,7 +65,7 @@ describe('Hô Một — bộ bài và chia bài', () => {
   })
 })
 
-describe('Hô Một — luật đánh', () => {
+describe('Bài đổi hệ — luật đánh', () => {
   it('khớp hệ hoặc khớp số/hành động; đa sắc luôn khớp', () => {
     const s = setup({ hands: {}, top: 'mai-7-a' })
     expect(matches(s, 'mai-2-a')).toBe(true)
@@ -160,7 +160,7 @@ describe('Hô Một — luật đánh', () => {
   })
 })
 
-describe('Hô Một — hô và bắt lỗi', () => {
+describe('Bài đổi hệ — hô và bắt lỗi', () => {
   it('hô khi còn 2 lá đúng lượt, hoặc 1 lá bất cứ lúc nào', () => {
     const s = setup({ hands: { 0: ['mai-1-a', 'mai-2-a'], 1: ['dao-1-a', 'dao-2-a'], 2: ['sen-1-a'] }, top: 'mai-7-a' })
     expect(apply(s, 1, { t: 'call' }, rnd)).toBeNull() // 2 lá nhưng chưa tới lượt
@@ -196,7 +196,7 @@ describe('Hô Một — hô và bắt lỗi', () => {
   })
 })
 
-describe('Hô Một — chồng bài', () => {
+describe('Bài đổi hệ — chồng bài', () => {
   it('trộn lại bài đã đánh khi hết chồng rút (giữ lá trên cùng)', () => {
     const s = setup({ hands: { 0: ['dao-8-a'] }, top: 'mai-7-a', draw: [] })
     const rest = fullDeck().filter((c) => c !== 'dao-8-a' && c !== 'mai-7-a')
@@ -221,7 +221,7 @@ describe('Hô Một — chồng bài', () => {
   })
 })
 
-describe('Hô Một — kết thúc và tính điểm', () => {
+describe('Bài đổi hệ — kết thúc và tính điểm', () => {
   it('hết bài thì thắng, xếp hạng theo điểm', () => {
     expect(cardPoints('mai-7-a')).toBe(7)
     expect(cardPoints('dao-skip-a')).toBe(20)
@@ -240,7 +240,7 @@ describe('Hô Một — kết thúc và tính điểm', () => {
   })
 })
 
-describe('Hô Một — normalize', () => {
+describe('Bài đổi hệ — normalize', () => {
   it('dựng lại từ dữ liệu Firebase thô', () => {
     const s = newState([1, 3], mkRnd(3))
     const raw = stripEmpty(JSON.parse(JSON.stringify(s)))
@@ -249,7 +249,7 @@ describe('Hô Một — normalize', () => {
   })
 })
 
-describe('Hô Một — fuzz bằng bot', () => {
+describe('Bài đổi hệ — fuzz bằng bot', () => {
   it('2.400 ván bot 2–4 người: bảo toàn 108 lá, luôn hợp lệ, luôn kết thúc', () => {
     const GAMES = 2400
     const seatSets = [[0, 1], [0, 2], [1, 3], [0, 1, 2], [1, 2, 3], [0, 2, 3], [0, 1, 2, 3]]

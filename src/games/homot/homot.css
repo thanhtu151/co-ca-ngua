@@ -1,4 +1,4 @@
-/* ---------- Hô Một! ---------- */
+/* ---------- Bài đổi hệ (homot) ---------- */
 .hm-root {
   --ink: #3a2a14;
   --cw: 80px; /* rộng lá bài trên bàn */
@@ -231,4 +231,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hm-ring, .hm-active .hm-tag, .hm-pulse, .hm-catch, .hm-drawpile.hm-can .hm-card:last-of-type { animation: none !important; }
+}
+
+/* Tên game dài: trên điện thoại chừa đủ chỗ cho nút Thoát, Mời bạn */
+@media (max-width: 480px) {
+  .gh-homot .topbar > .btn { flex: none; width: min-content; }
 }

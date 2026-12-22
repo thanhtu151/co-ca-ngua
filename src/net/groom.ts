@@ -1,4 +1,4 @@
-// Phòng chơi chung cho các game trong sảnh (Ô ăn quan, Hô Một, Vẽ Vời Đoán Ý).
+// Phòng chơi chung cho các game trong sảnh (Ô ăn quan, bài đổi hệ, Vẽ Vời Đoán Ý).
 // Mỗi game có thể dùng một Firebase project riêng (mỗi project gói miễn phí chịu ~100 kết nối cùng lúc):
 // đặt biến môi trường VITE_FB_<GAME>='{"apiKey":"...","databaseURL":"...",...}' (GAME = OANQUAN | HOMOT | VEDOAN).
 // Không đặt thì dùng chung project của cờ cá ngựa.

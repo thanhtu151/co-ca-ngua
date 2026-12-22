@@ -12,6 +12,7 @@ import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
 import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
+import { HOMOT_CALL } from '../games/homot/name'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
@@ -89,7 +90,7 @@ const KINDS: Record<GameKind, KindCfg> = {
       <ul>
         <li>Mỗi người 7 lá. Đánh lá cùng hệ (Mai, Đào, Trúc, Sen) hoặc cùng số/cùng chức năng với lá trên cùng.</li>
         <li>Bỏ lượt, Đổi chiều, Thêm 2; Lì xì cho chọn hệ; Pháo +4 cho chọn hệ và người kế rút 4.</li>
-        <li>Không đánh được thì rút 1 lá. Còn 2 lá thì bấm “Hô Một!” trước khi đánh, quên hô mà bị bắt lỗi thì rút 2.</li>
+        <li>Không đánh được thì rút 1 lá. Còn 2 lá thì bấm “{HOMOT_CALL}” trước khi đánh, quên hô mà bị bắt lỗi thì rút 2.</li>
         <li>Ai hết bài trước thì thắng; những người còn lại xếp theo điểm bài trên tay.</li>
       </ul>
     ),
