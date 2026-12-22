@@ -11,7 +11,7 @@ let ok = true
 const assert = (c, m) => { if (!c) { ok = false; throw new Error('SAI: ' + m) } else log('  ✓', m) }
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--mute-audio'] })
 async function player(name, vp = { width: 1280, height: 860 }, touch = false) {
-  const ctx = await browser.newContext({ viewport: vp, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
+  const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: Number(process.env.DSF) || 1, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`))
   p.on('console', (m) => m.type() === 'error' && !/favicon|fonts|firebase-public|ERR_|net::/.test(m.text()) && errors.push(`[${name}] ${m.text()}`))
@@ -312,6 +312,144 @@ async function playTug(mode, n, bots) {
   for (const P of pages) await P.context().close()
 }
 
+/** Đoán Bài Hát: gõ đàn bằng phím và cảm ứng, tiếng tới máy kia, xếp emoji, đoán, chọn nhanh, có máy chơi cùng */
+async function playSongs() {
+  log('== Đoán Bài Hát ==')
+  const { A, others } = await setup('/doan-nhac', 2, -1, 1)
+  const B = others[0]
+  // đo độ lớn âm thanh thật sự phát ra loa
+  for (const P of [A, B]) await P.evaluate(() => {
+    const conn = AudioNode.prototype.connect
+    window.__peak = 0
+    AudioNode.prototype.connect = function (to, ...r) {
+      if (to instanceof AudioDestinationNode) {
+        const an = this.context.createAnalyser()
+        conn.call(this, an)
+        const buf = new Float32Array(an.fftSize)
+        setInterval(() => { an.getFloatTimeDomainData(buf); for (const x of buf) window.__peak = Math.max(window.__peak, Math.abs(x)) }, 20)
+      }
+      return conn.call(this, to, ...r)
+    }
+  })
+  await A.locator('.gh-seat >> nth=2 >> text=Thêm máy').click()
+  await sleep(400)
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await A.selectOption('.gh-opts select >> nth=1', '45')
+  await A.screenshot({ path: `${OUT}/doannhac-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const g = async () => (await groom(A)).g
+  const until = async (f, m, ms = 20000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { const s = await g(); if (s && f(s)) return s; await sleep(150) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  const small = (P, m) => P.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1).then((x) => assert(x, m))
+  // --- lượt 1: An gõ đàn bằng bàn phím
+  await until((s) => s.phase === 'choose' && s.performer === 0, 'An chọn bài')
+  await sleep(700)
+  await A.screenshot({ path: `${OUT}/doannhac-choose.png` })
+  await B.screenshot({ path: `${OUT}/doannhac-wait-phone.png` })
+  await A.locator('.dn-opt.dn-tune >> nth=0 >> text=Nghe thử').click()
+  await sleep(1200)
+  assert(await A.evaluate(() => window.__peak > 0.05), 'nhạc: nghe thử phát ra tiếng')
+  assert(await B.evaluate(() => window.__peak === 0), 'nhạc: nghe thử không lọt sang máy khác')
+  await A.locator('.dn-opt.dn-tune >> nth=0 >> text=Chọn bài này').click()
+  let s = await until((x) => x.phase === 'play', 'bắt đầu diễn')
+  await A.waitForSelector('.dn-keys')
+  for (let i = 0; i < 14; i++) { await A.keyboard.press('asdfgh'[i % 6]); await sleep(230) }
+  await A.locator('.dn-voices >> text=Mèo').click()
+  for (let i = 0; i < 4; i++) { await A.locator('.dn-keys button').nth(i).click(); await sleep(230) }
+  await sleep(1300)
+  await A.screenshot({ path: `${OUT}/doannhac-play.png` })
+  await B.screenshot({ path: `${OUT}/doannhac-listen-phone.png` })
+  assert((await A.locator('.dn-notes span').count()) === 12 && (await B.locator('.dn-notes span').count()) === 12, 'nhạc: máy kia thấy đủ nốt')
+  const seq = (P) => P.evaluate(() => [...document.querySelectorAll('.dn-notes span')].map((x) => x.style.top + x.textContent).join())
+  assert((await seq(A)) === (await seq(B)), 'nhạc: hai máy cùng giai điệu, cùng tiếng đàn')
+  assert(await B.evaluate(() => window.__peak > 0.05), 'nhạc: điện thoại phát ra tiếng đàn của người kia')
+  await small(B, 'nhạc: màn nghe không tràn ngang trên điện thoại nhỏ')
+  const titleOf = async (id) => (await A.textContent('.dn-song')) || id
+  const title = await titleOf(s.song)
+  await B.fill('.dn-side input', 'sai bét')
+  await B.press('.dn-side input', 'Enter')
+  await until((x) => x.feed.some((f) => f.text === 'sai bét'), 'đoán sai hiện cho cả phòng')
+  await B.fill('.dn-side input', title)
+  await B.press('.dn-side input', 'Enter')
+  s = await until((x) => x.got[1] > 0, 'đoán đúng')
+  assert(s.scores[1] > 25 && s.scores[0] >= 20, `nhạc: đoán đúng "${title}", cả hai có điểm`)
+  // chờ máy đoán hoặc hết giờ
+  await until((x) => x.phase === 'reveal', 'công bố', 50000)
+  await sleep(700)
+  assert((await A.locator('.dn-main').boundingBox()).width > 700, 'nhạc: màn công bố giữ nguyên bố cục')
+  await A.screenshot({ path: `${OUT}/doannhac-reveal.png` })
+  // --- lượt 2: Bình dùng điện thoại, xếp emoji nếu có, không thì chạm phím đàn
+  await until((x) => x.phase === 'choose' && x.performer === 1, 'Bình chọn bài', 15000)
+  await sleep(600)
+  await B.screenshot({ path: `${OUT}/doannhac-choose-phone.png` })
+  await small(B, 'nhạc: màn chọn bài không tràn ngang')
+  await B.locator('.dn-opt.dn-emoji >> nth=0 >> text=Chọn bài này').tap()
+  await B.waitForSelector('.dn-emo')
+  await B.locator('.dn-sug button >> nth=0').tap()
+  await B.locator('.dn-sug button >> nth=1').tap()
+  await B.locator('.dn-grid button >> nth=3').tap()
+  await until((x) => Object.values(x.clue || {}).length === 3, 'emoji tới phòng')
+  await sleep(500)
+  assert((await A.locator('.dn-clue span').count()) === 3, 'nhạc: người đoán thấy 3 hình')
+  await B.screenshot({ path: `${OUT}/doannhac-emoji-phone.png`, fullPage: true })
+  await A.screenshot({ path: `${OUT}/doannhac-emoji.png` })
+  // chọn nhanh
+  await A.waitForSelector('.dn-choices button', { timeout: 40000 })
+  await A.screenshot({ path: `${OUT}/doannhac-pick.png` })
+  s = await g()
+  if (s.phase === 'play') {
+    await A.locator('.dn-choices button').nth(Object.values(s.choices).indexOf(s.song)).click()
+    await until((x) => x.got[0] === 25, 'chọn nhanh đúng')
+    assert(true, 'nhạc: chọn nhanh đúng được 25 điểm')
+  }
+  // --- lượt 3: máy làm nhạc công, tự đàn hoặc tự xếp hình
+  await until((x) => x.phase === 'play' && x.performer === 2, 'máy diễn', 40000)
+  await sleep(4500)
+  assert((await A.locator('.dn-notes span, .dn-clue span').count()) >= 2, 'nhạc: máy tự diễn được')
+  await A.screenshot({ path: `${OUT}/doannhac-bot.png` })
+  await A.getByRole('button', { name: /Bỏ qua lượt này/ }).click()
+  await until((x) => x.phase === 'reveal', 'bỏ qua')
+  await A.getByRole('button', { name: /Sang lượt tiếp/ }).click()
+  // --- vòng 2: điện thoại chạm phím đàn; mở lại trang giữa lượt vẫn chơi tiếp
+  await until((x) => x.phase === 'choose' && x.performer === 0 && x.round === 2, 'vòng 2')
+  await A.getByRole('button', { name: /Bỏ qua lượt này/ }).click()
+  await until((x) => x.phase === 'reveal', 'bỏ qua')
+  await A.getByRole('button', { name: /Sang lượt tiếp/ }).click()
+  await until((x) => x.phase === 'choose' && x.performer === 1, 'Bình lượt 2')
+  if (await B.locator('.dn-opt.dn-tune').count()) {
+    await B.locator('.dn-opt.dn-tune >> nth=0 >> text=Chọn bài này').tap()
+    await B.waitForSelector('.dn-keys')
+    const kb = await B.locator('.dn-keys').boundingBox()
+    assert(kb.y >= 0 && kb.y + kb.height <= 640, 'nhạc: phím đàn nằm trọn trong màn hình điện thoại nhỏ')
+    for (let i = 0; i < 9; i++) { await B.locator('.dn-keys button').nth(i % 6).tap(); await sleep(150) }
+    await sleep(1400)
+    assert((await A.locator('.dn-notes span').count()) === 9, 'nhạc: chạm phím đàn trên điện thoại, mỗi chạm đúng một nốt')
+    await B.screenshot({ path: `${OUT}/doannhac-play-phone.png` })
+    const before = await seq(B)
+    await B.reload()
+    await B.waitForSelector('.dn-keys', { timeout: 15000 })
+    await sleep(800)
+    assert((await seq(B)) === before, 'nhạc: mở lại trang giữa lượt vẫn giữ các nốt đã đàn')
+  }
+  const end = Date.now() + 3 * 60000
+  let r
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    const b = A.getByRole('button', { name: /Bỏ qua lượt này|Sang lượt tiếp/ })
+    if (await b.count()) await b.click({ timeout: 1000 }).catch(() => {})
+    await sleep(500)
+  }
+  assert(r.status === 'over', 'nhạc: hết ván')
+  await sleep(1200)
+  assert(JSON.stringify((await groom(A)).g) === JSON.stringify((await groom(B)).g), 'nhạc: hai máy cùng kết quả')
+  await A.screenshot({ path: `${OUT}/doannhac-over.png` })
+  await A.context().close(); await B.context().close()
+}
+
 try {
   // trang chủ cờ cá ngựa có dải sảnh, link sang game khác
   const H = await player('home')
@@ -330,6 +468,7 @@ try {
     await Promise.all([playTug('solo', 2, 0), playTug('team', 3, 3)])
     await playTug('solo', 4, 0)
   }
+  if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {
   ok = false

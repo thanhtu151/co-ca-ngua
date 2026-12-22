@@ -14,6 +14,7 @@ import { GameStrip } from './GameStrip'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
+import { DoanNhac, DoanNhacBoard, deadline as dnDeadline, type DNAction, type DNState } from '../games/doannhac'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -21,6 +22,7 @@ const BOT_NAMES = ['Máy Cam', 'Máy Đỏ', 'Máy Xanh', 'Máy Tím', 'Máy Lam
 
 interface KindCfg {
   timed?: (s: unknown) => number // hạn chót pha hiện tại (game tính giờ)
+  botEveryMs?: number // hỏi máy đều đặn kể cả khi phòng không có gì mới (máy tự canh giờ để đoán)
   defaults?: GRoom['opts']
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   def: GameDef<any, any>
@@ -107,6 +109,24 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Nhấn liên tục càng nhanh thì lực càng mạnh. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
         <li>Tới nhịp “Dô ta!” lực của mọi người được nhân 1,5 trong 2 giây.</li>
         <li>Khi đấu đội, lực tính trung bình cả đội, nên đội ít người hơn vẫn có cơ hội.</li>
+      </ul>
+    ),
+  },
+  doannhac: {
+    def: DoanNhac,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => dnDeadline(s as DNState),
+    botEveryMs: 2500,
+    defaults: { rounds: 2, playSeconds: 60, deck: 'mix' },
+    rules: (
+      <ul>
+        <li>Mỗi lượt một người làm nhạc công, chọn 1 trong 3 bài rồi diễn cho cả phòng đoán.</li>
+        <li>Bài gõ đàn: gõ phím nào cũng ra đúng nốt kế tiếp, nhạc công chỉ cần giữ nhịp. Đổi được tiếng đàn, sáo, kèn, mèo.</li>
+        <li>Bài emoji: nhạc công xếp các hình để diễn tả tên bài.</li>
+        <li>Người đoán gõ tên bài, không cần dấu. Đoán càng nhanh càng nhiều điểm; nhạc công được 20 điểm cho mỗi người đoán đúng.</li>
+        <li>Gần cuối lượt có 4 đáp án để chọn nhanh lấy 25 điểm, nhưng chỉ được chọn một lần.</li>
       </ul>
     ),
   },
@@ -416,6 +436,7 @@ function GameRoomView({
     act(turn, cfg.def.bot(s, turn, Math.random))
   }, [now, room, state, driver, kind, cfg, act, seq, present])
 
+  const botPulse = cfg.botEveryMs ? Math.floor(now / cfg.botEveryMs) : 0
   // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
   useEffect(() => {
     if (!cfg.timed || !driver || !room || room.status !== 'playing' || !state) return
@@ -427,12 +448,21 @@ function GameRoomView({
       })
     }, 1200)
     return () => clearTimeout(t)
-  }, [cfg, driver, room, state, act, conn])
+  }, [cfg, driver, room, state, act, conn, botPulse])
 
   // kéo co: các hàm giữ nguyên giữa những lần vẽ lại, vì bàn chơi dùng chúng trong vòng lặp hoạt cảnh
   const getNow = useCallback(() => conn.now(), [conn])
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
+
+  // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
+  const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
+  const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
+  const dn = kind === 'doannhac' ? (state as DNState | null) : null
+  const newSongAt = dn?.phase === 'choose' ? dn.t0 : 0
+  useEffect(() => {
+    if (newSongAt && driver && mySeat >= 0) conn.clearNotes()
+  }, [newSongAt, driver, mySeat, conn])
 
   // dọn nét vẽ của lượt trước
   const curKey = kind === 'vedoan' && state ? strokeKey(state as VDState) : ''
@@ -533,6 +563,19 @@ function GameRoomView({
           onPulls={onPulls}
           sendPull={sendPull}
           onAction={(a: KCAction) => act(mySeat, a)}
+        />
+      )
+    else if (kind === 'doannhac')
+      board = (
+        <DoanNhacBoard
+          state={state as DNState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          onNotes={onNotes}
+          sendNotes={sendNotes}
+          onAction={(a: DNAction) => act(mySeat, a)}
         />
       )
     else
@@ -702,6 +745,65 @@ function GameRoomView({
                         {n} giây
                       </option>
                     ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'doannhac' && (
+              <div className="gh-opts">
+                <label>
+                  Số vòng
+                  <select
+                    value={Number(room.opts.rounds || 2)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        {n} vòng
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Mỗi lượt
+                  <select
+                    value={Number(room.opts.playSeconds || 60)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, playSeconds: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[45, 60, 75].map((n) => (
+                      <option key={n} value={n}>
+                        {n} giây
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Kiểu bài
+                  <select
+                    value={String(room.opts.deck || 'mix')}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, deck: e.target.value }
+                        return r
+                      })
+                    }
+                  >
+                    <option value="mix">Trộn cả hai</option>
+                    <option value="tune">Chỉ gõ đàn</option>
+                    <option value="emoji">Chỉ xếp emoji</option>
                   </select>
                 </label>
               </div>
