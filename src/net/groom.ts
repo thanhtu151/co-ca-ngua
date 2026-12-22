@@ -10,6 +10,8 @@ import {
   ref,
   runTransaction,
   onChildAdded,
+  onChildChanged,
+  onChildRemoved,
   onValue,
   onDisconnect,
   set,
@@ -20,10 +22,11 @@ import {
   limitToLast,
   serverTimestamp,
   type Database,
+  type DataSnapshot,
 } from 'firebase/database'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'datbom'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -199,6 +202,14 @@ export interface GPull {
   f: number
 }
 
+/** Đặt bom: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom) */
+export interface GArena<M, E> {
+  onMoves(cb: (seat: number, m: M) => void): () => void
+  onEvents(cb: (all: (E & { id: string })[]) => void): () => void
+  move(seat: number, m: M): void
+  emit(e: E): void
+}
+
 /** Gói tiếng đàn (chỉ game đoán bài hát): k = mốc đầu lượt, v = tiếng đàn, n = nốt MIDI, t = ms từ đầu lượt */
 export interface GNotes {
   k: number
@@ -230,6 +241,10 @@ export interface GameConn {
   sendNotes(b: GNotes): void
   /** Xoá tiếng đàn của lượt trước */
   clearSounds(): void
+  /** Đặt bom: đường riêng cho hiệp rid, nằm ngoài phòng để mỗi tin chỉ vài chục byte */
+  arena<M extends object, E extends object>(rid: string): GArena<M, E>
+  /** Đặt bom: xoá dữ liệu các hiệp đã mở, trừ hiệp keep */
+  clearArenas(keep: string): void
   now(): number
   close(): void
 }
@@ -242,6 +257,7 @@ export function connectGame(kind: GameKind, code: string, myId: string): GameCon
   const errSubs = new Set<(m: string) => void>()
   const err = (e: unknown) => errSubs.forEach((f) => f(friendlyError(e)))
   const unsubs: (() => void)[] = []
+  const arenas = new Set<string>()
   unsubs.push(
     onValue(ref(d, '.info/connected'), (s) => {
       if (s.val() === true)
@@ -377,6 +393,40 @@ export function connectGame(kind: GameKind, code: string, myId: string): GameCon
     },
     clearSounds() {
       remove(ref(d, 'gnotes/' + code)).catch(() => {})
+    },
+    arena<M extends object, E extends object>(rid: string): GArena<M, E> {
+      arenas.add(rid)
+      const base = `gbomb/${code}/${rid}`
+      return {
+        onMoves(cb) {
+          const hear = (c: DataSnapshot) => c.val() && cb(Number(c.key), c.val())
+          const offs = [onChildAdded(ref(d, base + '/m'), hear, () => {}), onChildChanged(ref(d, base + '/m'), hear, () => {})]
+          return () => offs.forEach((f) => f())
+        },
+        onEvents(cb) {
+          const all = new Map<string, E & { id: string }>()
+          const tell = () => cb([...all.values()])
+          const offs = [
+            onChildAdded(ref(d, base + '/e'), (c) => (all.set(c.key!, { ...c.val(), id: c.key! }), tell()), () => {}),
+            // máy chủ từ chối sự kiện của mình thì gỡ ra
+            onChildRemoved(ref(d, base + '/e'), (c) => (all.delete(c.key!), tell()), () => {}),
+          ]
+          return () => offs.forEach((f) => f())
+        },
+        move(seat, m) {
+          set(ref(d, `${base}/m/${seat}`), m).catch(() => {})
+        },
+        emit(e) {
+          set(push(ref(d, base + '/e')), e).catch(() => {})
+        },
+      }
+    },
+    clearArenas(keep) {
+      for (const rid of arenas) {
+        if (rid === keep) continue
+        arenas.delete(rid)
+        remove(ref(d, `gbomb/${code}/${rid}`)).catch(() => {})
+      }
     },
     now() {
       return Date.now() + b.offset

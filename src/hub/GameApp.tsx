@@ -15,6 +15,8 @@ import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCActio
 import { MaSoi, MaSoiBoard, deadline as msDeadline, type MSAction, type MSState } from '../games/masoi'
 import { KeoCo, KeoCoBoard, SIDE_COLORS, SOLO_MAX, TEAM_NAMES, deadline as kcDeadline, type KCAction, type KCState } from '../games/keoco'
 import { DoanNhac, DoanNhacBoard, SoundCheck, deadline as dnDeadline, setAudioSession, wakeOnTouch, type DNAction, type DNState } from '../games/doannhac'
+import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBState } from '../games/datbom'
+import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import './hub.css'
 
 const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -109,6 +111,24 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Phải đổi phím thì lần nhấn mới được tính. Nhấn càng nhanh càng khoẻ, tới 8 lần/giây là hết mức nên không cần đập phím. Nhấn giữ vẫn kéo được nhưng tay mỏi, lực mất dần; thả ra một lúc thì hồi lại.</li>
         <li>Tới nhịp “Dô ta!” lực của mọi người được nhân 1,5 trong 2 giây.</li>
         <li>Khi đấu đội, lực tính trung bình cả đội, nên đội ít người hơn vẫn có cơ hội.</li>
+      </ul>
+    ),
+  },
+  datbom: {
+    def: DatBom,
+    seats: 4,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => dbDeadline(s as DBState),
+    defaults: { need: 2 },
+    rules: (
+      <ul>
+        <li>Chạy trong mê cung, đặt bom dưa hấu phá sọt tre và bẫy người khác. Ai còn lại cuối cùng thì thắng hiệp.</li>
+        <li>Máy tính: phím mũi tên hoặc W A S D để chạy, phím cách để đặt bom. Điện thoại: cần gạt bên trái, nút bom bên phải.</li>
+        <li>Bom nổ sau hơn 2 giây, nước dưa bắn theo bốn hướng, trúng quả khác thì nổ dây chuyền. Bom của mình cũng làm mình thua.</li>
+        <li>Sọt vỡ có thể rơi ra đồ: thêm bom, bắn xa hơn, dép chạy nhanh, nón lá đỡ một lần, đá được bom.</li>
+        <li>Từ 3 người, ai bị loại sẽ thành hồn ma chạy quanh sân và ném bom vào.</li>
+        <li>Sau 70 giây, gạch rơi dần từ ngoài vào trong, nên đừng núp mãi ở góc.</li>
       </ul>
     ),
   },
@@ -457,6 +477,10 @@ function GameRoomView({
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
 
+  // đặt bom: mỗi hiệp một đường riêng
+  const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
+  const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
+
   // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
   const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
   const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
@@ -573,6 +597,21 @@ function GameRoomView({
           onPulls={onPulls}
           sendPull={sendPull}
           onAction={(a: KCAction) => act(mySeat, a)}
+        />
+      )
+    else if (kind === 'datbom')
+      board = (
+        <DatBomBoard
+          state={state as DBState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : []))}
+          arena={arena}
+          clearArenas={clearArenas}
+          onAction={(a: DBAction) => act(mySeat >= 0 ? mySeat : (state as DBState).players[0], a)}
         />
       )
     else if (kind === 'doannhac')
@@ -888,6 +927,29 @@ function GameRoomView({
                     </option>
                   </select>
                 </label>
+                <label>
+                  Thắng trận khi
+                  <select
+                    value={Number(room.opts.need || 2)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, need: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {[1, 2, 3].map((n) => (
+                      <option key={n} value={n}>
+                        thắng {n} hiệp
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'datbom' && (
+              <div className="gh-opts">
                 <label>
                   Thắng trận khi
                   <select

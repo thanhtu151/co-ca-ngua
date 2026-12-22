@@ -64,7 +64,7 @@ groom = {
   ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
   "code": {".validate": "newData.isString()"},
-  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac)$/)"},
+  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|datbom)$/)"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
   "status": {".validate": "newData.isString() && newData.val().matches(/^(lobby|playing|over)$/)"},
@@ -82,6 +82,13 @@ groom = {
 # nhạc công của lượt đang diễn (đoán bài hát)
 gplayer = "auth != null && !data.exists() && newData.exists() && (" + " || ".join([f"(root.child('grooms/' + $code + '/g/performer').val() === {i} && root.child('grooms/' + $code + '/seats/{i}/id').val() === auth.uid)" for i in range(8)]) + ")"
 gturn = "root.child('grooms/' + $code + '/g/phase').val() === 'play' && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && newData.child('seat').val() === root.child('grooms/' + $code + '/g/performer').val()"
+
+# đặt bom: ghế nào do máy của người đó ghi; ghế máy hoặc ghế mất kết nối thì ai trong phòng cũng ghi thay được
+def bpilot(seat):
+    sid = "root.child('grooms/' + $code + '/seats/' + " + seat + " + '/id').val()"
+    return "(" + sid + " === auth.uid || (" + sid + " !== null && !root.child('gpresence/' + $code + '/' + " + sid + ").exists() && " + gmember("root.child('grooms/' + $code)") + "))"
+bround = "root.child('grooms/' + $code + '/g/rid').val() === $rid"
+btime = {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now - root.child('grooms/' + $code + '/g/t0').val() + 2000"}
 
 rules = {"rules": {
   ".read": False, ".write": False,
@@ -145,6 +152,23 @@ rules = {"rules": {
        "v": small(0, 9),
        "n": {"$i": {".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.isNumber() && newData.val() >= 36 && newData.val() <= 100"}},
        "t": {"$i": {".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"}},
+       "$o": no}}},
+  # đặt bom: m = tin di chuyển mới nhất của từng ghế, e = nhật ký sự kiện của hiệp (đã ghi thì không sửa được)
+  "gbomb": {"$code": {".read": "auth != null",
+     "$rid": {".write": "auth != null && !newData.exists() && " + gmember("root.child('grooms/' + $code)"),
+       ".validate": "$rid.length <= 16",
+       "m": {"$seat": {".write": "auth != null && newData.exists() && " + bround + " && " + bpilot("$seat"),
+         ".validate": "$seat.matches(/^[0-3]$/) && newData.hasChildren(['x', 'y', 'd', 'q', 'n', 'v', 't'])",
+         "x": small(-1, 13), "y": small(-1, 11), "d": small(-1, 3), "q": small(0, 1), "n": small(0, 1), "v": small(0, 9), "t": btime,
+         "$o": no}},
+       "e": {"$id": {".write": "auth != null && !data.exists() && newData.exists() && " + bround + " && " + bpilot("newData.child('s').val()"),
+         ".validate": "$id.length <= 24 && newData.hasChildren(['s', 't', 'y', 'c'])",
+         "s": small(0, 3), "t": btime,
+         "y": {".validate": "newData.isString() && newData.val().matches(/^[bkphd]$/)"},
+         "c": small(0, 142), "r": small(1, 7), "g": small(1, 1),
+         "b": {".validate": "newData.isString() && newData.val().length <= 24"},
+         "to": small(0, 142), "by": small(-1, 3),
+         "$o": no}},
        "$o": no}}},
   "chatlimit": {"$uid": {".write": "auth != null && $uid === auth.uid",
      ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 700)"}},
