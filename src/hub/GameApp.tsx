@@ -4,11 +4,12 @@ import { Bunting, ChatBox } from '../App'
 import { getItem, setItem } from '../storage'
 import { connectGame, createGameRoom, ensureGameAuth, MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
 import { friendlyError, onlineEnabled, type ChatMsg } from '../net/store'
+import { useAway, useLobby } from '../net/useLobby'
 import type { GameDef } from '../games/types'
 import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
 import { HoMot, HoMotBoard, type HMAction, type HMState } from '../games/homot'
-import { VD_USED_MAX, VeDoan, VeDoanBoard, deadline, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
+import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
 import { BauCua, BauCuaBoard, bankerModeOf, deadline as bcDeadline, type BCAction, type BCState } from '../games/baucua'
@@ -248,14 +249,23 @@ const KINDS: Record<GameKind, KindCfg> = {
   vedoan: {
     def: VeDoan,
     seats: 8,
-    bots: false,
+    bots: true,
     idleMs: 0,
     timed: (s) => deadline(s as VDState),
+    // máy tự canh giờ để đoán
+    botEveryMs: 700,
+    botDelayMs: 250,
     rules: (
       <ul>
         <li>Mỗi lượt một người chọn 1 trong 3 từ rồi vẽ, cả phòng gõ đáp án. Không cần gõ dấu.</li>
         <li>Đoán càng nhanh càng nhiều điểm; người vẽ được điểm theo số người đoán đúng.</li>
         <li>Gợi ý chữ cái hiện dần khi thời gian trôi. Ai cũng được vẽ ít nhất một lần mỗi vòng.</li>
+        <li>Thiếu người thì thêm máy. Máy vẽ bằng nét tay thật và cũng đoán khi bạn vẽ, nhưng luôn nhường người chơi đoán trước.</li>
+        <li>
+          Máy không nhìn được tranh, nó chỉ hẹn giờ để đoán. Tranh của máy trích từ{' '}
+          <a href="https://github.com/googlecreativelab/quickdraw-dataset" target="_blank" rel="noreferrer">Quick, Draw! của Google</a>, theo{' '}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">giấy phép CC BY 4.0</a>.
+        </li>
       </ul>
     ),
   },
@@ -288,7 +298,14 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
       setBusy(true)
       try {
         const uid = await ensureGameAuth(kind)
-        setRoom({ conn: connectGame(kind, code, uid), code, me: uid })
+        setRoom({ conn: connectGame(kind, code, uid, (old) => ({
+            ...old,
+            hostId: uid,
+            createdAt: Date.now(),
+            status: 'lobby',
+            seats: [{ id: uid, name: getName().trim() || 'Người chơi' }, ...Array(MAX_GSEATS - 1).fill(null)],
+            g: undefined,
+          })), code, me: uid })
         const url = new URL(location.href)
         url.searchParams.set('room', code)
         history.replaceState(null, '', url)
@@ -428,7 +445,9 @@ function GameRoomView({
   const cfg = KINDS[kind]
   const [room, setRoom] = useState<GRoom | null | undefined>(undefined)
   const [present, setPresent] = useState<Set<string>>(new Set())
-  const [chat, setChat] = useState<ChatMsg[]>([])
+  const [allChat, setChat] = useState<ChatMsg[]>([])
+  // phòng được làm mới thì không hiện tin nhắn của nhóm trước
+  const chat = useMemo(() => allChat.filter((m) => m.t >= (room?.resetAt ?? 0)), [allChat, room?.resetAt])
   const [pop, setPop] = useState<ChatMsg | null>(null)
   const [now, setNow] = useState(conn.now())
   const [connOk, setConnOk] = useState(true)
@@ -437,7 +456,6 @@ function GameRoomView({
   const [copied, setCopied] = useState(false)
   const [rawStrokes, setRawStrokes] = useState<{ key: string; data: unknown }[]>([])
   const lastChatId = useRef<string | null>(null)
-  const joined = useRef(false)
 
   useEffect(() => conn.subscribe(setRoom), [conn])
   useEffect(() => conn.onPresence(setPresent), [conn])
@@ -488,26 +506,16 @@ function GameRoomView({
   }, [pop])
   useEffect(() => (kind === 'vedoan' ? conn.onStrokes(setRawStrokes) : undefined), [conn, kind])
 
-  // tự vào ghế trống khi mở link (một lần, khi phòng đang chờ)
-  useEffect(() => {
-    if (!room || joined.current) return
-    joined.current = true
-    if (room.status !== 'lobby' || room.seats.some((s) => s?.id === myId)) return
-    conn.mutate((r) => {
-      if (r.status !== 'lobby' || r.seats.some((s) => s?.id === myId)) return
-      const i = r.seats.slice(0, seatCount(kind, r.opts)).findIndex((s) => !s)
-      if (i < 0) return
-      r.seats[i] = { id: myId, name: myName }
-      return r
-    })
-  }, [room, conn, myId, myName, kind])
-
   const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
   const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
   const isHost = room?.hostId === myId
   const hostPresent = room ? present.has(room.hostId) : false
   const seatedPresent = room ? [...present].filter((id) => room.seats.some((s) => s && s.id === id)).sort() : []
   const driver = hostPresent ? isHost : seatedPresent[0] === myId
+
+  const away = useAway(present, room ? [room.hostId, ...room.seats.flatMap((s) => (s && !s.bot ? [s.id] : []))] : [], now, connOk)
+  const hostAway = !isHost && !!room && away(room.hostId) > 3000
+  const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
 
   // áp dụng hành động lên trạng thái chung (mọi máy dùng cùng luật)
   const act = useCallback(
@@ -575,6 +583,7 @@ function GameRoomView({
     if (kind === 'noitu') loadDict().catch(() => {})
   }, [kind])
 
+  const vdInk = useRef(0)
   const botPulse = cfg.botEveryMs ? Math.floor(now / cfg.botEveryMs) : 0
   // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
   useEffect(() => {
@@ -582,12 +591,15 @@ function GameRoomView({
     const t = setTimeout(() => {
       room.seats.forEach((st, i) => {
         if (!st?.bot) return
-        const a = (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(state, i, Math.random, conn.now())
+        const a =
+          kind === 'vedoan'
+            ? botMove(state as VDState, i, Math.random, conn.now(), vdInk.current)
+            : (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(state, i, Math.random, conn.now())
         if (a && a.t !== 'tick') act(i, a)
       })
     }, cfg.botDelayMs ?? 1200)
     return () => clearTimeout(t)
-  }, [cfg, driver, room, state, act, conn, botPulse])
+  }, [cfg, kind, driver, room, state, act, conn, botPulse])
 
   // kéo co: các hàm giữ nguyên giữa những lần vẽ lại, vì bàn chơi dùng chúng trong vòng lặp hoạt cảnh
   const getNow = useCallback(() => conn.now(), [conn])
@@ -617,6 +629,7 @@ function GameRoomView({
 
   // dọn nét vẽ của lượt trước
   const curKey = kind === 'vedoan' && state ? strokeKey(state as VDState) : ''
+  const choosing = kind === 'vedoan' && (state as VDState | null)?.phase === 'choose'
   const strokes = useMemo(() => {
     if (kind !== 'vedoan') return [] as Stroke[]
     const out: Stroke[] = []
@@ -630,9 +643,27 @@ function GameRoomView({
   }, [rawStrokes, curKey, kind])
   useEffect(() => {
     if (kind !== 'vedoan' || !driver || !curKey) return
-    const old = rawStrokes.filter((it) => (it.data as { k?: string })?.k !== curKey).map((it) => it.key)
+    // lúc đang chọn từ thì bảng phải trống (ván trước huỷ giữa chừng có thể để lại nét trùng khoá)
+    const old = rawStrokes.filter((it) => choosing || (it.data as { k?: string })?.k !== curKey).map((it) => it.key)
     if (old.length) conn.removeStrokes(old)
-  }, [curKey, rawStrokes, driver, kind, conn])
+  }, [curKey, choosing, rawStrokes, driver, kind, conn])
+  useEffect(() => {
+    vdInk.current = inkOf(strokes)
+  }, [strokes])
+
+  // vẽ: tới lượt ghế máy thì máy điều khiển cầm bút thay
+  const vd = kind === 'vedoan' ? (state as VDState | null) : null
+  useBotArtist({
+    state: driver && vd && room?.status === 'playing' && room.seats[vd.drawer]?.bot ? vd : null,
+    strokes,
+    preload: kind === 'vedoan' && !!room?.seats.some((s) => s?.bot),
+    getNow,
+    add: (s) => conn.addStroke({ ...s, k: curKey }),
+    remove: (ids) => {
+      const set = new Set(ids)
+      conn.removeStrokes(rawStrokes.filter((it) => set.has(String((it.data as { id?: string })?.id))).map((it) => it.key))
+    },
+  })
 
   // vẽ: nhớ các từ đã ra trên máy này để ván sau (kể cả phòng sau) không lặp tới khi hết kho
   const vdUsed = kind === 'vedoan' && state ? (state as VDState).used : null
@@ -913,12 +944,13 @@ function GameRoomView({
                       <button
                         className="btn xs ghost"
                         title="Rời ghế"
-                        onClick={() =>
+                        onClick={() => {
+                          if (s.id === myId) stand()
                           mutateLobby((r) => {
                             r.seats[i] = null
                             return r
                           })
-                        }
+                        }}
                       >
                         ✕
                       </button>
@@ -1267,7 +1299,7 @@ function GameRoomView({
                 Bắt đầu
               </button>
             ) : (
-              <p className="muted center">Đang chờ chủ phòng bắt đầu…</p>
+              <p className="muted center">{hostAway ? 'Chủ phòng đang vắng. Phòng vẫn giữ chỗ và đợi chủ phòng quay lại.' : 'Đang chờ chủ phòng bắt đầu…'}</p>
             )}
             <div className="gh-invite">
               Mời đồng nghiệp: gửi link <code>{link.replace(/^https?:\/\//, '')}</code>
@@ -1298,6 +1330,7 @@ function GameRoomView({
                 Về phòng chờ, chơi ván mới
               </button>
             )}
+            {room.status === 'over' && hostAway && <p className="muted center">Chủ phòng đang vắng. Đợi chủ phòng quay lại để chơi ván mới.</p>}
             {room.status === 'playing' && isHost && <EndButton onEnd={backToLobby} />}
             <ChatBox chat={chat} myId={myId} onSend={sendChat} />
             <div className="gh-legend" aria-hidden>

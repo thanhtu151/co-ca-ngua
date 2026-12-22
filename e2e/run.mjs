@@ -107,26 +107,15 @@ async function testOnline() {
   await pc.done.catch(() => {})
   log('Chi đóng tab sau', pc.actions, 'thao tác')
   await C.context().close()
-  // chờ: lượt của Chi phải tự đi khi hết giờ
+  // vắng quá 10 giây thì máy đi thay, không phải chờ hết giờ từng lượt
   const t0 = Date.now()
-  let sawTimeout = false
-  while (Date.now() - t0 < 90000) {
+  while (Date.now() - t0 < 25000) {
     r = await roomOf(A)
-    if (r.game.log.some((l) => l.includes('Chi') && l.includes('hết thời gian'))) { sawTimeout = true; break }
-    if (r.game.phase === 'over') break
-    await sleep(1000)
+    if (r.seats[2].bot || r.game.phase === 'over') break
+    await sleep(500)
   }
-  assert(sawTimeout || r.game.phase === 'over', 'lượt người rớt mạng được tự đi khi hết giờ')
-  log('timeout tự đi cho người rớt mạng: OK')
-  // chủ phòng giao ghế Chi cho bot
-  if (r.game.phase !== 'over') {
-    const btn = A.locator('.pl', { hasText: 'Chi' }).locator('text=Giao cho máy')
-    await btn.waitFor({ timeout: 10000 })
-    await btn.click()
-    await sleep(800)
-    assert((await roomOf(B)).seats[2].bot, 'ghế Chi đã thành bot')
-    log('giao ghế cho bot: OK')
-  }
+  assert(r.seats[2].bot || r.game.phase === 'over', 'người rớt mạng được máy đi thay')
+  log('máy đi thay người rớt mạng: OK')
   // chơi tới khi có người thắng
   const end = Date.now() + 25 * 60000
   while (Date.now() < end) {

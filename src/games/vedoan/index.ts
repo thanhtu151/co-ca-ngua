@@ -3,5 +3,7 @@ export { VeDoan, VeDoan as default, deadline, strokeKey, remainingMs, USED_MAX a
 export type { VDAction, VDState, FeedItem, Phase } from './logic'
 export { chunkStroke, lastGroupOf, normalizeStroke, normalizeStrokes, simplify, strokeGroup } from './strokes'
 export type { Stroke, Tool } from './strokes'
+export { botMove, inkOf } from './bot'
+export { useBotArtist } from './useBotArtist'
 export { VeDoanBoard } from './Board'
 export type { VeDoanBoardProps } from './Board'
