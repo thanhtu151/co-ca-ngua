@@ -23,6 +23,7 @@ export const GAMES: GameInfo[] = [
   { kind: 'noitu', path: '/noi-tu', name: 'Nối Từ', tagline: 'Nối nhanh kẻo mất tim, chờ lượt vẫn nối để lấy đồ phá nhau', players: '2–8 người', emoji: '🐛', color: '#1F9E89' },
   { kind: 'datbom', path: '/dat-bom', name: 'Bom Dưa Hấu', tagline: 'Đặt bom phá sọt, bẫy nhau trong mê cung, thua rồi vẫn ném được', players: '2–4 người', emoji: '🍉', color: '#3E9B4F' },
   { kind: 'tatlon', path: '/tat-lon', name: 'Tạt Lon', tagline: 'Ném dép cho lon đổ, chạy lên nhặt dép kẻo bị người canh tóm', players: '2–6 người', emoji: '🥫', color: '#C2622D' },
+  { kind: 'banbi', path: '/ban-bi', name: 'Bắn Bi', tagline: 'Kéo lùi, ngắm chuẩn, bắn văng bi khỏi vòng là được lấy', players: '2–6 người', emoji: '🔮', color: '#3B7DD8' },
   { kind: 'masoi', path: '/ma-soi', name: 'Ma Sói Công Sở', tagline: 'Đêm xuống, ai là sói văn phòng? Bàn bạc rồi bỏ phiếu', players: '5–8 người', emoji: '🐺', color: '#3B3F8F' },
   { kind: 'giandiep', path: '/gian-diep', name: 'Ai Là Gián Điệp', tagline: 'Cả phòng chung một từ, có người lạc từ. Gợi ý khéo rồi lần ra!', players: '4–8 người', emoji: '🕵️', color: '#1F7F78' },
   { kind: 'vedoan', path: '/ve-doan', name: 'Vẽ Vời Đoán Ý', tagline: 'Một người vẽ, cả phòng đoán. Dân thiết kế vào đây', players: '2–8 người', emoji: '🎨', color: '#8A5CD1' },

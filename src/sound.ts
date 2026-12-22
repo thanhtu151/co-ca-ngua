@@ -62,6 +62,11 @@ export const sfx = {
     tone(1540, 0.2, 'square', 0.025 * vol, 0.09)
     tone(1960, 0.16, 'triangle', 0.05 * vol, 0.17)
   },
+  /** Hai viên bi thuỷ tinh chạm nhau */
+  marble(vol = 1) {
+    tone(2350 + Math.random() * 500, 0.07, 'triangle', 0.12 * vol)
+    tone(4100, 0.04, 'sine', 0.05 * vol)
+  },
   whoosh() {
     for (let i = 0; i < 4; i++) tone(520 - i * 70, 0.06, 'sine', 0.05, i * 0.035)
   },

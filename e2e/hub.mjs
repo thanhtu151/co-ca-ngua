@@ -771,6 +771,127 @@ async function playBombsDrop() {
   await B.context().close()
 }
 
+/** Bắn Bi: chuột, cảm ứng, phím; máy bắn; mở lại trang và chủ phòng rời đi giữa ván */
+const biNow = (P) => P.evaluate(() => window.__ccnBi?.())
+async function untilP(P, f, m, ms = 15000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { const r = await f(P); if (r) return r; await sleep(60) }
+  throw new Error('SAI: chờ ' + m)
+}
+async function playMarbles() {
+  log('== Bắn Bi: 2 người + 2 máy ==')
+  const { A, others } = await setup('/ban-bi', 2, -1, 1)
+  const B = others[0] // điện thoại nhỏ cảm ứng
+  for (const i of [2, 3]) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await sleep(500)
+  assert((await groom(B)).opts.turns === 4, 'bi: chủ phòng đổi số lượt')
+  await A.screenshot({ path: `${OUT}/banbi-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.bi-field canvas')
+  await B.waitForSelector('.bi-field canvas')
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.bi-field canvas', '.bi-spot'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'bi: sân và thanh đặt bi nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
+  const cdp = await B.context().newCDPSession(B)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const seen = new Set()
+  const shots = new Map() // lượt → [cú bắn trên A, trên B]
+  const end = Date.now() + 6 * 60000
+  let aShots = 0
+  while (Date.now() < end) {
+    const r = await groom(A)
+    if (r.status === 'over') break
+    const [a, b] = await Promise.all([biNow(A), biNow(B)])
+    if (a?.canAim) {
+      const seq = r.g.seq
+      if (aShots++ % 2 === 0) {
+        if (!seen.has('mouse')) {
+          await A.locator('.bi-spot input').fill('30')
+          assert(await A.locator('.bi-spot input').inputValue() === '30', 'bi: chọn được chỗ đặt bi')
+        }
+        const c = await A.locator('.bi-field canvas').boundingBox()
+        await A.mouse.move(c.x + c.width / 2, c.y + c.height * 0.6)
+        await A.mouse.down()
+        await A.mouse.move(c.x + c.width / 2 - 40, c.y + c.height * 0.6 + 170, { steps: 6 })
+        await sleep(120)
+        assertQuiet((await biNow(A)).aim.pow > 0.3, 'bi: kéo chuột ra lực')
+        if (!seen.has('mouse')) await A.screenshot({ path: `${OUT}/banbi-aim.png` })
+        await A.mouse.up()
+        seen.add('mouse')
+      } else {
+        const a0 = (await biNow(A)).aim.a
+        await A.keyboard.down('ArrowRight'); await sleep(200); await A.keyboard.up('ArrowRight')
+        assertQuiet((await biNow(A)).aim.a > a0 + 0.05, 'bi: phím xoay hướng')
+        await A.keyboard.press('Space')
+        seen.add('key')
+      }
+      await untilP(B, async (P) => (await groom(P)).g?.seq > seq, 'cú bắn của A tới máy B', 5000)
+    } else if (b?.canAim) {
+      const seq = r.g.seq
+      const c = await B.locator('.bi-field canvas').boundingBox()
+      const x = c.x + c.width / 2, y = c.y + c.height * 0.55
+      if (!seen.has('tap')) { // chạm nhẹ không được bắn
+        await touch('touchStart', [{ x, y, id: 1 }]); await touch('touchEnd', [])
+        await sleep(300)
+        assert((await biNow(B)).canAim && (await groom(B)).g.seq === seq, 'bi: chạm nhẹ thì không bắn')
+        seen.add('tap')
+      }
+      const y0 = await B.evaluate(() => scrollY)
+      await touch('touchStart', [{ x, y, id: 1 }])
+      for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: x + i * 3, y: y + i * 20, id: 1 }])
+      await sleep(120)
+      if (!seen.has('touch')) await B.screenshot({ path: `${OUT}/banbi-aim-phone.png` })
+      await touch('touchEnd', [])
+      assertQuiet((await B.evaluate(() => scrollY)) === y0, 'bi: kéo để ngắm không làm cuộn trang')
+      seen.add('touch')
+      await untilP(A, async (P) => (await groom(P)).g?.seq > seq, 'cú bắn của B tới máy A', 5000)
+    } else if (r.g?.last && !shots.has(r.g.seq)) {
+      // hai máy tự chiếu lại, bi dừng cùng chỗ với trạng thái phòng
+      const x = await Promise.all([A, B].map((P) => untilP(P, async (Q) => { const v = await biNow(Q); return v && !v.rolling && v.key.startsWith(r.g.seq + ',') ? v : null }, 'bi dừng')))
+      assertQuiet(x[0].key === x[1].key && JSON.stringify(x[0].balls) === JSON.stringify(x[1].balls), 'bi: hai máy chiếu ra cùng một sân')
+      shots.set(r.g.seq, r.g.last.seat)
+    }
+    if (!seen.has('roll') && a?.rolling) { seen.add('roll'); await A.screenshot({ path: `${OUT}/banbi-roll.png` }) }
+    await sleep(80)
+  }
+  for (const k of ['mouse', 'key', 'touch']) assert(seen.has(k), 'bi: bắn được bằng ' + k)
+  assert(shots.size > 5 && new Set(shots.values()).size === 4, `bi: ${shots.size} cú so được, hai máy khớp nhau, đủ cả người và máy`)
+  await sleep(4000)
+  const [ra, rb] = await Promise.all([groom(A), groom(B)])
+  assert(ra.status === 'over' && JSON.stringify(ra.g) === JSON.stringify(rb.g), 'bi: hết ván, hai máy cùng điểm ' + JSON.stringify(ra.g.pts))
+  assert(await A.locator('.bi-final li').count() === 4, 'bi: hiện bảng điểm')
+  await A.screenshot({ path: `${OUT}/banbi-over.png` })
+  await B.screenshot({ path: `${OUT}/banbi-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await sleep(800)
+  assert((await groom(B)).status === 'lobby', 'bi: về phòng chờ')
+  for (const P of [A, B]) await P.context().close()
+}
+async function playMarblesDrop() {
+  log('== Bắn Bi: 6 ghế, mở lại trang, chủ phòng rời đi, hết giờ ==')
+  const { A, others } = await setup('/ban-bi', 2, 1)
+  const B = others[0]
+  for (let i = 2; i < 6; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
+  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await sleep(300)
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  // không ai bắn: hết 20 giây máy bắn thay cả hai người
+  const played = (seats) => async (P) => { const g = (await groom(P))?.g; return g?.used && seats.every((i) => (g.used[i] || 0) >= 1) }
+  await untilP(B, played([0, 1, 2, 3, 4, 5]), 'ai cũng xong lượt đầu', 200000)
+  assert(true, 'bi: hết giờ thì máy bắn thay, sáu ghế đều xong lượt đầu')
+  await A.screenshot({ path: `${OUT}/banbi-six.png` })
+  await B.screenshot({ path: `${OUT}/banbi-six-phone.png` })
+  await B.reload()
+  await B.waitForSelector('.bi-field canvas', { timeout: 20000 })
+  assert((await groom(B)).status === 'playing', 'bi: mở lại trang vẫn vào đúng ván')
+  await A.context().close()
+  await untilP(B, async (P) => { const g = (await groom(P)).g; return g.cur === 0 && !g.chain && Date.now() >= g.t0 }, 'tới lượt chủ phòng', 120000)
+  const t0 = Date.now()
+  await untilP(B, async (P) => (await groom(P)).g.last?.seat === 0, 'bắn thay chủ phòng', 15000)
+  assert(Date.now() - t0 < 12000, 'bi: chủ phòng rời đi thì chỉ chờ ít giây rồi bắn thay')
+  await B.context().close()
+}
+
 /** Tạt Lon: chuột, phím, cảm ứng, máy; mở lại trang và chủ phòng rời đi giữa trận */
 const lonNow = (P) => P.evaluate(() => window.__ccnLon?.())
 async function lonUntil(P, f, m, ms = 15000) {
@@ -1465,6 +1586,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
+  if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()
