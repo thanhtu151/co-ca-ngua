@@ -2,6 +2,7 @@
 // Trạng thái là JSON thuần; thời gian luôn do người gọi truyền vào qua `now` (ms) trong hành động.
 // Nét vẽ KHÔNG nằm trong trạng thái (xem strokes.ts).
 import type { GameDef } from '../types'
+import { DOODLE_WORDS } from './doodleWords'
 import { ALL_WORDS, WORDS, levelOf } from './words'
 
 export const MAX_SEATS = 8
@@ -10,6 +11,8 @@ export const REVEAL_MS = 5_000
 export const ROUND_CHOICES = [1, 2, 3] as const
 export const DRAW_CHOICES = [60, 80, 100] as const
 export const MAX_GUESS_LEN = 60
+/** Mọi người thật đã đoán đúng: máy còn chừng này để chốt nốt */
+export const BOT_WRAP_MS = 3_500
 export const FEED_MAX = 40
 export const LOG_MAX = 30
 /** Điểm người vẽ nhận cho mỗi người đoán đúng */
@@ -36,6 +39,7 @@ export interface FeedItem {
 export interface VDState {
   v: 1
   players: number[] // các ghế chơi, theo thứ tự vẽ
+  bots: number[] // các ghế do máy chơi
   host: number // ghế được quyền bỏ qua lượt
   rounds: number
   drawSec: number
@@ -201,6 +205,14 @@ export function pickOptions(used: string[], rnd: () => number): string[] {
   return out
 }
 
+/** Từ cho máy vẽ: chỉ lấy từ có tranh, ưu tiên từ chưa ra; hết thì lấy trong nửa đã lâu chưa ra */
+export function pickBotWord(used: string[], rnd: () => number): string {
+  const last = new Map(used.map((w, i) => [w, i]))
+  let pool = DOODLE_WORDS.filter((w) => !last.has(w))
+  if (!pool.length) pool = [...DOODLE_WORDS].sort((a, b) => last.get(a)! - last.get(b)!).slice(0, Math.ceil(DOODLE_WORDS.length / 2))
+  return pool[pickInt(rnd, pool.length)]
+}
+
 function pickHints(word: string, rnd: () => number): number[] {
   const pos = [...word].map((ch, i) => (isLetter(ch) ? i : -1)).filter((i) => i >= 0)
   const want = pos.length <= 2 ? 0 : pos.length <= 4 ? 1 : 2
@@ -223,6 +235,7 @@ function clone(s: VDState): VDState {
   return {
     ...s,
     players: s.players.slice(),
+    bots: s.bots.slice(),
     options: s.options.slice(),
     hintIdx: s.hintIdx.slice(),
     guessedBy: s.guessedBy.slice(),
@@ -247,7 +260,7 @@ function pushLog(s: VDState, l: string) {
 function startChoose(s: VDState, now: number, rnd: () => number) {
   s.phase = 'choose'
   s.drawer = s.players[s.idx]
-  s.options = pickOptions(s.used, rnd)
+  s.options = s.bots.includes(s.drawer) ? [pickBotWord(s.used, rnd)] : pickOptions(s.used, rnd)
   s.used = [...s.used.filter((w) => !s.options.includes(w)), ...s.options].slice(-USED_MAX)
   s.word = ''
   s.hintIdx = []
@@ -300,6 +313,17 @@ function nextTurn(s: VDState, now: number, rnd: () => number) {
   startChoose(s, now, rnd)
 }
 
+/** Ghế này đã nói câu đó (hoặc đã một lần gần đúng) trong lượt này chưa */
+function saidThisTurn(s: VDState, seat: number, text: string): boolean {
+  const near = isNear(text, s.word)
+  for (let i = s.feed.length - 1; i >= 0; i--) {
+    const f = s.feed[i]
+    if (f.sys === 'turn') return false
+    if (f.seat === seat && (near ? f.near : f.text === text)) return true
+  }
+  return false
+}
+
 /** Lần đầu có hành động mang thời gian mà đồng hồ chưa chạy → bắt đầu đồng hồ tại now */
 function ensureClock(s: VDState, now: number): boolean {
   if (s.t0 || s.phase === 'over') return false
@@ -322,6 +346,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
   const s: VDState = {
     v: 1,
     players,
+    bots: arr(options?.bots).map((x) => num(x, -1)).filter((x) => players.includes(x)),
     host: players.includes(h) ? h : (players[0] ?? 0),
     rounds: (ROUND_CHOICES as readonly number[]).includes(r) ? r : 2,
     drawSec: (DRAW_CHOICES as readonly number[]).includes(d) ? d : 80,
@@ -389,6 +414,7 @@ export function normalize(raw: unknown): VDState {
   return {
     v: 1,
     players,
+    bots: arr(o.bots).map((x) => num(x, -1)).filter((x) => players.includes(x)),
     host: num(o.host, players[0] ?? 0),
     rounds: num(o.rounds, 2),
     drawSec: num(o.drawSec, 80),
@@ -455,6 +481,7 @@ export function apply(s0: VDState, seat: number, a: VDAction, rnd: () => number)
   } else if (a.t === 'guess') {
     if (s.phase !== 'draw' || seat === s.drawer || !s.players.includes(seat)) return null
     if (s.guessedBy[seat] > 0) return null
+    const byBot = s.bots.includes(seat)
     if (now >= s.t0 + s.dur) return null // hết giờ: chờ tick
     if (typeof a.text !== 'string') return null
     const text = a.text.replace(/\s+/g, ' ').trim().slice(0, MAX_GUESS_LEN)
@@ -470,7 +497,12 @@ export function apply(s0: VDState, seat: number, a: VDAction, rnd: () => number)
       pushFeed(s, { seat, ok: true })
       pushLog(s, `ok:${seat}:${pts}`)
       const need = s.players.filter((p) => p !== s.drawer)
+      const people = need.filter((p) => !s.bots.includes(p))
       if (need.every((p) => s.guessedBy[p] > 0)) startReveal(s, now)
+      // người thật đoán xong cả rồi thì không bắt mọi người ngồi chờ máy
+      else if (!byBot && people.every((p) => s.guessedBy[p] > 0)) s.dur = Math.min(s.dur, now - s.t0 + BOT_WRAP_MS)
+    } else if (byBot && saidThisTurn(s, seat, text)) {
+      return null // lệnh của máy gửi trùng
     } else if (isNear(text, s.word)) {
       pushFeed(s, { seat, near: true })
     } else {

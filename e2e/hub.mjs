@@ -156,6 +156,72 @@ async function playDraw() {
   for (const P of pages) await P.context().close()
 }
 
+/** Vẽ Vời Đoán Ý với máy: một người + một máy; máy tự vẽ, tự đoán, màn hình không lộ đáp án */
+async function playDrawBots() {
+  log('== Vẽ Vời Đoán Ý với máy ==')
+  const { A, others } = await setup('/ve-doan', 2)
+  const [B] = others
+  // B chỉ xem trên điện thoại để soi đồng bộ; ghế 2 trả lại cho máy
+  await A.locator('.gh-seat >> nth=1 >> .gh-seat-act button').click()
+  await sleep(500)
+  await A.locator('.gh-seat >> nth=1 >> text=Thêm máy').click()
+  await sleep(500)
+  assert((await groom(A)).seats[1]?.bot, 'vẽ: chủ phòng thêm được máy')
+  await A.selectOption('.gh-opts select >> nth=0', '1')
+  await A.selectOption('.gh-opts select >> nth=1', '60')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const until = async (f, m, ms) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { const r = await groom(A); if (f(r.g, r)) return r.g; await sleep(150) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  // lượt 1: người vẽ, máy đoán
+  let g = await until((x) => x?.phase === 'choose', 'chọn từ', 10000)
+  await A.locator('.vd-card').first().click()
+  g = await until((x) => x.phase === 'draw', 'bắt đầu vẽ', 5000)
+  await sleep(6000)
+  assert(!(await groom(A)).g.feed?.some((f) => f.seat === 1 && !f.sys), 'vẽ: bảng trống thì máy chưa đoán')
+  const box = await A.locator('canvas.vd-layer').last().boundingBox()
+  await A.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.4)
+  await A.mouse.down()
+  for (let k = 0; k <= 20; k++) await A.mouse.move(box.x + box.width * (0.2 + k * 0.03), box.y + box.height * (0.4 + Math.sin(k / 3) * 0.2), { steps: 2 })
+  await A.mouse.up()
+  g = await until((x) => x.phase === 'reveal', 'hết lượt 1', 62000)
+  assert(g.feed.some((f) => f.seat === 1 && !f.sys), 'vẽ: máy có tham gia đoán: ' + JSON.stringify(g.feed.filter((f) => f.seat === 1 && !f.sys)))
+  await A.screenshot({ path: `${OUT}/vedoan-may-doan.png` })
+  // lượt 2: máy vẽ
+  g = await until((x) => x.phase === 'draw' && x.drawer === 1, 'máy chọn từ', 15000)
+  assert(g.options.length === 1 && g.word, 'vẽ: máy tự chọn từ có tranh')
+  const counts = []
+  const t0 = Date.now()
+  let shot = 0
+  while (Date.now() - t0 < 24000) {
+    counts.push(await B.evaluate(() => window.__ccnStrokes))
+    if (Date.now() - t0 > 7000 * (shot + 1) && shot < 3) await A.screenshot({ path: `${OUT}/vedoan-may-ve-${++shot}.png` })
+    const now = (await groom(A)).g
+    if (now.phase !== 'draw') break
+    for (const P of [A, B]) assertQuiet(!(await P.evaluate((w) => document.body.innerText.toLowerCase().includes(w.toLowerCase()), now.word)), 'vẽ: màn hình lộ đáp án ' + now.word)
+    await sleep(500)
+  }
+  assert(counts[0] < 6 && Math.max(...counts) > 15, 'vẽ: nét của máy hiện dần trên máy khác ' + counts.filter((_, i) => i % 5 === 0).join('→'))
+  await B.screenshot({ path: `${OUT}/vedoan-may-ve-phone.png` })
+  // máy điều khiển tải lại trang giữa chừng: tranh vẽ tiếp, không nhân đôi
+  const before = await B.evaluate(() => window.__ccnStrokes)
+  await A.reload()
+  await A.waitForSelector('.vd-guess input', { timeout: 20000 })
+  await sleep(1500)
+  assert((await B.evaluate(() => window.__ccnStrokes)) >= before * 0.9, 'vẽ: tải lại trang vẫn giữ tranh')
+  await A.locator('.vd-guess input').fill(g.word)
+  await A.locator('.vd-guess input').press('Enter')
+  g = await until((x) => x.phase === 'reveal' || x.phase === 'over', 'hết lượt 2 sau khi người đoán đúng', 6000)
+  assert(g.guessedBy[0] > 0, 'vẽ: đoán đúng tranh của máy, sang đáp án ngay')
+  await until((x, r) => r.status === 'over', 'hết ván', 15000)
+  await sleep(800)
+  await A.screenshot({ path: `${OUT}/vedoan-may-het.png` })
+  await A.context().close(); await B.context().close()
+}
+const assertQuiet = (ok, m) => { if (!ok) throw new Error('SAI: ' + m) }
+
 /** Bầu Cua tự tay: giành cái, chạm bát lắc, kéo thả chip, kéo nắp mở bát, thả cảm xúc */
 async function playBauCuaHands() {
   log('== Bầu Cua tự tay ==')
@@ -1008,6 +1074,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
+  if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()
   // chạy cuối vì nạp luật thật cho cả emulator
   if (!process.env.ONLY || process.env.ONLY === 'admin') await playAdmin()
 } catch (e) {
