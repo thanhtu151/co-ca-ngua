@@ -2,10 +2,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Bunting, ChatBox, IdleNotice } from '../App'
 import { getItem, setItem } from '../storage'
-import { connectGame, createGameRoom, ensureGameAuth, MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
+import { connectGame, createGameRoom, ensureGameAuth, gameDb, MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
 import { friendlyError, onlineEnabled, type ChatMsg } from '../net/store'
 import { useAway, useLobby } from '../net/useLobby'
 import { useIdle } from '../net/useIdle'
+import { matcher } from '../net/match'
+import { addBots, dropBots, useMatch } from '../net/useMatch'
+import { MatchBox, OpenDoor, QuickButton } from './MatchBox'
 import type { GameDef } from '../games/types'
 import { oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
@@ -519,6 +522,9 @@ function seatCount(kind: GameKind, opts: GRoom['opts']) {
   return kind === 'keoco' && opts.mode === 'solo' ? SOLO_MAX : KINDS[kind].seats
 }
 
+/** Ghép ngẫu nhiên mà thiếu người thì cho máy vào tới chừng này chỗ */
+const fillTo = (kind: GameKind, opts: GRoom['opts']) => (kind === 'covua' ? 2 : Math.max(KINDS[kind].def.minPlayers, Math.min(4, seatCount(kind, opts))))
+
 function getName() {
   return getItem('ccn_name') || ''
 }
@@ -529,6 +535,8 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [room, setRoom] = useState<{ conn: GameConn; code: string; me: string } | null>(null)
+  const [finding, setFinding] = useState(false)
+  const match = useMemo(() => matcher(kind, (o) => seatCount(kind, o as GRoom['opts']), () => gameDb(kind)), [kind])
   const [idle, setIdle] = useState('') // mã phòng vừa tự rời vì bỏ quên
   const myName = name.trim() || 'Người chơi'
   const saveName = (n: string) => {
@@ -547,6 +555,7 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
             hostId: uid,
             createdAt: Date.now(),
             status: 'lobby',
+            opts: { ...old.opts, pub: false, auto: false },
             seats: [{ id: uid, name: getName().trim() || 'Người chơi' }, ...Array(MAX_GSEATS - 1).fill(null)],
             g: undefined,
           })), code, me: uid })
@@ -577,7 +586,35 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
     history.replaceState(null, '', url)
   }
 
-  if (room) return <GameRoomView key={room.code} kind={kind} info={info} conn={room.conn} code={room.code} myId={room.me} myName={myName} onLeave={leave} onIdle={() => { room.conn.close(); setRoom(null); setIdle(room.code) }} />
+  const create = (uid: string, pub: boolean) =>
+    createGameRoom(kind, uid, (c) => ({
+      code: c,
+      kind,
+      hostId: uid,
+      createdAt: Date.now(),
+      status: 'lobby',
+      seats: [{ id: uid, name: myName }, ...Array(MAX_GSEATS - 1).fill(null)],
+      opts: { ...((kind === 'vedoan' ? { rounds: 2, drawSeconds: 80 } : KINDS[kind].defaults || { v: 1 }) as GRoom['opts']), ...(pub ? { pub, auto: true } : {}) },
+    }))
+
+  /** Ghép ngẫu nhiên: vào phòng đang chờ, chưa có thì mở phòng để người sau vào. `skip` = phòng vừa rời */
+  const quick = async (skip = '') => {
+    setErr('')
+    setBusy(true)
+    setFinding(true)
+    try {
+      const uid = await ensureGameAuth(kind)
+      const code = (await match.join({ id: uid, name: myName }, (o) => o.code !== skip)) || (await create(uid, true))
+      await open(code)
+    } catch (e) {
+      setErr(String((e as Error).message || e))
+    } finally {
+      setBusy(false)
+      setFinding(false)
+    }
+  }
+
+  if (room) return <GameRoomView key={room.code} kind={kind} info={info} conn={room.conn} code={room.code} myId={room.me} myName={myName} onLeave={leave} match={match} onMove={(code) => { room.conn.close(); open(code) }} onRematch={() => { leave(); quick(room.code) }} onIdle={() => { room.conn.close(); setRoom(null); setIdle(room.code) }} />
   if (idle) return <IdleNotice code={idle} busy={busy} err={err} onBack={() => open(idle)} onHome={leave} />
 
   const urlCode = new URLSearchParams(location.search).get('room') || ''
@@ -589,21 +626,15 @@ export function GameApp({ info }: { info: GameInfo & { kind: GameKind } }) {
       err={err}
       busy={busy}
       initialCode={urlCode}
+      finding={finding}
+      onQuick={() => quick()}
       onCreate={async () => {
         setErr('')
         setBusy(true)
         let code = ''
         try {
           const uid = await ensureGameAuth(kind)
-          code = await createGameRoom(kind, uid, (c) => ({
-            code: c,
-            kind,
-            hostId: uid,
-            createdAt: Date.now(),
-            status: 'lobby',
-            seats: [{ id: uid, name: myName }, ...Array(MAX_GSEATS - 1).fill(null)],
-            opts: (kind === 'vedoan' ? { rounds: 2, drawSeconds: 80 } : KINDS[kind].defaults || { v: 1 }) as GRoom['opts'],
-          }))
+          code = await create(uid, false)
         } catch (e) {
           setErr(String((e as Error).message || e))
         } finally {
@@ -626,6 +657,8 @@ function GameHome(props: {
   err: string
   busy: boolean
   initialCode: string
+  finding: boolean
+  onQuick: () => void
   onCreate: () => void
   onJoin: (code: string) => void
 }) {
@@ -647,8 +680,9 @@ function GameHome(props: {
         </label>
         {onlineEnabled ? (
           <>
-            <button className="btn primary big" disabled={props.busy || !props.name.trim()} onClick={props.onCreate}>
-              {props.busy ? 'Đang tạo phòng…' : 'Tạo phòng mới'}
+            <QuickButton finding={props.finding} disabled={props.busy || !props.name.trim()} onClick={props.onQuick} />
+            <button className="btn big" disabled={props.busy || !props.name.trim()} onClick={props.onCreate}>
+              {props.busy && !props.finding ? 'Đang tạo phòng…' : 'Tạo phòng mới'}
             </button>
             <div className="join-row">
               <input value={code} maxLength={8} placeholder="Mã phòng" onChange={(e) => setCode(e.target.value.toUpperCase())} />
@@ -678,7 +712,10 @@ function GameRoomView({
   code,
   myId,
   myName,
+  match,
   onLeave,
+  onMove,
+  onRematch,
   onIdle,
 }: {
   kind: GameKind
@@ -687,7 +724,10 @@ function GameRoomView({
   code: string
   myId: string
   myName: string
+  match: ReturnType<typeof matcher>
   onLeave: () => void
+  onMove: (code: string) => void
+  onRematch: () => void
   onIdle: () => void
 }) {
   useIdle(true, onIdle)
@@ -768,6 +808,36 @@ function GameRoomView({
   const away = useAway(present, room ? [room.hostId, ...room.seats.flatMap((s) => (s && !s.bot ? [s.id] : []))] : [], now, connOk)
   const hostAway = !isHost && !!room && away(room.hostId) > 3000
   const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
+
+  // mở ván; `fill` = số chỗ cần có máy ngồi thêm khi thiếu người (phòng ghép ngẫu nhiên)
+  const start = (fill = 0) =>
+    conn.mutate((r) => {
+      if (r.status !== 'lobby') return
+      if (fill) r.seats = [...addBots(r.seats.slice(0, seatCount(kind, r.opts)), cfg.def.minPlayers, fill, (i) => ({ id: 'bot' + i + Math.random().toString(36).slice(2, 5), name: BOT_NAMES[i], bot: true })), ...r.seats.slice(seatCount(kind, r.opts))]
+      const seats = r.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i < cfg.seats)
+      if (seats.length < cfg.def.minPlayers) return
+      const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
+      const bots = seats.filter((i) => r.seats[i]?.bot)
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : {}
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
+      if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
+      r.status = 'playing'
+      return r
+    })
+  // phòng do nút Chơi ngay mở
+  const auto = room?.opts.auto === true
+  const backToLobby = () =>
+    conn.mutate((r) => {
+      if (r.status === 'lobby') return
+      r.status = 'lobby'
+      delete r.g
+      if (r.opts.auto) r.seats = dropBots(r.seats)
+      return r
+    })
+  const pairing = useMatch({
+    on: room?.opts.pub === true, auto, live: connOk, conn, room, code, me: { id: myId, name: myName }, match, min: cfg.def.minPlayers, seatCount: room ? seatCount(kind, room.opts) : 0,
+    present, now, away, driver, start: () => start(room ? fillTo(kind, room.opts) : 0), again: backToLobby, move: onMove,
+  })
 
   // áp dụng hành động lên trạng thái chung (mọi máy dùng cùng luật)
   const hideArena = useCallback((rid: string) => conn.arena<HideMove, HideEv>(rid), [conn])
@@ -1046,25 +1116,6 @@ function GameRoomView({
       if (r.status !== 'lobby') return
       return fn(r)
     })
-  const start = () =>
-    conn.mutate((r) => {
-      const seats = r.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i < cfg.seats)
-      if (seats.length < cfg.def.minPlayers) return
-      const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
-      const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : {}
-      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
-      if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
-      r.status = 'playing'
-      return r
-    })
-  const backToLobby = () =>
-    conn.mutate((r) => {
-      r.status = 'lobby'
-      delete r.g
-      return r
-    })
-
   // gián điệp: không cho lỡ tay nhắn thẳng từ của mình ra khung trò chuyện giữa ván
   const sendChat = async (t: string) =>
     kind === 'giandiep' && state && room.status === 'playing' && mentions(t, wordOf(state as GDState, mySeat))
@@ -1315,10 +1366,11 @@ function GameRoomView({
       {lobby ? (
         <main className="gh-lobby">
           <section className="gh-card">
-            <h2>Phòng chờ</h2>
+            <h2>{auto ? 'Phòng ghép ngẫu nhiên' : 'Phòng chờ'}</h2>
             <p className="muted">
               {filled}/{seatTotal} người · cần ít nhất {cfg.def.minPlayers} người để bắt đầu
             </p>
+            {pairing && <MatchBox view={pairing} status="lobby" min={cfg.def.minPlayers} seated={mySeat >= 0} onStart={() => start(fillTo(kind, room.opts))} />}
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
                 <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teams && !waits(i) ? SIDE_COLORS[solo ? i : i % 2] : waterTeams ? SN_TEAM_COLORS[i % 2] : SEAT_COLORS[i] }}>
@@ -1369,7 +1421,7 @@ function GameRoomView({
                         Thêm máy
                       </button>
                     )}
-                    {s && (isHost ? s.id !== myId : s.id === myId) && (
+                    {s && (isHost ? s.id !== myId && (!auto || s.bot) : s.id === myId) && (
                       <button
                         className="btn xs ghost"
                         title="Rời ghế"
@@ -1973,8 +2025,9 @@ function GameRoomView({
                 ))}
               </div>
             )}
-            {isHost ? (
-              <button className="btn primary big" disabled={filled < cfg.def.minPlayers} onClick={start}>
+            {!auto && <OpenDoor on={room.opts.pub === true} host={isHost} onChange={(on) => mutateLobby((r) => ({ ...r, opts: { ...r.opts, pub: on } }))} />}
+            {auto ? null : isHost ? (
+              <button className="btn primary big" disabled={filled < cfg.def.minPlayers} onClick={() => start()}>
                 Bắt đầu
               </button>
             ) : (
@@ -2004,13 +2057,14 @@ function GameRoomView({
             )}
           </section>
           <aside className="gh-card gh-side">
-            {(room.status === 'over' || cvEnd) && isHost && (
+            {(room.status === 'over' || cvEnd) && (isHost || (cvEnd && auto && mySeat >= 0)) && (
               <button className={cvEnd ? 'btn' : 'btn primary'} onClick={backToLobby}>
                 {cvEnd ? 'Kết thúc buổi chơi, về phòng chờ' : 'Về phòng chờ, chơi ván mới'}
               </button>
             )}
-            {room.status === 'over' && hostAway && <p className="muted center">Chủ phòng đang vắng. Đợi chủ phòng quay lại để chơi ván mới.</p>}
-            {room.status === 'playing' && !cvEnd && isHost && <EndButton onEnd={backToLobby} />}
+            {room.status === 'over' && pairing && <MatchBox view={pairing} status="over" min={cfg.def.minPlayers} seated={mySeat >= 0} onRematch={onRematch} />}
+            {room.status === 'over' && hostAway && !auto && <p className="muted center">Chủ phòng đang vắng. Đợi chủ phòng quay lại để chơi ván mới.</p>}
+            {room.status === 'playing' && !cvEnd && isHost && (!auto || pairing?.humans === 1) && <EndButton onEnd={backToLobby} />}
             <ChatBox chat={chat} myId={myId} onSend={sendChat} />
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>

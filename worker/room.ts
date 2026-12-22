@@ -301,6 +301,9 @@ export class Room extends DurableObject<Env> {
       room && joined
         ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people: joined, createdAt: Number(room.createdAt) || 0, resetAt: Number(room.resetAt) || 0 }
         : null
+    const opts = (room?.opts || room?.settings) as Record<string, Node> | undefined
+    // phòng rủ bạn đang mở cửa thì phải có chủ phòng ở đó mới nhận người lạ
+    if (info && opts?.pub === true && (opts.auto === true || String(room!.hostId) in info.people)) info.pub = true
     const text = info ? JSON.stringify(info) : ''
     if (text === this.told) return
     this.told = text

@@ -1061,6 +1061,30 @@
         }
       }
     },
+    "open": {
+      "$kind": {
+        ".read": "auth != null",
+        "$code": {
+          ".write": "auth != null && ((!newData.exists() && (data.child('by').val() === auth.uid || data.child('t').val() < now - 600000 || (root.child('rooms/' + $code).child('hostId').val() === auth.uid || root.child('rooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/5/id').val() === auth.uid) || (root.child('grooms/' + $code).child('hostId').val() === auth.uid || root.child('grooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/5/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/6/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/7/id').val() === auth.uid))) || (newData.exists() && (($kind === 'cangua' && root.child('rooms/' + $code + '/settings/pub').val() === true && (root.child('rooms/' + $code).child('hostId').val() === auth.uid || root.child('rooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('rooms/' + $code).child('seats/5/id').val() === auth.uid)) || (root.child('grooms/' + $code + '/kind').val() === $kind && root.child('grooms/' + $code + '/opts/pub').val() === true && (root.child('grooms/' + $code).child('hostId').val() === auth.uid || root.child('grooms/' + $code).child('seats/0/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/1/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/2/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/3/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/4/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/5/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/6/id').val() === auth.uid || root.child('grooms/' + $code).child('seats/7/id').val() === auth.uid)))))",
+          ".validate": "newData.hasChildren(['by', 'n', 'at', 't'])",
+          "by": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "n": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "t": {
+            ".validate": "newData.val() === now"
+          },
+          "$o": {
+            ".validate": false
+          }
+        }
+      }
+    },
     "chatlimit": {
       "$uid": {
         ".write": "auth != null && $uid === auth.uid",

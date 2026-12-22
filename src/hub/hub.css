@@ -72,3 +72,13 @@
 .gh-hub-text small { font-weight: 800; color: color-mix(in srgb, var(--gc) 80%, #3a2412); }
 .gh-hub-go { flex: none; padding: 8px 14px; border-radius: 999px; background: var(--gc); color: #fff; font-weight: 800; }
 @media (max-width: 480px) { .gh-hub-go { display: none; } .gh-hub-icon { width: 54px; height: 54px; font-size: 32px; } }
+
+/* Ghép ngẫu nhiên */
+.gh-quick small { display: block; font-size: .8rem; font-weight: 600; opacity: .9; }
+.gh-match { flex: none; margin: 12px 0; padding: 14px; border-radius: 16px; background: #fff3d6; border: 2px solid #f0c777; color: #3a2412; text-align: center; }
+.gh-match b { font-size: 1.05rem; }
+.gh-match p { margin: 4px 0 10px; color: #5a4632; font-variant-numeric: tabular-nums; }
+.gh-match-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.gh-door { flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 10px 0; padding: 8px 12px; border-radius: 14px; border: 2px solid #ead9b8; background: #fff; text-align: left; cursor: pointer; }
+.gh-door input { width: 20px; height: 20px; flex: none; accent-color: var(--primary); }
+.gh-door small { display: block; color: #8a6a44; }

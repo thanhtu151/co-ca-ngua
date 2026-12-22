@@ -45,7 +45,7 @@ export function friendlyError(e: unknown): string {
   return BUSY_MSG
 }
 import { normalizeRoom, serialize, type Room } from '../game/engine'
-import { keepPresence, watchPresent } from './life'
+import { keepPresence, leaveRoom, watchPresent } from './life'
 
 export interface Reaction {
   e: string
@@ -109,7 +109,7 @@ function getApp() {
   return app
 }
 
-function getDb() {
+export function getDb() {
   if (!db) {
     db = getDatabase(getApp())
     if (emulatorHost) {
@@ -308,14 +308,7 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
     },
     now,
     close() {
-      // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
-      life.close(() =>
-        conn.mutate((r) => {
-          if (r.status !== 'lobby' || r.hostId === myId || !r.seats.some((s) => s?.id === myId)) return
-          r.seats = r.seats.map((s) => (s?.id === myId ? null : s))
-          return r
-        }),
-      )
+      life.close(() => conn.mutate((r) => (leaveRoom(r, myId, !!r.settings.auto) ? r : undefined)))
       if (cloud) releaseCloudRoom(code)
       else park(d)
     },

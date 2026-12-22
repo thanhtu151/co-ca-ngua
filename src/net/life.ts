@@ -68,6 +68,19 @@ export function sweepSeats<S extends LifeSeat>(seats: (S | null)[], hostId: stri
   return changed ? out : null
 }
 
+/**
+ * Bấm Thoát. Phòng rủ bạn: trả ghế ở phòng chờ, riêng chủ phòng luôn được giữ ghế.
+ * Phòng ghép ngẫu nhiên (`open`): ai cũng trả ghế, chủ phòng trao quyền cho người còn lại. Trả về false khi không có gì đổi.
+ */
+export function leaveRoom<S extends LifeSeat>(r: { status: string; hostId: string; seats: (S | null)[] }, myId: string, open: boolean): boolean {
+  const host = r.hostId === myId
+  const next = open && host ? r.seats.find((s) => s && !s.bot && s.id !== myId) : undefined
+  const free = r.status === 'lobby' && (open || !host) && r.seats.some((s) => s?.id === myId)
+  if (next) r.hostId = next.id
+  if (free) r.seats = r.seats.map((s) => (s?.id === myId ? null : s))
+  return free || !!next
+}
+
 /** Ghế người mới vào có thể ngồi: ghế trống trước, không có thì ghế của người vắng quá lâu (trừ chủ phòng) */
 export function findSeat(seats: (LifeSeat | null)[], hostId: string, gone: (id: string) => boolean): number {
   const free = seats.findIndex((s) => !s)

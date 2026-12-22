@@ -12,6 +12,8 @@ export interface RoomInfo {
   people: Record<string, number>
   createdAt?: number
   resetAt?: number
+  /** đang nhận người lạ */
+  pub?: boolean
 }
 
 const STALE_MS = 86400_000
@@ -24,6 +26,7 @@ async function sign(secret: string): Promise<string> {
 
 export class Registry extends DurableObject<Env> {
   private creates = new Map<string, number[]>()
+  private asks = new Map<string, number[]>()
   private fails = new Map<string, number[]>()
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -36,6 +39,19 @@ export class Registry extends DurableObject<Env> {
   /** Mỗi người 3 phòng trong 24 giây; mỗi địa chỉ mạng 60 phòng trong 10 phút (cả công ty chung một địa chỉ) */
   allowCreate(uid: string, ip: string): boolean {
     return this.under(this.creates, 'u' + uid, 3, 24_000) && this.under(this.creates, 'i' + ip, 60, 600_000)
+  }
+
+  /** Các phòng nhận người lạ, đang chờ thêm người */
+  waiting(kind: string, ip: string): { code: string; n: number; at: number }[] {
+    if (!this.under(this.asks, ip, 300, 60_000)) return []
+    const out: { code: string; n: number; at: number }[] = []
+    for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) {
+      const i = JSON.parse(r.info) as RoomInfo
+      if (!i.pub || i.kind !== kind || i.status !== 'lobby') continue
+      const n = Object.values(i.seats || {}).filter((s) => s && !s.bot && s.id in i.people).length
+      if (n) out.push({ code: r.code, n, at: Math.max(i.createdAt || 0, i.resetAt || 0) })
+    }
+    return out
   }
 
   private under(m: Map<string, number[]>, key: string, max: number, ms: number): boolean {
