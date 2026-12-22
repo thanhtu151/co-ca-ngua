@@ -30,6 +30,7 @@ import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState 
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
+import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -60,6 +61,7 @@ interface KindCfg {
   botEveryMs?: number // hỏi máy đều đặn kể cả khi phòng không có gì mới (máy tự canh giờ để đoán)
   botTickMs?: number // hỏi máy theo nhịp cố định, dùng khi trạng thái phòng đổi liên tục
   botDelayMs?: number // chờ bao lâu sau mỗi thay đổi mới hỏi máy (mặc định 1200)
+  ownBot?: boolean // máy có vòng nghĩ riêng, không hỏi theo nhịp chung
   defaults?: GRoom['opts']
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   def: GameDef<any, any>
@@ -70,7 +72,7 @@ interface KindCfg {
 }
 
 /** game cần giờ thật: máy chỉ gửi nhịp đồng hồ thay vì tự đi */
-const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung'])
+const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong'])
 
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
@@ -296,6 +298,29 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc xem bảng điểm, bấm Thách để rủ một người đấu tay đôi ở vòng sau. Người kia nhận kèo thì ai bắn ít điểm hơn phải đưa người kia 5 điểm.</li>
         <li>Lúc nào cũng ném được cà chua, hoa, tràng vỗ tay vào nhau: chọn món rồi chạm vào tên người đó.</li>
         <li>Hết các vòng, ai nhiều điểm nhất thì thắng. Bằng điểm thì ai trúng hồng tâm nhiều hơn xếp trên.</li>
+      </ul>
+    ),
+  },
+  cotuong: {
+    def: CoTuong,
+    seats: 2,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => ctDeadline(s as CTState),
+    ownBot: true,
+    defaults: { minutes: CT_MINUTES, first: 'random', level: DEFAULT_LEVEL },
+    rules: (
+      <ul>
+        <li>Quân Đỏ đi trước. Chạm một quân để xem các ô đi được, rồi chạm ô đích hoặc kéo quân thả vào đó.</li>
+        <li>Xe đi thẳng bao xa cũng được. Pháo đi như Xe nhưng muốn ăn phải nhảy qua đúng một quân. Mã đi chéo hình chữ nhật 1×2, bị cản nếu có quân đứng sát ngay hướng đi.</li>
+        <li>Tượng đi chéo 2 ô, không qua sông, bị cản nếu có quân ở giữa. Sĩ đi chéo 1 ô, Tướng đi thẳng 1 ô, cả hai chỉ ở trong cung.</li>
+        <li>Tốt đi thẳng 1 ô, qua sông rồi thì được đi ngang, không bao giờ đi lùi.</li>
+        <li>Hai Tướng không được nhìn thẳng mặt nhau. Bị chiếu hết hoặc hết nước đi là thua.</li>
+        <li>Thế cờ lặp lại 3 lần thì hoà, nhưng nếu một bên chiếu liên tục để lặp thì bên đó thua. Mỗi bên đi 60 nước liền không ai ăn quân cũng hoà.</li>
+        <li>Hai người chơi thì có đồng hồ, hết giờ là thua. Chơi với máy thì không tính giờ và được đi lại thoải mái.</li>
+        <li>Người vào thêm ngồi khán đài: chọn phe cổ vũ, thả cảm xúc, trò chuyện, và đoán nước kế tiếp ngay trên bàn cờ. Trúng cả quân lẫn ô được 3 điểm, trúng quân được 1 điểm.</li>
+        <li>Mỗi người chơi được hỏi khán đài 3 lần một ván, lúc đó các nước khán đài đang đoán sẽ hiện thành mũi tên.</li>
+        <li>Người xem xếp hàng để đấu ván sau: người thắng ở lại, người thua nhường ghế.</li>
       </ul>
     ),
   },
@@ -684,7 +709,7 @@ function GameRoomView({
   const botPulse = cfg.botEveryMs ? Math.floor(now / cfg.botEveryMs) : 0
   // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
   useEffect(() => {
-    if (!cfg.timed || cfg.botTickMs || !driver || !room || room.status !== 'playing' || !state) return
+    if (!cfg.timed || cfg.botTickMs || cfg.ownBot || !driver || !room || room.status !== 'playing' || !state) return
     const t = setTimeout(() => {
       room.seats.forEach((st, i) => {
         if (!st?.bot) return
@@ -698,10 +723,33 @@ function GameRoomView({
     return () => clearTimeout(t)
   }, [cfg, kind, driver, room, state, act, conn, botPulse])
 
+  // cờ tướng: máy nghĩ trên luồng nền
+  const thinker = kind === 'cotuong' && driver && room?.status === 'playing' ? (state as CTState | null) : null
   // kéo co: các hàm giữ nguyên giữa những lần vẽ lại, vì bàn chơi dùng chúng trong vòng lặp hoạt cảnh
   const getNow = useCallback(() => conn.now(), [conn])
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
+
+  useBotMind({ state: thinker, act, getNow })
+  // cờ tướng: khán đài và ván kế tiếp
+  const onFans = useCallback((cb: Parameters<GameConn['onFans']>[0]) => conn.onFans(cb), [conn])
+  const sendFan = useCallback((x: object) => conn.sendFan(x), [conn])
+  const stands = useStands({ enabled: kind === 'cotuong' && !!room, listen: onFans, send: sendFan, myId, myName, present })
+  const seatIds = useMemo(() => (room ? room.seats.map((s) => s?.id) : []), [room])
+  const nextChess = (red: number, swap?: { seat: number; id: string; name: string }) => {
+    conn.mutate((r) => {
+      if (r.status !== 'over') return
+      if (swap) {
+        if (r.seats.some((s) => s?.id === swap.id)) return
+        r.seats[swap.seat] = { id: swap.id, name: swap.name }
+      }
+      const seats = [0, 1].filter((i) => r.seats[i])
+      if (seats.length < 2) return
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, host: 0, red, now: conn.now(), bots: seats.filter((i) => r.seats[i]?.bot) })
+      r.status = 'playing'
+      return r
+    })
+  }
 
   // nhảy bao bố
   const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
@@ -802,6 +850,13 @@ function GameRoomView({
         conn.mutate((r) => {
           const s = cfg.def.normalize(r.g) as CVState
           r.g = { ...s, clk: [ms, ms], t0: conn.now(), seq: s.seq + 1 }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'cotuong')
+      w.__ccnPatch = (patch: Partial<CTState>) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as CTState
+          r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
           return r
         })
     w.__ccnBotMove = () => {
@@ -962,6 +1017,8 @@ function GameRoomView({
       board = <CoVuaBoard state={state as CVState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CVAction) => act(mySeat, a)} />
     else if (kind === 'bancung')
       board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
+    else if (kind === 'cotuong')
+      board = <CoTuongBoard state={state as CTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} ids={seatIds} stands={stands} onNext={isHost || mySeat >= 0 ? nextChess : null} onAction={(a: CTAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1409,14 +1466,21 @@ function GameRoomView({
                 </label>
               </div>
             )}
-            {kind === 'covua' && (
+            {(kind === 'covua' || kind === 'cotuong') && (
               <div className="gh-opts">
                 {(
-                  [
-                    ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
-                    ['Ván đầu cầm Trắng', 'side', 'random', CV_SIDES],
-                    ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', 'normal', CV_LEVELS]] : []),
-                  ] as [string, string, string, [string, string][]][]
+                  (kind === 'covua'
+                    ? [
+                        ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
+                        ['Ván đầu cầm Trắng', 'side', 'random', CV_SIDES],
+                        ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', 'normal', CV_LEVELS]] : []),
+                      ]
+                    : [
+                        seatsShown.some((s) => s?.bot)
+                          ? ['Máy chơi', 'level', DEFAULT_LEVEL, LEVELS.map((l) => [l.id, l.name])]
+                          : ['Mỗi bên', 'minutes', CT_MINUTES, TIME_CHOICES.map((n) => [n, n ? `${n} phút` : 'Không tính giờ'])],
+                        ['Cầm Đỏ đi trước', 'first', 'random', [['random', 'Bốc thăm'], ['host', 'Chủ phòng'], ['guest', 'Người còn lại']]],
+                      ]) as [string, string, string | number, [string | number, string][]][]
                 ).map(([label, key, def, choices]) => (
                   <label key={key}>
                     {label}
@@ -1425,7 +1489,7 @@ function GameRoomView({
                       disabled={!isHost}
                       onChange={(e) =>
                         mutateLobby((r) => {
-                          r.opts = { ...r.opts, [key]: e.target.value }
+                          r.opts = { ...r.opts, [key]: typeof def === 'number' ? Number(e.target.value) : e.target.value }
                           return r
                         })
                       }

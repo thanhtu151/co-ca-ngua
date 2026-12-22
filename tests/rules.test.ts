@@ -17,6 +17,7 @@ import { BaoBo } from '../src/games/baobo/logic'
 import { BanCung, SHOOT_MS } from '../src/games/bancung/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
 import { CoVua } from '../src/games/covua/logic'
+import { CoTuong } from '../src/games/cotuong/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -332,6 +333,29 @@ d('database rules', () => {
     const next = { ...room, g: BanCung.apply(g, 1, { t: 'shoot', k: g.t0, n: 0, e: 2000, x: 0, y: 0, p: 1 }, Math.random)! }
     await assertSucceeds(db('bob').ref('grooms/BCUNG').set(serializeGRoom(next)))
     await assertFails(db('mallory').ref('grooms/BCUNG').set(serializeGRoom(room)))
+  })
+  it('cờ tướng: tạo phòng, bắt đầu và đi được bằng luật thật', async () => {
+    const now = Date.now()
+    const g = CoTuong.newState([0, 1], Math.random, { now, host: 0, first: 'host', minutes: 10 })
+    const room: GRoom = { code: 'TUONG', kind: 'cotuong', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { minutes: 10, first: 'host', level: 2 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/TUONG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/TUONG').set(serializeGRoom(room)))
+    const next = { ...room, g: CoTuong.apply(g, 0, { t: 'move', from: 64, to: 67, now }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/TUONG').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/TUONG').set(serializeGRoom(room)))
+    // người ngồi xem: chỉ ghi mẩu tin của mình, có tên ở khán đài rồi mới được trò chuyện
+    const chat = (u: string, id: string) => db(u).ref().update({ [`gchat/TUONG/${id}`]: { uid: u, by: u, text: 'hay', t: TS }, [`chatlimit/${u}`]: TS })
+    await assertFails(chat('zoe', 'm1'))
+    const fan = { n: 'Zoe', s: 1, g: now, k: 1, f: 19, t: 22, p: 3, e: 5, x: now, v: 0, w: 0 }
+    await assertSucceeds(db('zoe').ref('gfan/TUONG/zoe').set(fan))
+    await assertSucceeds(chat('zoe', 'm1'))
+    await assertFails(db('mallory').ref('gfan/TUONG/zoe').set(fan))
+    await assertFails(db('zoe').ref('gfan/TUONG/zoe').set({ ...fan, f: 120 }))
+    await assertFails(db('zoe').ref('gfan/TUONG/zoe').set({ ...fan, z: 1 }))
+    await assertFails(db('zoe').ref('gfan/KHONG/zoe').set(fan))
+    await assertFails(db('zoe').ref('grooms/TUONG').set(serializeGRoom(room)))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
