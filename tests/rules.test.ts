@@ -14,6 +14,7 @@ import { GianDiep } from '../src/games/giandiep/logic'
 import { DatBom } from '../src/games/datbom/logic'
 import { TatLon } from '../src/games/tatlon/logic'
 import { BaoBo } from '../src/games/baobo/logic'
+import { BanCung, SHOOT_MS } from '../src/games/bancung/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
 import { CoVua } from '../src/games/covua/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
@@ -320,6 +321,17 @@ d('database rules', () => {
     const next = { ...room, g: CoVua.apply(g, 0, { t: 'mv', m: 'e2e4', now }, Math.random)! }
     await assertSucceeds(db('bob').ref('grooms/COVUA').set(serializeGRoom(next)))
     await assertFails(db('mallory').ref('grooms/COVUA').set(serializeGRoom(room)))
+  })
+  it('bắn cung: tạo phòng, bắt đầu và bắn được bằng luật thật, người ngoài thì không', async () => {
+    const g = BanCung.newState([0, 1], Math.random, { now: Date.now() - SHOOT_MS })
+    const room: GRoom = { code: 'BCUNG', kind: 'bancung', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { rounds: 5 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/BCUNG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/BCUNG').set(serializeGRoom(room)))
+    const next = { ...room, g: BanCung.apply(g, 1, { t: 'shoot', k: g.t0, n: 0, e: 2000, x: 0, y: 0, p: 1 }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/BCUNG').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/BCUNG').set(serializeGRoom(room)))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {

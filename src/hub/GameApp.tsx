@@ -29,6 +29,7 @@ import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
+import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -67,6 +68,9 @@ interface KindCfg {
   idleMs: number // người chơi để quá lâu thì hệ thống đi thay
   rules: ReactNode
 }
+
+/** game cần giờ thật: máy chỉ gửi nhịp đồng hồ thay vì tự đi */
+const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung'])
 
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
@@ -269,6 +273,29 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Chưa tới lượt vẫn đặt trước được một nước. Tới lượt, nếu nước đó còn hợp lệ thì quân tự đi.</li>
         <li>Tự động hoà khi hết nước đi mà không bị chiếu, thế cờ lặp lại ba lần, 50 nước không ăn quân và không đi tốt, hoặc hai bên không đủ quân.</li>
         <li>Xin hoà và xin đi lại cần đối thủ đồng ý.</li>
+      </ul>
+    ),
+  },
+  bancung: {
+    def: BanCung,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => bnDeadline(s as BNState),
+    botEveryMs: 700,
+    botDelayMs: 250,
+    defaults: { rounds: BN_ROUNDS },
+    rules: (
+      <ul>
+        <li>Mỗi vòng cả phòng cùng bắn vào một tấm bia, mỗi người 3 mũi tên trong 24 giây, không phải chờ lượt.</li>
+        <li>Nhấn giữ vào sân để kéo cung, rê chuột hoặc ngón tay để ngắm, thả ra để bắn. Bàn phím: giữ phím cách, ngắm bằng phím mũi tên. Muốn thôi thì bấm Esc.</li>
+        <li>Thả khi vòng ngắm vừa chuyển xanh là lúc tay vững nhất. Thả non thì tên rơi thấp, giữ lâu quá thì tay mỏi và rung.</li>
+        <li>Nhìn cờ và số gió để ngắm lệch về phía ngược gió. Bia đang chạy thì ngắm đón đầu.</li>
+        <li>Trúng tâm được 10 điểm, ra tới mép còn 1 điểm. Cắm sát mũi tên của người khác là chẻ tên, thưởng thêm 3 điểm. Vòng cuối điểm vòng bia nhân đôi.</li>
+        <li>Bắn được 9 hoặc 10 thì có một con gà, bắn xong cả 3 mũi cũng được một con, giữ tối đa 2 con. Thả gà vào ai thì người đó bị che mắt và rung tay vài giây. Bị thả gà thì chạm vào gà (hoặc phím X) để đuổi; đuổi thật nhanh thì gà bay ngược về người thả.</li>
+        <li>Lúc xem bảng điểm, bấm Thách để rủ một người đấu tay đôi ở vòng sau. Người kia nhận kèo thì ai bắn ít điểm hơn phải đưa người kia 5 điểm.</li>
+        <li>Lúc nào cũng ném được cà chua, hoa, tràng vỗ tay vào nhau: chọn món rồi chạm vào tên người đó.</li>
+        <li>Hết các vòng, ai nhiều điểm nhất thì thắng. Bằng điểm thì ai trúng hồng tâm nhiều hơn xếp trên.</li>
       </ul>
     ),
   },
@@ -626,8 +653,8 @@ function GameRoomView({
     if (!due || sentRef.current === tag) return
     sentRef.current = tag
     const s = state
-    // tỉ phú cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc; cờ vua cần để xử hết giờ
-    act(turn, kind === 'tiphu' || kind === 'covua' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
+    // các game này cần giờ thật (hoạt cảnh lượt kế tiếp, xử hết giờ) nên máy chỉ gửi nhịp đồng hồ
+    act(turn, TICK_KINDS.has(kind) ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
   }, [now, room, state, driver, kind, cfg, act, seq, present, conn])
 
   // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
@@ -933,6 +960,8 @@ function GameRoomView({
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'covua')
       board = <CoVuaBoard state={state as CVState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CVAction) => act(mySeat, a)} />
+    else if (kind === 'bancung')
+      board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1285,6 +1314,30 @@ function GameRoomView({
                     {[1, 3, 5].map((n) => (
                       <option key={n} value={n}>
                         {n} chặng
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'bancung' && (
+              <div className="gh-opts">
+                <label>
+                  Số vòng
+                  <select
+                    value={Number(room.opts.rounds || BN_ROUNDS)}
+                    disabled={!isHost}
+                    onChange={(e) => {
+                      const rounds = Number(e.target.value)
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, rounds }
+                        return r
+                      })
+                    }}
+                  >
+                    {BN_ROUND_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} vòng
                       </option>
                     ))}
                   </select>
