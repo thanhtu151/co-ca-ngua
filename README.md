@@ -49,7 +49,8 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
 - Deploy máy chủ: `npm run cloud:deploy` (máy đã `wrangler login`). Địa chỉ web được phép kết nối nằm ở `ORIGIN` trong `worker/index.ts`.
 - Mật khẩu `/admin`: đặt secret `ADMIN_KEY` cho worker `xom-game` trong bảng điều khiển Cloudflare (từ 10 ký tự, nên đặt giống `adminKey`).
 - Bật cho web (biến môi trường lúc build): `VITE_CF_URL=https://xom-game.<tên miền phụ>.workers.dev` và `VITE_CF_GAMES=all`, hoặc liệt kê từng game như `keoco,noitu,cangua`. Muốn quay lại Firebase thì bỏ game khỏi `VITE_CF_GAMES`, giữ nguyên `VITE_CF_URL` để phòng đang mở chơi nốt.
-- Hạn mức miễn phí mỗi ngày: 100.000 yêu cầu (20 tin nhắn tính là 1), 100.000 lượt ghi ổ, làm mới lúc 7 giờ sáng giờ Việt Nam. Hết thì phòng online báo lỗi tới lúc đó, không phát sinh tiền.
+- Hạn mức miễn phí mỗi ngày: 100.000 yêu cầu (20 tin nhắn tính là 1), 100.000 dòng ghi ổ, làm mới lúc 7 giờ sáng giờ Việt Nam. Gói trả phí: 50 triệu dòng, 1 triệu yêu cầu, 400.000 GB-giây mỗi tháng, vượt thì tính thêm tiền. Mỗi phòng đang chơi ghi khoảng 1 dòng mỗi phút, cộng vài dòng khi có người vào ra hay ván đổi trạng thái; giữa hai lần ghi, bản chụp phòng nằm trong phần đính kèm của kết nối (xem `worker/room.ts`). Máy chủ khởi động lại đột ngột thì ván lùi về tối đa khoảng 1 phút.
+- Thử phòng ngủ rồi dậy, khởi động lại: `e2e/nap.mjs`. `worker/dev.ts` in từng dòng ghi (`ROW …`) để đo hạn mức.
 - Thử trên máy: `npm run cloud` (mọi game), `ONLY=keoco npm run cloud`, `E2E_SCRIPT=e2e/rooms.mjs npm run cloud`.
 
 ## Phát triển

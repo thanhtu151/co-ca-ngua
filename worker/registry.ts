@@ -25,7 +25,16 @@ export class Registry extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'))
-    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
+    this.put('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
+  }
+
+  /** Hết hạn mức ghi thì bỏ qua: vẫn cho tạo phòng, trang quản trị đang mở vẫn nhận tin */
+  protected put(sql: string, ...args: (string | number)[]) {
+    try {
+      this.ctx.storage.sql.exec(sql, ...args)
+    } catch (e) {
+      console.error('không ghi được sổ', e)
+    }
   }
 
   /** Mỗi người 3 phòng trong 24 giây; mỗi địa chỉ mạng 60 phòng trong 10 phút (cả công ty chung một địa chỉ) */
@@ -43,8 +52,8 @@ export class Registry extends DurableObject<Env> {
   }
 
   report(code: string, info: string): void {
-    if (info) this.ctx.storage.sql.exec('INSERT OR REPLACE INTO rooms VALUES (?, ?, ?)', code, info, Date.now())
-    else this.ctx.storage.sql.exec('DELETE FROM rooms WHERE code = ?', code)
+    if (info) this.put('INSERT OR REPLACE INTO rooms VALUES (?, ?, ?)', code, info, Date.now())
+    else this.put('DELETE FROM rooms WHERE code = ?', code)
     this.tell(JSON.stringify({ t: 'room', code, info: info ? JSON.parse(info) : null }))
   }
 
@@ -79,7 +88,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   private welcome(ws: WebSocket, token: string) {
-    this.ctx.storage.sql.exec('DELETE FROM rooms WHERE at < ?', Date.now() - STALE_MS)
+    this.put('DELETE FROM rooms WHERE at < ?', Date.now() - STALE_MS)
     const rooms: Record<string, RoomInfo> = {}
     for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) rooms[r.code] = JSON.parse(r.info)
     ws.send(JSON.stringify({ t: 'in', token, rooms }))

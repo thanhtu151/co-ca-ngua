@@ -7,8 +7,23 @@ import { applyWrites, RULES, type Change, type Write } from './core'
 import type { Env } from './index'
 import type { RoomInfo } from './registry'
 
-/** Ghi xuống ổ nhiều nhất 4 giây một lần (hạn mức 100.000 lượt ghi mỗi ngày) */
-const FLUSH_MS = 4000
+/**
+ * Gói miễn phí chỉ cho ghi ổ 100.000 dòng mỗi ngày, nên ghi thật thưa. Giữa hai lần ghi, bản chụp phòng nằm trong
+ * phần đính kèm của từng kết nối (không tính hạn mức): phòng ngủ rồi dậy vẫn đủ. Chỉ khi máy chủ khởi động lại
+ * mới phải lùi về bản trên ổ.
+ */
+const SAVE_MS = 60_000
+/** Phòng to quá không đính kèm được thì phải ghi ổ dày hơn */
+const BIG_SAVE_MS = 10_000
+/** Phần đính kèm tối đa 16.384 byte, chừa chỗ cho thông tin của kết nối */
+const SNAP_MAX = 11_000
+/** Báo trang quản trị nhiều nhất mỗi phút một lần, trừ khi ván bắt đầu, kết thúc hoặc phòng hết người */
+const REPORT_MS = 60_000
+/** Mốc chống gửi dồn dập: mất cũng không sao, không đáng ghi ổ */
+const TRIVIAL = ['limits', 'chatlimit']
+const ALL = () => true
+/** Dòng trên ổ gom mọi nhánh nhỏ của phòng (ván, ghế, ai đang ở đây…); mỗi nhánh trong KEEP một dòng riêng */
+const MAIN = '.room'
 /** Trình duyệt gửi ping mỗi 20 giây; im quá lâu coi như đã rớt mạng (tab ẩn bị trình duyệt hãm còn 1 lần/phút) */
 const DEAD_MS = 100_000
 const SWEEP_MS = 10_000
@@ -26,6 +41,22 @@ interface Session {
   subs: string[]
   /** việc làm khi kết nối đứt */
   bye: Record<string, unknown>
+  snap?: Snap
+}
+
+/** Bản chụp phòng, chép vào mọi kết nối sau mỗi thay đổi; `n` lớn nhất là mới nhất */
+interface Snap {
+  n: number
+  /** JSON của Saved; null: phòng to quá, xem trên ổ */
+  data: Uint8Array | null
+}
+interface Saved {
+  code: string
+  told: string
+  toldAt: number
+  flushed: number
+  dirty: string[]
+  tree: Node
 }
 
 type ClientMsg =
@@ -56,16 +87,79 @@ export class Room extends DurableObject<Env> {
   private flushed = 0
   private swept = 0
   private told = ''
-  private code = ''
+  private toldAt = 0
+  protected code = ''
+  private snapN = 0
+  private big = false
+  /** nội dung phòng đổi từ lần chụp trước */
+  private moved = false
+  private sessions = new WeakMap<WebSocket, Session>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'))
-    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID')
-    for (const r of ctx.storage.sql.exec<{ k: string; v: string }>('SELECT k, v FROM kv')) {
-      if (r.k === '.code') this.code = r.v
-      else if (r.k === '.told') this.told = r.v
-      else this.tree = setAt(this.tree, [r.k], JSON.parse(r.v))
+    let main: Node = null
+    try {
+      ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID')
+      for (const r of ctx.storage.sql.exec<{ k: string; v: string }>('SELECT k, v FROM kv')) {
+        if (r.k === '.code') this.code = r.v
+        else if (r.k === MAIN) main = JSON.parse(r.v)
+        else if (!r.k.startsWith('.')) this.tree = setAt(this.tree, [r.k], JSON.parse(r.v)) // kể cả phòng lưu kiểu cũ, mỗi nhánh một dòng
+      }
+    } catch (e) {
+      console.error('không đọc được ổ', e) // hết hạn mức: phòng mới vẫn chơi được, chỉ không lưu lại
+    }
+    if (main) this.setCore(main)
+    // còn tên người trên ổ mà không rõ đã báo gì cho sổ chung: báo lại từ đầu
+    if (getAt(this.tree, ['presence']) || getAt(this.tree, ['gpresence'])) this.told = '?'
+    for (const ws of ctx.getWebSockets()) this.adopt(ws)
+  }
+
+  /** Lấy lại bản chụp trong phần đính kèm nếu mới hơn bản đang có */
+  private adopt(ws: WebSocket) {
+    const snap = this.session(ws)?.snap
+    if (!snap || snap.n <= this.snapN) return
+    this.snapN = snap.n
+    this.big = !snap.data
+    if (!snap.data) return
+    const s = JSON.parse(new TextDecoder().decode(snap.data)) as Saved
+    this.code = s.code
+    this.told = s.told
+    this.toldAt = s.toldAt
+    this.flushed = s.flushed
+    this.dirty = new Set(s.dirty)
+    this.setCore(s.tree)
+  }
+
+  /** Mọi nhánh trừ các nhánh trong KEEP */
+  private core(): Node {
+    return Object.fromEntries(Object.entries((this.tree as Record<string, Node>) || {}).filter(([k]) => !(k in KEEP)))
+  }
+  private setCore(core: Node) {
+    for (const k of Object.keys(this.core() as object)) this.tree = setAt(this.tree, [k], null)
+    for (const [k, v] of Object.entries((core as Record<string, Node>) || {})) this.tree = setAt(this.tree, [k], v)
+  }
+
+  private stamp() {
+    const saved: Saved = { code: this.code, told: this.told, toldAt: this.toldAt, flushed: this.flushed, dirty: [...this.dirty], tree: this.core() }
+    const data = new TextEncoder().encode(JSON.stringify(saved))
+    this.big = data.length > SNAP_MAX
+    this.moved = false
+    const snap: Snap = { n: ++this.snapN, data: this.big ? null : data }
+    for (const ws of this.ctx.getWebSockets()) {
+      const s = this.session(ws)
+      if (s) this.save(ws, { ...s, snap })
+    }
+  }
+
+  /** Mọi lệnh ghi ổ đi qua đây. Hết hạn mức thì ván vẫn chơi tiếp, chỉ không lưu xuống ổ. */
+  protected put(sql: string, ...args: string[]): boolean {
+    try {
+      this.ctx.storage.sql.exec(sql, ...args)
+      return true
+    } catch (e) {
+      console.error('không ghi được ổ', e)
+      return false
     }
   }
 
@@ -74,7 +168,7 @@ export class Room extends DurableObject<Env> {
     const code = new URL(req.url).pathname.split('/').pop()!
     if (!this.code) {
       this.code = code
-      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('.code', ?)", code)
+      this.put("INSERT OR REPLACE INTO kv VALUES ('.code', ?)", code)
     }
     if (this.ctx.getWebSockets().length >= 60) return new Response('full', { status: 503 })
     const { 0: client, 1: server } = new WebSocketPair()
@@ -100,7 +194,7 @@ export class Room extends DurableObject<Env> {
       this.send(ws, { t: 'hi', now: Date.now() })
     } else if (!s.uid) return ws.close(1008, 'say hi first')
     else await this.handle(ws, s, s.uid, m)
-    this.after()
+    this.after(m.t === 'f')
   }
 
   private async handle(ws: WebSocket, s: Session, uid: string, m: Exclude<ClientMsg, { t: 'hi' }>) {
@@ -140,10 +234,12 @@ export class Room extends DurableObject<Env> {
   }
 
   webSocketClose(ws: WebSocket) {
+    this.adopt(ws) // người cuối rời đi đúng lúc phòng đang ngủ
     this.gone(ws)
     this.after()
   }
   webSocketError(ws: WebSocket) {
+    this.adopt(ws)
     this.gone(ws)
     this.after()
   }
@@ -151,6 +247,7 @@ export class Room extends DurableObject<Env> {
   private gone(ws: WebSocket) {
     const s = this.session(ws)
     ws.serializeAttachment(null)
+    this.sessions.delete(ws)
     try {
       ws.close(1000, 'bye')
     } catch {
@@ -184,7 +281,8 @@ export class Room extends DurableObject<Env> {
     const old = this.tree
     this.tree = r.tree
     const changed = r.changes.filter(([p, v]) => !same(getAt(old, p), v))
-    for (const [p] of changed) this.dirty.add(p[0])
+    for (const [p] of changed) if (!TRIVIAL.includes(p[0])) this.dirty.add(p[0] in KEEP ? p[0] : MAIN)
+    if (changed.length) this.moved = true
     this.tell(changed)
     return true
   }
@@ -213,8 +311,8 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  /** Sau mỗi tin: dọn kết nối chết, ghi ổ nếu tới giờ, báo sổ chung nếu số người đổi */
-  private after() {
+  /** Sau mỗi tin: dọn kết nối chết, báo sổ chung nếu số người đổi, ghi ổ nếu tới giờ, chụp lại phòng. `quiet`: người chơi vừa ngơi tay */
+  protected after(quiet = false) {
     const now = Date.now()
     if (now - this.swept > SWEEP_MS) {
       this.swept = now
@@ -224,10 +322,19 @@ export class Room extends DurableObject<Env> {
       }
       this.dropGhosts(now)
     }
-    this.report()
+    const turned = this.report(now)
     const empty = !this.live().length
-    if (empty || now - this.flushed > FLUSH_MS) this.flush(now)
-    if (empty) void this.ctx.storage.setAlarm(now + EXPIRE_MS)
+    if (empty || turned || now - this.flushed > (this.big ? BIG_SAVE_MS : SAVE_MS)) this.flush(now)
+    // những nhánh không nằm trong bản chụp phải xuống ổ trước khi phòng ngủ
+    else if (quiet) this.flush(now, this.big ? ALL : (k) => k in KEEP)
+    if (this.moved) this.stamp()
+    if (empty && this.tree !== null) void this.expire(now).catch(() => {})
+  }
+
+  /** Hẹn ngày xoá; mỗi lần hẹn tính một dòng ghi nên không dời lại khi hẹn cũ còn xa */
+  private async expire(now: number) {
+    const at = await this.ctx.storage.getAlarm()
+    if (!at || at < now + EXPIRE_MS - 86400_000) await this.ctx.storage.setAlarm(now + EXPIRE_MS)
   }
 
   private live() {
@@ -245,16 +352,16 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private flush(now: number) {
-    if (!this.dirty.size) return
-    for (const k of this.dirty) {
+  private flush(now: number, only: (branch: string) => boolean = ALL) {
+    for (const k of [...this.dirty].filter(only)) {
       if (k in KEEP) this.trim(k)
-      const v = getAt(this.tree, [k])
-      if (v === null) this.ctx.storage.sql.exec('DELETE FROM kv WHERE k = ?', k)
-      else this.ctx.storage.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v))
+      const v = k === MAIN ? this.core() : getAt(this.tree, [k])
+      const ok = v === null ? this.put('DELETE FROM kv WHERE k = ?', k) : this.put('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v))
+      if (!ok) break
+      this.dirty.delete(k)
+      this.moved = true
     }
-    this.dirty.clear()
-    this.flushed = now
+    if (only === ALL) this.flushed = now
   }
 
   private trim(branch: string) {
@@ -266,18 +373,23 @@ export class Room extends DurableObject<Env> {
     this.write(old.map((k): Write => [`${branch}/${this.code}/${k}`, null]), undefined, Date.now())
   }
 
-  /** Báo cho trang quản trị: ai đang ở phòng này. Chỉ báo khi có thay đổi. */
-  private report() {
+  /** Báo cho trang quản trị: ai đang ở phòng này. Chỉ báo khi có thay đổi. Trả về true nếu ván vừa bắt đầu hoặc kết thúc. */
+  private report(now: number): boolean {
     const g = getAt(this.tree, ['grooms', this.code]) as Record<string, Node> | null
     const c = getAt(this.tree, ['rooms', this.code]) as Record<string, Node> | null
     const room = g || c
     const people = getAt(this.tree, [g ? 'gpresence' : 'presence', this.code]) as Record<string, number> | null
     const info: RoomInfo | null = room && people ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people } : null
     const text = info ? JSON.stringify(info) : ''
-    if (text === this.told) return
+    if (text === this.told) return false
+    const status = (x: string) => (x.startsWith('{') ? (JSON.parse(x) as RoomInfo).status : x)
+    const turned = status(text) !== status(this.told)
+    if (!turned && now - this.toldAt < REPORT_MS) return false
     this.told = text
-    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO kv VALUES ('.told', ?)", text)
+    this.toldAt = now
+    this.moved = true
     this.ctx.waitUntil(this.registry().report(this.code, text).catch(() => void (this.told = '?')))
+    return turned
   }
 
   private registry() {
@@ -289,13 +401,18 @@ export class Room extends DurableObject<Env> {
     this.tree = null
     this.dirty.clear()
     this.told = this.code = ''
-    this.ctx.storage.sql.exec('DELETE FROM kv')
+    this.put('DELETE FROM kv')
   }
 
   private session(ws: WebSocket): Session | null {
-    return ws.deserializeAttachment() as Session | null
+    const known = this.sessions.get(ws)
+    if (known) return known
+    const s = ws.deserializeAttachment() as Session | null
+    if (s) this.sessions.set(ws, s)
+    return s
   }
   private save(ws: WebSocket, s: Session) {
+    this.sessions.set(ws, s)
     ws.serializeAttachment(s)
   }
   private send(ws: WebSocket, x: object) {
