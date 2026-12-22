@@ -1,7 +1,7 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng, đổi dáng hay dừng; máy khác tự đoán đoạn đường ở giữa.
 import { BOT_RUN } from '../pace'
-import { NEAR, POST, Paths, TRUNK, dist, r2, sees, settle, type Pt, type VMap } from './map'
+import { NEAR, Paths, TRUNK, dist, r2, sees, settle, type Pt, type VMap } from './map'
 import { MOTES, MOTE_WAIT, RATTLE_WAIT, TAUNTS, TAUNT_WAIT, TOMATO_WAIT, giggleAt, hidersOf, limitOf, openAt, stageOf, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (0..31, -1 đứng yên), v = tốc độ, k = lượt tìm, c = dáng đang giả (0 = người) */
@@ -64,11 +64,12 @@ export function predict(map: VMap, msg: MoveMsg, t: number, fly: boolean): Pt {
 }
 
 /** Chỗ đứng đầu lượt: người tìm úp mặt vào gốc cây, cả nhóm đứng quanh */
-export function spawnOf(m: Match, w: World, s: number): Pt {
-  if (s === w.seeker) return { x: POST.x, y: POST.y + TRUNK + 0.35 }
+export function spawnOf(map: VMap, m: Match, w: World, s: number): Pt {
+  const { post } = map
+  if (s === w.seeker) return { x: post.x, y: post.y + TRUNK + 0.35 }
   const rest = hidersOf(m, w)
   const a = ((rest.indexOf(s) + 0.5) / rest.length) * Math.PI * 2 + Math.PI / 2
-  return { x: POST.x + Math.cos(a) * 1.9, y: POST.y + Math.sin(a) * 1.9 }
+  return { x: post.x + Math.cos(a) * 1.9, y: post.y + Math.sin(a) * 1.9 }
 }
 
 export interface Ctx {
@@ -114,7 +115,7 @@ export class Pilot {
     const w = ctx.world()
     if (w.k !== this.k) {
       this.k = w.k
-      this.p = spawnOf(ctx.match, w, this.seat)
+      this.p = spawnOf(ctx.map(w.k), ctx.match, w, this.seat)
       this.form = 0
       this.a = -1
       this.dashUntil = -Infinity
@@ -133,7 +134,7 @@ export class Pilot {
     const v = this.pace * (fly ? FLY : seeker ? SEEKER_RUN : this.form ? SHUFFLE : RUN) * (t < this.dashUntil && !this.form ? DASH : 1)
     if (this.a >= 0) this.p = walk(map, this.p, this.a, v, dt, fly)
     if (stage === 'seek' && free) {
-      const home = dist(this.p, POST) < HOME_R
+      const home = dist(this.p, map.post) < HOME_R
       if (seeker) {
         for (const u of hidersOf(ctx.match, w)) {
           const seen = w.status[u] === 'hide' && !ctx.form(u) && sees(map, this.p, ctx.pos(u), EYES)
@@ -157,14 +158,14 @@ export class Pilot {
     ctx.emit({ s: this.seat, t, k: this.k, ...e })
   }
 
-  canDisguise(w: World, t: number) {
+  canDisguise(map: VMap, w: World, t: number) {
     const stage = stageOf(w, t)
-    return this.seat !== w.seeker && w.k === this.k && w.status[this.seat] === 'hide' && (stage === 'count' || stage === 'seek') && dist(this.p, POST) > NEAR
+    return this.seat !== w.seeker && w.k === this.k && w.status[this.seat] === 'hide' && (stage === 'count' || stage === 'seek') && dist(this.p, map.post) > NEAR
   }
 
   /** Giả làm món đồ, hoặc hiện nguyên hình khi form = 0 */
-  disguise(w: World, t: number, form: number): boolean {
-    if (form && !this.canDisguise(w, t)) return false
+  disguise(map: VMap, w: World, t: number, form: number): boolean {
+    if (form && !this.canDisguise(map, w, t)) return false
     this.form = form
     return true
   }
@@ -269,7 +270,7 @@ export class Brain {
   private nextRattle = 0
   private checkedNoise = new Set<string>()
   private nextMote = 0
-  private last: Pt = POST // chỗ gần nhất còn thấy người tìm
+  private last: Pt = { x: 0, y: 0 } // chỗ gần nhất còn thấy người tìm
   private lastT = 0
 
   constructor(rnd: () => number) {
@@ -287,7 +288,7 @@ export class Brain {
       this.brave = this.rnd()
       this.suspect.clear()
       this.visits = map.props.map(() => 0)
-      this.last = POST
+      this.last = map.post
       this.lastT = 0
       this.nextThink = w.start + 400 + this.rnd() * 800
     }
@@ -330,17 +331,17 @@ export class Brain {
           const a = this.rnd() * Math.PI * 2
           const p = settle(map, { x: o.x + Math.cos(a) * 0.95, y: o.y + Math.sin(a) * 0.8 })
           const far = paths.far(me.p, p)
-          if (dist(p, POST) > NEAR + 0.3 && far < (left - 1.5) * RUN * BOT_RUN && map.props.every((r) => dist(r, p) > 0.6) && (far > 5 || i > 15)) {
+          if (dist(p, map.post) > NEAR + 0.3 && far < (left - 1.5) * RUN * BOT_RUN && map.props.every((r) => dist(r, p) > 0.6) && (far > 5 || i > 15)) {
             this.kind = this.rnd() < 0.8 ? o.kind : 1 + Math.floor(this.rnd() * 5)
             return p
           }
         }
         return null
       }
-      if (dist(me.p, this.goal) < 0.15 || left < 0.6) me.disguise(w, t, this.kind)
+      if (dist(me.p, this.goal) < 0.15 || left < 0.6) me.disguise(map, w, t, this.kind)
       return this.goal
     }
-    const home = { x: POST.x, y: POST.y }
+    const home = map.post
     const mine = paths.far(me.p, home)
     if (w.status[me.seat] === 'seen') {
       if (mine > 1.5) me.dash(w, t)
@@ -354,16 +355,16 @@ export class Brain {
       // người tìm đi xa gốc hơn mình thì liều chạy về
       const chance = near > EYES * (1.25 - this.brave * 0.3) && (sure ? his - mine * 1.2 > 1.5 - this.brave * 2 : true)
       if (chance && t > openAt(w) + 4_000 && this.rnd() < (sure ? 0.03 : 0.006) * (0.4 + this.brave)) {
-        me.disguise(w, t, 0)
+        me.disguise(map, w, t, 0)
         return home
       }
       return null
     }
     // đang chạy về mà người tìm quay lại thì đứng im giả đồ vật
-    if (near < EYES + 1.2 && his < mine + 1 && me.canDisguise(w, t) && !sees(map, q, me.p, EYES)) {
+    if (near < EYES + 1.2 && his < mine + 1 && me.canDisguise(map, w, t) && !sees(map, q, me.p, EYES)) {
       const o = map.props[nearest(map, me.p, 5)]
       if (o) this.kind = o.kind
-      me.disguise(w, t, this.kind)
+      me.disguise(map, w, t, this.kind)
       return null
     }
     if (mine > 2) me.dash(w, t)
@@ -372,7 +373,7 @@ export class Brain {
 
   private seek(ctx: Ctx, w: World, me: Pilot, t: number): Pt | null {
     const map = ctx.map(w.k)
-    const home = { x: POST.x, y: POST.y }
+    const home = map.post
     if (ctx.match.players.some((p) => w.status[p] === 'seen')) {
       if (dist(me.p, home) > 2) me.dash(w, t)
       return home

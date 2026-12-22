@@ -1541,6 +1541,7 @@ async function playHide() {
   await A.screenshot({ path: `${OUT}/nammuoi-ready.png` })
   await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
   let b = await hideUntil(A, (b) => b.t > 200, 'vào trận')
+  assert(b.rid.startsWith('v2'), 'trốn: cả hai trang đều mới thì chơi trên bản đồ mới')
   const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.nm-pad', '.nm-act', '.nm-dash', '.nm-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
   assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'trốn: khung hình và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
   const cdp = await B.context().newCDPSession(B)
@@ -1579,7 +1580,8 @@ async function playHide() {
   }
   for (const round of [0, 1]) {
     b = await hideUntil(A, (x) => x.world.k === round && x.stage === 'count', 'đếm lượt ' + round, 100000)
-    const map = makeMap(b.rid + '/' + round)
+    const map = makeMap(b.rid, round)
+    const front = { x: map.post.x, y: map.post.y + 2 }
     const S = b.world.seeker
     const T = 1 - S
     const [seek, hide] = S === 0 ? [A, B] : [B, A]
@@ -1588,7 +1590,7 @@ async function playHide() {
     assert(!(await hide.locator('.nm-dark').count()), `trốn: lượt ${round + 1}, chỉ người tìm bị che mắt`)
     await seek.screenshot({ path: `${OUT}/nammuoi-count-${S ? 'phone' : 'pc'}.png` })
     const paths = new Paths(map)
-    const spot = [...map.props].map((p) => ({ x: p.x, y: p.y + 0.6 })).filter((p) => Math.hypot(p.x - 12, p.y - 9) > 4 && paths.far({ x: 12, y: 11 }, p) > 5).sort((p, q) => paths.far({ x: 12, y: 11 }, p) - paths.far({ x: 12, y: 11 }, q))[0]
+    const spot = [...map.props].map((p) => ({ x: p.x, y: p.y + 0.6 })).filter((p) => Math.hypot(p.x - map.post.x, p.y - map.post.y) > 4 && paths.far(front, p) > 5).sort((p, q) => paths.far(front, p) - paths.far(front, q))[0]
     await go(T, map, spot, 0.35)
     await act(T)
     if (T === 0) await A.keyboard.press('3'); else await B.locator('.nm-pick button >> nth=2').tap()
@@ -1628,7 +1630,7 @@ async function playHide() {
     await hide.screenshot({ path: `${OUT}/nammuoi-seen-${T ? 'phone' : 'pc'}.png` })
     const done = (x) => x.world.k > round || x.world.over < 1e9
     // lượt đầu người trốn chạy về trước, lượt sau người tìm chạy về trước
-    await go(round ? S : T, map, { x: 12, y: 9.9 }, 0.2, done)
+    await go(round ? S : T, map, { x: map.post.x, y: map.post.y + 0.9 }, 0.2, done)
     b = await hideUntil(A, done, 'xong lượt')
     assert(b.world.fx.some((f) => f.k === round && f.type === (round ? 'caught' : 'safe')), round ? 'trốn: người tìm về gốc trước, bắt được' : 'trốn: người trốn về gốc trước, thoát')
     if (!round) { await sleep(700); await A.screenshot({ path: `${OUT}/nammuoi-break.png` }) }
@@ -1673,6 +1675,7 @@ async function playHideDrop() {
   const end = Date.now() + 200_000
   while (Date.now() < end && (await groom(B)).status !== 'over') {
     const x = await hideNow(B)
+    if (x?.stage === 'break' && x.t > x.world.start - 5000 && !shots.has('break')) { shots.add('break'); await B.screenshot({ path: `${OUT}/nammuoi-eight-break.png` }) }
     for (const type of ['tomato', 'saved', 'taunt']) if (!shots.has(type) && x?.world.fx.some((f) => f.type === type && f.k === x.world.k && x.t - f.t < 900)) { shots.add(type); await B.screenshot({ path: `${OUT}/nammuoi-${type}.png` }) }
     await sleep(250)
   }

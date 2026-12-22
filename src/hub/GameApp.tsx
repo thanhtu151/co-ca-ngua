@@ -30,7 +30,7 @@ import { DatBom, DatBomBoard, deadline as dbDeadline, type DBAction, type DBStat
 import type { MoveMsg, NewEv } from '../games/datbom/sim'
 import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
-import { DEFAULT_ROUNDS as NM_ROUNDS, NamMuoi, NamMuoiBoard, ROUNDS as NM_ROUND_CHOICES, type NMAction, type NMState } from '../games/nammuoi'
+import { DEFAULT_ROUNDS as NM_ROUNDS, NamMuoi, NamMuoiBoard, ROUNDS as NM_ROUND_CHOICES, allNewMaps, mapMark, markMaps, type NMAction, type NMState } from '../games/nammuoi'
 import type { MoveMsg as HideMove, NewEv as HideEv } from '../games/nammuoi/sim'
 import { DEFAULT_MINUTES as SN_MINUTES, MINUTES as SN_CHOICES, SungNuoc, SungNuocBoard, type SNAction, type SNState } from '../games/sungnuoc'
 import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungnuoc/look'
@@ -354,7 +354,8 @@ const KINDS: Record<GameKind, KindCfg> = {
     defaults: { rounds: NM_ROUNDS },
     rules: (
       <ul>
-        <li>Mỗi lượt một người úp mặt vào gốc cây đếm năm, mười, mười lăm… tới một trăm. Cả nhóm chạy đi trốn, giả làm chum nước, bụi chuối, đống rơm, lồng gà hay chậu bông.</li>
+        <li>Mỗi lượt một người úp mặt vào gốc cây đếm năm, mười, mười lăm… tới một trăm. Cả nhóm chạy đi trốn, giả làm món đồ có sẵn quanh đó.</li>
+        <li>Mỗi lượt là một nơi khác: xóm quê, chợ phiên, sân trường, bãi biển, đêm Trung thu. Gốc cây, nhà cửa, đồ vật đều xếp lại từ đầu nên không học thuộc được.</li>
         <li>Người tìm lại gần món đồ khả nghi rồi chỉ mặt. Chỉ nhầm đồ thật thì đứng ngẩn hơn một giây. Ai đang chạy mà lọt vào tầm mắt thì bị thấy ngay.</li>
         <li>Bị thấy chưa phải là thua: hai bên chạy đua về gốc cây. Bạn chạm trước thì thoát, người tìm chạm trước thì bạn bị bắt.</li>
         <li>Chưa bị thấy cũng lẻn về gốc được. Về gốc 3 điểm, trốn tới hết giờ 2 điểm. Người tìm bắt mỗi người 1 điểm, bắt hết cả nhóm thêm 2 điểm.</li>
@@ -843,6 +844,16 @@ function GameRoomView({
   const hostAway = !isHost && !!room && away(room.hostId) > 3000
   const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
 
+  // năm mười: báo cho phòng biết trang này vẽ được bản đồ mới
+  const unmarked = kind === 'nammuoi' && !!room && (isHost || mySeat >= 0) && room.opts[mapMark(myId)] !== true
+  useEffect(() => {
+    if (unmarked)
+      conn.mutate((r) => {
+        const opts = r.hostId === myId || r.seats.some((s) => s?.id === myId) ? markMaps(r, myId) : null
+        return opts ? { ...r, opts } : undefined
+      })
+  }, [unmarked, conn, myId])
+
   // mở ván; `fill` = số chỗ cần có máy ngồi thêm khi thiếu người (phòng ghép ngẫu nhiên)
   const start = (fill = 0) =>
     conn.mutate((r) => {
@@ -852,7 +863,7 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       r.status = 'playing'

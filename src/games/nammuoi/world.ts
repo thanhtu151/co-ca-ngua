@@ -96,7 +96,7 @@ export class Sim {
 
   /** Xóm của lượt k */
   map(k: number): VMap {
-    return (this.maps[k] ??= makeMap(this.m.seed + '/' + k))
+    return (this.maps[k] ??= makeMap(this.m.seed, k))
   }
 
   private reset() {
