@@ -80,7 +80,7 @@ groom = {
   ".write": "auth != null && newData.exists() && (" + gcreate + " || " + gupdate + " || " + gfresh + ")",
   ".validate": "$code.matches(/^[A-Z0-9]{4,8}$/) && newData.hasChildren(['code', 'kind', 'hostId', 'status', 'seats', 'opts']) && newData.child('code').val() === $code && (!data.exists() || newData.child('kind').val() === data.child('kind').val())",
   "code": {".validate": "newData.isString()"},
-  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo|tiphu|covua|bancung|cotuong|caulong|cuopco)$/)"},
+  "kind": {".validate": "newData.isString() && newData.val().matches(/^(oanquan|homot|vedoan|baucua|masoi|keoco|doannhac|noitu|giandiep|datbom|tatlon|baobo|tiphu|covua|bancung|cotuong|caulong|cuopco|banbi)$/)"},
   "hostId": {".validate": "newData.isString() && newData.val().length <= 64"},
   "createdAt": num,
   "resetAt": num,
@@ -183,6 +183,12 @@ rules = {"rules": {
        ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['k', 'n', 't', 'x', 'd', 'o', 'c', 'i']) && newData.child('k').val() === root.child('grooms/' + $code + '/g/t0').val() && root.child('grooms/' + $code + '/g/phase').val() === 'race' && (data.child('k').val() !== newData.child('k').val() || newData.child('n').val() >= data.child('n').val()) && newData.child('x').val() + newData.child('d').val() <= newData.child('t').val() / 1000 * 3.3 + 6",
        "k": num, "n": small(0, 400), "t": btime, "x": small(0, 64), "d": small(0, 3.2), "o": small(0, 4), "c": small(0, 5), "i": small(0, 9),
        "p": {"$i": {".validate": "$i.matches(/^[0-3]$/) && newData.hasChildren(['o', 'x', 't'])", "o": small(0, 7), "x": small(0, 60), "t": btime, "$o": no}},
+       "$o": no}}},
+  # bắn bi: hướng ngắm và cảm xúc mới nhất của từng ghế, chỉ để nhìn, không ảnh hưởng điểm
+  "gbi": {"$code": {".read": "auth != null",
+     "$seat": {".write": "auth != null && newData.exists() && " + bpilot("$seat"),
+       ".validate": "$seat.matches(/^[0-5]$/) && newData.hasChildren(['k', 'a', 'p', 'x', 'e', 'n']) && root.child('grooms/' + $code + '/kind').val() === 'banbi'",
+       "k": small(0, 9999), "a": small(-7, 7), "p": small(0, 1), "x": small(0, 100), "e": small(0, 9), "n": small(0, 99999),
        "$o": no}}},
   # tiếng đàn (đoán bài hát): chỉ nhạc công của lượt đang diễn được ghi, gói đã gửi không sửa được
   "gnotes": {"$code": {".read": "auth != null",

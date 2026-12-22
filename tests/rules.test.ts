@@ -20,6 +20,7 @@ import { BanCung, SHOOT_MS } from '../src/games/bancung/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
 import { CoVua } from '../src/games/covua/logic'
 import { CoTuong } from '../src/games/cotuong/logic'
+import { BanBi } from '../src/games/banbi/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -358,6 +359,26 @@ d('database rules', () => {
     await assertFails(db('zoe').ref('gfan/TUONG/zoe').set({ ...fan, z: 1 }))
     await assertFails(db('zoe').ref('gfan/KHONG/zoe').set(fan))
     await assertFails(db('zoe').ref('grooms/TUONG').set(serializeGRoom(room)))
+  })
+  it('bắn bi: tạo phòng, bắt đầu và bắn được bằng luật thật', async () => {
+    const now = Date.now()
+    const g = BanBi.newState([0, 1], Math.random, { now })
+    const room: GRoom = { code: 'BANBI', kind: 'banbi', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { turns: 6 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/BANBI').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/BANBI').set(serializeGRoom(room)))
+    const next = { ...room, g: BanBi.apply(g, g.cur, { t: 'shoot', vx: 0, vy: -120, x: 50, now: g.t0 }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/BANBI').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/BANBI').set(serializeGRoom(room)))
+    for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BANBI/' + u).set(TS))
+    const sig = (u: string, seat: number, m: object = {}) => db(u).ref('gbi/BANBI/' + seat).set({ k: 1, a: -1.57, p: 0.5, x: 50, e: 3, n: 1, ...m })
+    await assertSucceeds(sig('bob', 1))
+    await assertFails(sig('bob', 0))
+    await assertFails(sig('mallory', 1))
+    await assertFails(sig('bob', 1, { e: 40 }))
+    await assertFails(sig('bob', 1, { z: 1 }))
+    await assertSucceeds(db('alice').ref('gbi/BANBI').once('value'))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {

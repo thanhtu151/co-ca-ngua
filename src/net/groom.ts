@@ -27,7 +27,7 @@ import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, firebaseConfig, friendlyError, randomCode, type ChatMsg } from './store'
 import { keepPresence } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi'
 export const MAX_GSEATS = 8
 
 export interface GSeat {
@@ -244,6 +244,16 @@ export interface GNotes {
   t: number[]
 }
 
+/** Bắn bi: hướng ngắm (cú k, góc a, lực p, chỗ đặt x) và cảm xúc e lần thứ n của một ghế */
+export interface GSignal {
+  k: number
+  a: number
+  p: number
+  x: number
+  e: number
+  n: number
+}
+
 export interface GameConn {
   kind: GameKind
   subscribe(cb: (room: GRoom | null) => void): () => void
@@ -264,6 +274,9 @@ export interface GameConn {
   // cú nhảy của từng ghế (chỉ game nhảy bao bố)
   onRuns(cb: (runs: Record<number, GRun>) => void): () => void
   sendRun(seat: number, m: GRun): void
+  // hướng ngắm và cảm xúc (chỉ game bắn bi)
+  onSignals(cb: (all: Record<number, GSignal>) => void): () => void
+  sendSignal(seat: number, m: GSignal): void
   // tiếng đàn (chỉ game đoán bài hát)
   onNotes(cb: (b: GNotes) => void): () => void
   sendNotes(b: GNotes): void
@@ -420,6 +433,23 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
     sendRun(seat, m) {
       // gói tới sau khi chặng đã chốt bị luật từ chối, bỏ qua được
       set(ref(d, `gsack/${code}/${seat}`), m).catch(() => {})
+    },
+    onSignals(cb) {
+      return onValue(
+        ref(d, 'gbi/' + code),
+        (s) => {
+          const out: Record<number, GSignal> = {}
+          s.forEach((c) => {
+            const v = c.val() || {}
+            out[Number(c.key)] = { k: Number(v.k) || 0, a: Number(v.a) || 0, p: Number(v.p) || 0, x: Number(v.x) || 0, e: Number(v.e) || 0, n: Number(v.n) || 0 }
+          })
+          cb(out)
+        },
+        () => {},
+      )
+    },
+    sendSignal(seat, m) {
+      set(ref(d, `gbi/${code}/${seat}`), m).catch(() => {})
     },
     onNotes(cb) {
       return onChildAdded(

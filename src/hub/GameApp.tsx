@@ -35,6 +35,7 @@ import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadlin
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
+import { BanBi, BanBiBoard, DEFAULT_TURNS, TURN_CHOICES, deadline as biDeadline, type BBiAction, type BBiState } from '../games/banbi'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -76,7 +77,7 @@ interface KindCfg {
 }
 
 /** game cần giờ thật: máy chỉ gửi nhịp đồng hồ thay vì tự đi */
-const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong'])
+const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong', 'banbi'])
 
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
@@ -367,6 +368,32 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Người vào thêm ngồi khán đài: chọn phe cổ vũ, thả cảm xúc, trò chuyện, và đoán nước kế tiếp ngay trên bàn cờ. Trúng cả quân lẫn ô được 3 điểm, trúng quân được 1 điểm.</li>
         <li>Mỗi người chơi được hỏi khán đài 3 lần một ván, lúc đó các nước khán đài đang đoán sẽ hiện thành mũi tên.</li>
         <li>Người xem xếp hàng để đấu ván sau: người thắng ở lại, người thua nhường ghế.</li>
+      </ul>
+    ),
+  },
+  banbi: {
+    def: BanBi,
+    seats: 6,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => biDeadline(s as BBiState),
+    // máy tự canh giờ, chờ bi dừng hẳn rồi mới bắn
+    botEveryMs: 700,
+    botDelayMs: 250,
+    defaults: { turns: DEFAULT_TURNS },
+    rules: (
+      <ul>
+        <li>Giữa sân có một vòng tròn đầy bi. Mỗi người có một viên bi cái, lần lượt bắn cho bi trong vòng văng ra ngoài.</li>
+        <li>Chạm vào sân, kéo lùi về phía sau rồi thả ra để bắn. Kéo càng xa bắn càng mạnh. Máy tính dùng phím mũi tên và phím cách cũng được.</li>
+        <li>Lần đầu bắn từ sau vạch và được chọn chỗ đặt bi. Những lượt sau bắn từ chỗ bi cái đang nằm.</li>
+        <li>Viên nào nằm ngoài vòng khi mọi viên đã dừng thì bạn được lấy: bi thường 1 điểm, bi sắt 2 điểm (nặng, khó đẩy), bi mắt mèo 3 điểm.</li>
+        <li>Lấy được bi thì bắn tiếp, tối đa 3 cú mỗi lượt.</li>
+        <li>Chọi thẳng bi cái của mình vào bi cái người khác thì lấy của họ 1 điểm.</li>
+        <li>Không lấy được viên nào mà bi cái mắc lại trong vòng thì phải trả 1 điểm, lượt sau bắn lại từ vạch.</li>
+        <li>Lúc chờ: đoán cú bắn trúng hay trượt, đoán đúng được 1 ⚡. Dùng ⚡ để phá: thổi bụi che đường ngắm (2 ⚡), thả sỏi chặn đường (3 ⚡, nằm lại một vòng). Người bắn lau bụi được với 1 ⚡.</li>
+        <li>Ai cũng thấy người đang bắn ngắm trực tiếp, và ném được cà chua, vỗ tay, thả tim vào bi của họ.</li>
+        <li>Bị chọi mất điểm thì được bù 1 ⚡ để trả đũa.</li>
+        <li>Mỗi cú có 20 giây, hết giờ thì máy bắn thay một cú rồi sang người kế. Vòng hết bi thì rải mẻ mới. Đủ số lượt, ai nhiều điểm nhất thì thắng.</li>
       </ul>
     ),
   },
@@ -801,6 +828,10 @@ function GameRoomView({
   const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
   const sendRun = useCallback((seat: number, m: Parameters<GameConn['sendRun']>[1]) => conn.sendRun(seat, m), [conn])
 
+  // bắn bi: hướng ngắm và cảm xúc
+  const onSignals = useCallback((cb: Parameters<GameConn['onSignals']>[0]) => conn.onSignals(cb), [conn])
+  const sendSignal = useCallback((seat: number, m: Parameters<GameConn['sendSignal']>[1]) => conn.sendSignal(seat, m), [conn])
+
   // đặt bom: mỗi hiệp một đường riêng
   const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
   const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
@@ -905,6 +936,13 @@ function GameRoomView({
         conn.mutate((r) => {
           const s = cfg.def.normalize(r.g) as CTState
           r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'banbi')
+      w.__ccnBiPower = (v: number) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as BBiState
+          r.g = { ...s, power: s.power.map(() => v) }
           return r
         })
     w.__ccnBotMove = () => {
@@ -1101,6 +1139,21 @@ function GameRoomView({
       board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
     else if (kind === 'cotuong')
       board = <CoTuongBoard state={state as CTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} ids={seatIds} stands={stands} onNext={isHost || mySeat >= 0 ? nextChess : null} onAction={(a: CTAction) => act(mySeat, a)} />
+    else if (kind === 'banbi')
+      board = (
+        <BanBiBoard
+          state={state as BBiState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          onSignals={onSignals}
+          sendSignal={sendSignal}
+          onAction={(a: BBiAction) => act(a.t === 'tick' ? (state as BBiState).cur : mySeat, a)}
+        />
+      )
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1680,6 +1733,30 @@ function GameRoomView({
                     {CO_NEEDS.map((n) => (
                       <option key={n} value={n}>
                         được {n} điểm
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {kind === 'banbi' && (
+              <div className="gh-opts">
+                <label>
+                  Số lượt mỗi người
+                  <select
+                    value={Number(room.opts.turns || DEFAULT_TURNS)}
+                    disabled={!isHost}
+                    onChange={(e) => {
+                      const turns = Number(e.target.value)
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, turns }
+                        return r
+                      })
+                    }}
+                  >
+                    {TURN_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n} lượt
                       </option>
                     ))}
                   </select>
