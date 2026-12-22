@@ -28,6 +28,7 @@ import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLSt
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
+import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, type CTAction, type CTState } from '../games/cotuong'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -58,6 +59,7 @@ interface KindCfg {
   botEveryMs?: number // hỏi máy đều đặn kể cả khi phòng không có gì mới (máy tự canh giờ để đoán)
   botTickMs?: number // hỏi máy theo nhịp cố định, dùng khi trạng thái phòng đổi liên tục
   botDelayMs?: number // chờ bao lâu sau mỗi thay đổi mới hỏi máy (mặc định 1200)
+  ownBot?: boolean // máy có vòng nghĩ riêng, không hỏi theo nhịp chung
   defaults?: GRoom['opts']
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   def: GameDef<any, any>
@@ -244,6 +246,27 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Lúc chờ, đoán lượt lắc kế tiếp: nhỏ hoặc lớn trúng được 30 xu, đúng 7 được 100 xu.</li>
         <li>Thiếu tiền thì bán bớt nhà đất, không đủ nữa là phá sản. Người phá sản đoán trúng 3 lần thì được làm lại từ đầu với 500 xu, một lần mỗi ván.</li>
         <li>3 vòng cuối là cao điểm: tiền thuê nhân đôi. Hết số vòng, ai nhiều tài sản nhất (xu, đất và nhà) thì thắng.</li>
+      </ul>
+    ),
+  },
+  cotuong: {
+    def: CoTuong,
+    seats: 2,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => ctDeadline(s as CTState),
+    ownBot: true,
+    defaults: { minutes: CT_MINUTES, first: 'random', level: DEFAULT_LEVEL },
+    rules: (
+      <ul>
+        <li>Quân Đỏ đi trước. Chạm một quân để xem các ô đi được, rồi chạm ô đích hoặc kéo quân thả vào đó.</li>
+        <li>Xe đi thẳng bao xa cũng được. Pháo đi như Xe nhưng muốn ăn phải nhảy qua đúng một quân. Mã đi chéo hình chữ nhật 1×2, bị cản nếu có quân đứng sát ngay hướng đi.</li>
+        <li>Tượng đi chéo 2 ô, không qua sông, bị cản nếu có quân ở giữa. Sĩ đi chéo 1 ô, Tướng đi thẳng 1 ô, cả hai chỉ ở trong cung.</li>
+        <li>Tốt đi thẳng 1 ô, qua sông rồi thì được đi ngang, không bao giờ đi lùi.</li>
+        <li>Hai Tướng không được nhìn thẳng mặt nhau. Bị chiếu hết hoặc hết nước đi là thua.</li>
+        <li>Thế cờ lặp lại 3 lần thì hoà, nhưng nếu một bên chiếu liên tục để lặp thì bên đó thua. Mỗi bên đi 60 nước liền không ai ăn quân cũng hoà.</li>
+        <li>Hai người chơi thì có đồng hồ, hết giờ là thua. Chơi với máy thì không tính giờ và được đi lại thoải mái.</li>
+        <li>Phòng có 2 ghế, người vào thêm được ngồi xem và trò chuyện.</li>
       </ul>
     ),
   },
@@ -602,7 +625,7 @@ function GameRoomView({
     sentRef.current = tag
     const s = state
     // tỉ phú cần giờ thật để hoạt cảnh của lượt kế tiếp bắt đầu đúng lúc
-    act(turn, kind === 'tiphu' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
+    act(turn, kind === 'tiphu' || kind === 'cotuong' ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
   }, [now, room, state, driver, kind, cfg, act, seq, present, conn])
 
   // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
@@ -632,7 +655,7 @@ function GameRoomView({
   const botPulse = cfg.botEveryMs ? Math.floor(now / cfg.botEveryMs) : 0
   // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
   useEffect(() => {
-    if (!cfg.timed || cfg.botTickMs || !driver || !room || room.status !== 'playing' || !state) return
+    if (!cfg.timed || cfg.botTickMs || cfg.ownBot || !driver || !room || room.status !== 'playing' || !state) return
     const t = setTimeout(() => {
       room.seats.forEach((st, i) => {
         if (!st?.bot) return
@@ -646,10 +669,14 @@ function GameRoomView({
     return () => clearTimeout(t)
   }, [cfg, kind, driver, room, state, act, conn, botPulse])
 
+  // cờ tướng: máy nghĩ trên luồng nền
+  const thinker = kind === 'cotuong' && driver && room?.status === 'playing' ? (state as CTState | null) : null
   // kéo co: các hàm giữ nguyên giữa những lần vẽ lại, vì bàn chơi dùng chúng trong vòng lặp hoạt cảnh
   const getNow = useCallback(() => conn.now(), [conn])
   const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
+
+  useBotMind({ state: thinker, act, getNow })
 
   // nhảy bao bố
   const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
@@ -743,6 +770,13 @@ function GameRoomView({
         conn.mutate((r) => {
           const s = cfg.def.normalize(r.g) as TPState
           r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now(), until: conn.now() + limit }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'cotuong')
+      w.__ccnPatch = (patch: Partial<CTState>) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as CTState
+          r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
           return r
         })
     w.__ccnBotMove = () => {
@@ -897,6 +931,8 @@ function GameRoomView({
       )
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
+    else if (kind === 'cotuong')
+      board = <CoTuongBoard state={state as CTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CTAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard
@@ -1318,6 +1354,38 @@ function GameRoomView({
                     ))}
                   </select>
                 </label>
+              </div>
+            )}
+            {kind === 'cotuong' && (
+              <div className="gh-opts">
+                {(
+                  [
+                    seatsShown.some((s) => s?.bot)
+                      ? ['Máy chơi', 'level', DEFAULT_LEVEL, LEVELS.map((l) => [l.id, l.name])]
+                      : ['Mỗi bên', 'minutes', CT_MINUTES, TIME_CHOICES.map((n) => [n, n ? `${n} phút` : 'Không tính giờ'])],
+                    ['Cầm Đỏ đi trước', 'first', 'random', [['random', 'Bốc thăm'], ['host', 'Chủ phòng'], ['guest', 'Người còn lại']]],
+                  ] as [string, string, string | number, [string | number, string][]][]
+                ).map(([label, key, def, choices]) => (
+                  <label key={key}>
+                    {label}
+                    <select
+                      value={String(room.opts[key] ?? def)}
+                      disabled={!isHost}
+                      onChange={(e) =>
+                        mutateLobby((r) => {
+                          r.opts = { ...r.opts, [key]: typeof def === 'number' ? Number(e.target.value) : e.target.value }
+                          return r
+                        })
+                      }
+                    >
+                      {choices.map(([v, text]) => (
+                        <option key={v} value={v}>
+                          {text}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
               </div>
             )}
             {kind === 'datbom' && (

@@ -15,6 +15,7 @@ import { DatBom } from '../src/games/datbom/logic'
 import { TatLon } from '../src/games/tatlon/logic'
 import { BaoBo } from '../src/games/baobo/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
+import { CoTuong } from '../src/games/cotuong/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -306,6 +307,19 @@ d('database rules', () => {
     const next = { ...room, g: TiPhu.apply(g, g.cur, { t: 'roll', aim: 1, now }, Math.random)! }
     await assertSucceeds(db('bob').ref('grooms/TIPHU').set(serializeGRoom(next)))
     await assertFails(db('mallory').ref('grooms/TIPHU').set(serializeGRoom(room)))
+  })
+
+  it('cờ tướng: tạo phòng, bắt đầu và đi được bằng luật thật', async () => {
+    const now = Date.now()
+    const g = CoTuong.newState([0, 1], Math.random, { now, host: 0, first: 'host', minutes: 10 })
+    const room: GRoom = { code: 'TUONG', kind: 'cotuong', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { minutes: 10, first: 'host', level: 2 }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/TUONG').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/TUONG').set(serializeGRoom(room)))
+    const next = { ...room, g: CoTuong.apply(g, 0, { t: 'move', from: 64, to: 67, now }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/TUONG').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/TUONG').set(serializeGRoom(room)))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
