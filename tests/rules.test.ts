@@ -733,6 +733,33 @@ describe('database rules', () => {
       await assertSucceeds(sit(1))
     })
 
+  it('lượt chơi: chỉ người trong phòng đang chơi được cộng, mỗi lần đúng 1', async () => {
+    const r = lobby('PLAYA', 'alice')
+    r.seats[1] = { id: 'bob', name: 'Bob' }
+    await createAs('alice', { ...r, seats: [r.seats[0], null, null, null] })
+    const add = (u: string, n: number, kind = 'cangua', code = 'PLAYA') =>
+      db(u).ref().update({ ['playlimit/' + u]: { t: TS, code }, [`plays/${kind}/20809`]: n })
+    const rest = (u: string) => env.withSecurityRulesDisabled(async (c) => c.database().ref('playlimit/' + u).remove())
+    await assertFails(add('alice', 1)) // còn ở phòng chờ
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('rooms/PLAYA').set(serialize({ ...r, status: 'playing' })))
+    await assertFails(db('alice').ref('plays/cangua/20809').set(1)) // không kèm mốc giới hạn
+    await assertFails(add('mallory', 1))
+    await assertFails(add('alice', 5))
+    await assertFails(add('alice', 1, 'keoco')) // sai game
+    await assertSucceeds(add('alice', 1))
+    await assertFails(add('alice', 2)) // quá nhanh
+    await rest('alice')
+    await assertFails(add('alice', 1)) // không cộng
+    await assertSucceeds(add('alice', 2))
+    await assertFails(db('alice').ref('plays').once('value'))
+    // game trong sảnh
+    await env.withSecurityRulesDisabled(async (c) =>
+      c.database().ref('grooms/PLAYB').set({ code: 'PLAYB', kind: 'keoco', hostId: 'bob', status: 'playing', seats: { 0: { id: 'bob', name: 'B' } }, opts: { v: 1 } }),
+    )
+    await assertFails(add('bob', 3, 'cangua', 'PLAYB'))
+    await assertSucceeds(add('bob', 1, 'keoco', 'PLAYB'))
+  })
+
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
     await createAs('alice', lobby('EEEEE', 'alice'))
     await assertSucceeds(db('alice').ref('presence/EEEEE/alice').set(TS))

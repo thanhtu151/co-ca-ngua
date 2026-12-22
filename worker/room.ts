@@ -191,7 +191,18 @@ export class Room extends DurableObject<Env> {
     // báo "vẫn ở đây" mỗi phút thì không đáng ghi ổ
     for (const [p, v] of changed) if (!(p[0].endsWith('presence') && v !== null && getAt(old, p) !== null)) this.dirty.add(p[0])
     this.tell(changed)
+    this.countPlay(old)
     return true
+  }
+
+  /** Ván vừa bắt đầu thì cộng một lượt chơi cho trang quản trị */
+  private countPlay(old: Node) {
+    for (const branch of ['rooms', 'grooms']) {
+      const status = [branch, this.code, 'status']
+      if (getAt(this.tree, status) !== 'playing' || getAt(old, status) === 'playing') continue
+      const kind = branch === 'rooms' ? 'cangua' : String(getAt(this.tree, [branch, this.code, 'kind']))
+      this.ctx.waitUntil(this.registry().played(kind).catch(() => {}))
+    }
   }
 
   private tell(changes: Change[]) {

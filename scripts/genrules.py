@@ -114,10 +114,24 @@ def bpilot(seat):
 bround = "root.child('grooms/' + $code + '/g/rid').val() === $rid"
 btime = {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now - root.child('grooms/' + $code + '/g/t0').val() + 2000"}
 
+# lượt chơi: ai trong phòng vừa bắt đầu ván thì được cộng đúng 1, mỗi người cách nhau ít nhất 3 giây
+plim = "newData.parent().parent().parent().child('playlimit/' + auth.uid)"
+proom = lambda branch: "root.child('" + branch + "/' + " + plim + ".child('code').val())"
+pstart = ("auth != null && newData.exists() && " + plim + ".child('t').val() === now && ("
+  "($kind === 'cangua' && " + proom('rooms') + ".child('status').val() === 'playing' && " + member(proom('rooms')) + ") || "
+  "(" + proom('grooms') + ".child('kind').val() === $kind && " + proom('grooms') + ".child('status').val() === 'playing' && " + gmember(proom('grooms')) + "))")
+
 rules = {"rules": {
   ".read": False, ".write": False,
   "adminKey": {".read": False, ".write": False},
   "admins": {"$uid": {".write": "auth != null && $uid === auth.uid && (!newData.exists() || (" + goodkey + " && newData.val() === root.child('adminKey').val()))"}},
+  "plays": {".read": admin, "$kind": {"$day": {".write": pstart,
+     ".validate": "$day.matches(/^[0-9]{5}$/) && ((!data.exists() && newData.val() === 1) || (data.exists() && newData.val() === data.val() + 1))"}}},
+  "playlimit": {"$uid": {".write": "auth != null && $uid === auth.uid && newData.exists()",
+     ".validate": "newData.hasChildren(['t', 'code']) && (!data.exists() || now - data.child('t').val() > 3000)",
+     "t": {".validate": "newData.val() === now"},
+     "code": {".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{4,8}$/)"},
+     "$o": no}},
   "rooms": {"$code": room},
   "presence": {".read": admin, "$code": {".read": "auth != null",
      "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || (newData.isNumber() && newData.val() <= now)"}}},

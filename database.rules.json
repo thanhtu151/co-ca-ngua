@@ -11,6 +11,30 @@
         ".write": "auth != null && $uid === auth.uid && (!newData.exists() || (root.child('adminKey').isString() && root.child('adminKey').val().length >= 10 && newData.val() === root.child('adminKey').val()))"
       }
     },
+    "plays": {
+      ".read": "auth != null && root.child('adminKey').isString() && root.child('adminKey').val().length >= 10 && root.child('admins/' + auth.uid).val() === root.child('adminKey').val()",
+      "$kind": {
+        "$day": {
+          ".write": "auth != null && newData.exists() && newData.parent().parent().parent().child('playlimit/' + auth.uid).child('t').val() === now && (($kind === 'cangua' && root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('status').val() === 'playing' && (root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('hostId').val() === auth.uid || root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/0/id').val() === auth.uid || root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/1/id').val() === auth.uid || root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/2/id').val() === auth.uid || root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/3/id').val() === auth.uid || root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/4/id').val() === auth.uid || root.child('rooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/5/id').val() === auth.uid)) || (root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('kind').val() === $kind && root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('status').val() === 'playing' && (root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('hostId').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/0/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/1/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/2/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/3/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/4/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/5/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/6/id').val() === auth.uid || root.child('grooms/' + newData.parent().parent().parent().child('playlimit/' + auth.uid).child('code').val()).child('seats/7/id').val() === auth.uid)))",
+          ".validate": "$day.matches(/^[0-9]{5}$/) && ((!data.exists() && newData.val() === 1) || (data.exists() && newData.val() === data.val() + 1))"
+        }
+      }
+    },
+    "playlimit": {
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid && newData.exists()",
+        ".validate": "newData.hasChildren(['t', 'code']) && (!data.exists() || now - data.child('t').val() > 3000)",
+        "t": {
+          ".validate": "newData.val() === now"
+        },
+        "code": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{4,8}$/)"
+        },
+        "$o": {
+          ".validate": false
+        }
+      }
+    },
     "rooms": {
       "$code": {
         ".read": "auth != null",
