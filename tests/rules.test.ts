@@ -19,7 +19,7 @@ import { XiDach, type XDState } from '../src/games/xidach/logic'
 import { TatLon } from '../src/games/tatlon/logic'
 import { CauLong } from '../src/games/caulong/logic'
 import { CuopCo } from '../src/games/cuopco/logic'
-import { BaoBo } from '../src/games/baobo/logic'
+import { BaoBo, knowsKey } from '../src/games/baobo/logic'
 import { BanCung, SHOOT_MS } from '../src/games/bancung/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
 import { CoVua } from '../src/games/covua/logic'
@@ -314,6 +314,7 @@ describe('database rules', () => {
     await assertSucceeds(db('alice').ref('grooms/BAOBO').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
     await assertSucceeds(db('alice').ref('grooms/BAOBO').set(serializeGRoom(room)))
     for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BAOBO/' + u).set(TS))
+    await assertSucceeds(db('bob').ref('grooms/BAOBO').set(serializeGRoom({ ...room, opts: { rounds: 3, [knowsKey('b'.repeat(28))]: true } }))) // dấu biết luật mới
     const send = (u: string, seat: number, m: object = {}) => db(u).ref('gsack/BAOBO/' + seat).set({ k: g.t0, n: 5, t: 9000, x: 12.5, d: 2.8, o: 0, c: 1, i: 1, ...m })
     await assertSucceeds(send('bob', 1))
     await assertSucceeds(send('bob', 1, { p: [{ o: 0, x: 20, t: 9100 }] }))

@@ -37,7 +37,7 @@ import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungn
 import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/sim'
 import { CO_DEFAULT_NEED, CO_NEEDS, CuopCo, CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
 import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
-import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
+import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, type BBAction, type BBState } from '../games/baobo'
 import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
@@ -852,12 +852,22 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       r.status = 'playing'
       return r
     })
+  // nhảy bao bố: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
+  const unknown = kind === 'baobo' && room?.status === 'lobby' && mySeat >= 0 && room.opts[knowsKey(myId)] !== true
+  useEffect(() => {
+    if (!unknown) return
+    conn.mutate((r) => {
+      if (r.status !== 'lobby' || !r.seats.some((q) => q?.id === myId) || r.opts[knowsKey(myId)] === true) return
+      r.opts = { ...r.opts, [knowsKey(myId)]: true }
+      return r
+    })
+  }, [unknown, conn, myId])
   // phòng do nút Chơi ngay mở
   const auto = room?.opts.auto === true
   const backToLobby = () =>

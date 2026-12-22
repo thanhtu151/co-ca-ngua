@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BaoBo, FINISH, HOP, LAST_MS, GRACE_MS, MAX_MS, MUD, OVER, READY_MS, REACH_MAX, RESULT_MS, SLIP, TOPPLE, TRACK,
-  BANANA, FLING_MAX, PUNCH, ROCKET, ROPE, ROPED, ROPE_MS, SHIELD, THEMES, ammo, bounce, emoteAt, emoteMsg, itemAt, itemOf, onSpring, rocket, rocketD, roped, themeOf,
+  BANANA, CLASSIC, allKnow, knowsKey, FLING_MAX, PUNCH, ROCKET, ROPE, ROPED, ROPE_MS, SHIELD, THEMES, ammo, bounce, emoteAt, emoteMsg, itemAt, itemOf, onSpring, rocket, rocketD, roped, themeOf,
   botRun, charge, chargeMs, closeAt, comboNow, dropSpot, finishMs, hazards, landAt, makeTrack, newRunner, normalizeMsg, outcome, overheld,
   passable, poseAt, press, readyAt, release, restX, throwTarget, type BBState, type Peel, type Track,
 } from '../src/games/baobo/logic'
@@ -204,8 +204,8 @@ describe('nhảy bao bố: bẫy, lò xo và vật phẩm', () => {
     const m = rocket(r, 21_000, flat, [], rocketD(0))
     expect(m).toMatchObject({ n: 10, t: 21_000, x: 57, o: FINISH, i: 1 }) // về đích có thêm một món
     expect(finishMs(m)).toBeGreaterThan(21_000)
-    for (let s = 0; s < 40; s++) expect(itemOf(s, 0, m)).toBeLessThanOrEqual(ROPE)
-    const kinds = new Set(seeds.map((s) => itemAt(s, 1, 0)))
+    for (let s = 0; s < 40; s++) expect(itemOf(flat, s, 0, m)).toBeLessThanOrEqual(ROPE)
+    const kinds = new Set(seeds.map((s) => itemAt(flat, s, 1, 0)))
     expect([...kinds].sort()).toEqual([BANANA, ROPE, ROCKET, SHIELD])
   })
 
@@ -234,6 +234,29 @@ describe('nhảy bao bố: bẫy, lò xo và vật phẩm', () => {
     expect(hit).toBeGreaterThan(seeds.length * 0.3)
     expect(hit).toBeLessThan(seeds.length * 0.85)
     expect(sum / seeds.length).toBeGreaterThan(700)
+  })
+
+  it('luật cũ: chỉ bùn và vỏ chuối, đường và máy giữ nguyên như trang bản cũ', () => {
+    let h = 0
+    for (const seed of seeds.slice(0, 100)) {
+      const track = makeTrack(seed, CLASSIC)
+      expect([track.springs.length, track.traps.length]).toEqual([0, 0])
+      expect(itemAt(track, seed, 1, 2)).toBe(BANANA)
+      const run = botRun(seed, 3, track, [{ o: 3, x: 30, t: 9000 }])
+      for (const c of JSON.stringify([track.mud, track.baskets, run])) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0
+    }
+    expect(h).toBe(661650291) // tính bằng mã của bản đang chạy trên web trước PR 35
+  })
+
+  it('chỉ chơi luật mới khi mọi người trong ván đều mở bản mới', () => {
+    const seats = [{ id: 'alice' }, { id: 'bob' }, { id: 'bot1x', bot: true }, null]
+    expect(allKnow(seats, { [knowsKey('alice')]: true })).toBe(false)
+    expect(allKnow(seats, { [knowsKey('alice')]: true, [knowsKey('bob')]: true })).toBe(true)
+    expect(knowsKey('x'.repeat(40)).length).toBeLessThanOrEqual(24) // luật database giới hạn tên tuỳ chọn
+    const old = BaoBo.newState([0, 1], () => 0.4, { now: 1000 })
+    expect(BaoBo.normalize(old).fx).toBeUndefined()
+    const now = BaoBo.newState([0, 1], () => 0.4, { now: 1000, fx: true })
+    expect(BaoBo.normalize(JSON.parse(JSON.stringify(now))).fx).toBe(1)
   })
 
   it('mỗi chặng một kiểu đường, cảm xúc tự tắt', () => {

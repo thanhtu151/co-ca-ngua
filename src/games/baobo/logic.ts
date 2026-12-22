@@ -57,6 +57,7 @@ export interface Track {
   baskets: number[]
   springs: number[]
   traps: number[] // bẫy đấm: đáp trúng thì bị đấm lùi lại
+  classic?: boolean // luật cũ: chỉ có vũng bùn và vỏ chuối
 }
 
 /** Mỗi chặng một kiểu đường. Chữ trong plan là món đặt giữa hai vũng bùn: g giỏ, s lò xo, t bẫy, b giỏ sát bẫy */
@@ -67,8 +68,16 @@ export const THEMES = [
   { name: 'Mưa quà', plan: 'ggstgbgs' },
   { name: 'Sân đình', plan: 'gtsgtsgt' },
 ]
+/** Đường theo luật cũ, xem BBState.fx */
+export const CLASSIC = -1
 /** Trận một chặng thì chơi luôn đường đủ món */
 export const themeOf = (round: number, rounds: number) => (rounds === 1 ? 2 : (round - 1) % THEMES.length)
+
+/** Dấu "trang này biết luật mới" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi, nhưng giữ nguyên dấu của người khác */
+export const knowsKey = (uid: string) => 'bb2_' + uid.slice(0, 16)
+/** Mọi người trong ván đều mở bản mới thì mới chơi luật mới; ghế máy thì không cần */
+export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) =>
+  seats.every((q) => !q || (q.bot && q.id.startsWith('bot')) || opts[knowsKey(q.id)] === true)
 
 /** Số giả ngẫu nhiên [0,1) cố định theo seed, giống nhau trên mọi máy */
 export function hash(seed: number, i: number): number {
@@ -83,7 +92,8 @@ export function makeTrack(seed: number, theme = 2): Track {
   const baskets: number[] = []
   const springs: number[] = []
   const traps: number[] = []
-  const plan = THEMES[theme].plan
+  const classic = theme === CLASSIC
+  const plan = classic ? '.g.' : THEMES[theme].plan
   let x = 6 + hash(seed, 1) * 1.5
   for (let i = 0; x < TRACK - 5; i++) {
     const w = 0.9 + hash(seed, 10 + i) * 1.1
@@ -91,7 +101,9 @@ export function makeTrack(seed: number, theme = 2): Track {
     const gap = 3.4 + hash(seed, 50 + i) * 2.6
     const at = r2(x + w + gap * 0.5)
     const kind = plan[i % plan.length]
-    if (at < TRACK - 2) {
+    if (classic) {
+      if (kind === 'g' && baskets.length < 4) baskets.push(at)
+    } else if (at < TRACK - 2) {
       if (kind === 's') springs.push(at)
       else if (kind === 't') traps.push(at)
       else if (baskets.length < MAX_THROWS - 1) {
@@ -103,7 +115,7 @@ export function makeTrack(seed: number, theme = 2): Track {
     }
     x += w + gap
   }
-  return { mud, baskets, springs, traps }
+  return { mud, baskets, springs, traps, ...(classic ? { classic } : {}) }
 }
 
 /** Vật phẩm lấy từ giỏ quà */
@@ -121,13 +133,14 @@ export interface Peel {
 }
 
 /** Món thứ j của ghế này, giống nhau trên mọi máy nên không phải gửi */
-export function itemAt(seed: number, seat: number, j: number): number {
+export function itemAt(track: Track, seed: number, seat: number, j: number): number {
+  if (track.classic) return BANANA
   const v = hash(seed, 7_000 + seat * 20 + j)
   return v < 0.28 ? BANANA : v < 0.56 ? ROPE : v < 0.84 ? ROCKET : SHIELD
 }
 /** Món đang cầm; đã về đích thì chỉ còn đồ để phá người khác */
-export function itemOf(seed: number, seat: number, m: RunMsg): number {
-  const it = itemAt(seed, seat, m.p?.length || 0)
+export function itemOf(track: Track, seed: number, seat: number, m: RunMsg): number {
+  const it = itemAt(track, seed, seat, m.p?.length || 0)
   return m.o === FINISH && it > ROPE ? it - 2 : it
 }
 export const shielded = (lane: Peel[], t: number) => lane.some((q) => q.w === SHIELD && t >= q.t && t < q.t + SHIELD_MS)
@@ -308,7 +321,7 @@ function next(r: Runner, track: Track, peels: Peel[], t: number, d: number): Run
   const x = restX(track, r.m)
   const m: RunMsg = { ...r.m, n: r.m.n + 1, t: Math.round(t), x, d: r2(d), o: d > 0 ? outcome(track, peels, x, r2(d), t + airMs(d)) : TOPPLE, c: d > 0 ? comboNow(r) : 0 }
   // về đích được thêm một món để phá những người còn lại
-  if (basketAt(track, m) >= 0 || m.o === FINISH) m.i++
+  if (basketAt(track, m) >= 0 || (m.o === FINISH && !track.classic)) m.i++
   r.m = m
   r.ready = readyAt(m)
   r.held = null
@@ -454,6 +467,8 @@ export function throwTarget(seat: number, xs: Map<number, number>): number {
 
 export interface BBState {
   v: 1
+  /** 1 = luật mới (lò xo, bẫy, vật phẩm). Không có = luật cũ: ván mở từ trước, hoặc trong ván có người còn mở trang bản cũ */
+  fx?: 1
   players: number[]
   bots: number[]
   rounds: number
@@ -481,6 +496,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
   const bots = Array.isArray(options?.bots) ? (options.bots as unknown[]).map(Number) : []
   return {
     v: 1,
+    ...(options?.fx ? { fx: 1 as const } : {}),
     players,
     bots: bots.filter((b) => players.includes(b)),
     rounds: [1, 3, 5].includes(rounds) ? rounds : DEFAULT_ROUNDS,
@@ -515,6 +531,7 @@ export function normalize(raw: unknown): BBState {
   const players = seatList(o.players)
   return {
     v: 1,
+    ...(o.fx === 1 ? { fx: 1 as const } : {}),
     players,
     bots: seatList(o.bots).filter((b) => players.includes(b)),
     rounds: Math.max(1, num(o.rounds, DEFAULT_ROUNDS)),
