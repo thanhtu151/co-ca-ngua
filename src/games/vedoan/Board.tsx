@@ -8,7 +8,7 @@ import {
   DRAWER_PTS, MAX_GUESS_LEN, hintSlots, remainingMs, result, revealedAt, strokeKey,
   type FeedItem, type VDAction, type VDState,
 } from './logic'
-import { PALETTE, PALETTE_NAMES, SIZES, type Stroke, type Tool } from './strokes'
+import { ERASER_SIZES, MAX_SIZE, MIN_SIZE, PALETTE, PALETTE_NAMES, SIZES, type Stroke, type Tool } from './strokes'
 import { LEVEL_NAMES, levelOf } from './words'
 import './vedoan.css'
 
@@ -97,7 +97,16 @@ export function VeDoanBoard({ state: s, seats, mySeat, onAction, strokes, onStro
   // ---- công cụ vẽ
   const [tool, setTool] = useState<Tool>('pen')
   const [color, setColor] = useState(PALETTE[0])
-  const [size, setSize] = useState(SIZES[1])
+  // bút và tẩy nhớ cỡ riêng; tẩy mặc định to để xoá nhanh
+  const [penSize, setPenSize] = useState(SIZES[1])
+  const [eraserSize, setEraserSize] = useState(ERASER_SIZES[2])
+  const size = tool === 'eraser' ? eraserSize : penSize
+  const presets = tool === 'eraser' ? ERASER_SIZES : SIZES
+  const clampSize = (v: number) => Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.round(v)))
+  const setSize = (v: number | ((v: number) => number)) => {
+    const set = tool === 'eraser' ? setEraserSize : setPenSize
+    set((old) => clampSize(typeof v === 'function' ? v(old) : v))
+  }
   const [resetPending, setResetPending] = useState(0)
   const [confirmClear, setConfirmClear] = useState(false)
   const canDraw = isDrawer && s.phase === 'draw'
@@ -131,13 +140,15 @@ export function VeDoanBoard({ state: s, seats, mySeat, onAction, strokes, onStro
       if (k === 'b' || k === 'p') setTool('pen')
       else if (k === 'e') setTool('eraser')
       else if (k === 'g' || k === 'f') setTool('fill')
-      else if (k === '[') setSize((v) => SIZES[Math.max(0, SIZES.indexOf(v) - 1)] ?? v)
-      else if (k === ']') setSize((v) => SIZES[Math.min(SIZES.length - 1, SIZES.indexOf(v) + 1)] ?? v)
-      else if (k >= '1' && k <= '4') setSize(SIZES[+k - 1])
+      else if (k === '[') setSize((v) => v - Math.max(2, Math.round(v * 0.2)))
+      else if (k === ']') setSize((v) => v + Math.max(2, Math.round(v * 0.2)))
+      else if (k >= '1' && k <= '4') setSize(presets[+k - 1])
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [canDraw, onUndo])
+    // setSize/presets đổi theo công cụ đang cầm
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canDraw, onUndo, tool])
 
   // ---- đoán
   const [guess, setGuess] = useState('')
@@ -362,9 +373,9 @@ export function VeDoanBoard({ state: s, seats, mySeat, onAction, strokes, onStro
                   </button>
                 ))}
                 <span className="vd-sep" />
-                {SIZES.map((z, i) => (
+                {presets.map((z, i) => (
                   <button key={z} type="button" className={`vd-size ${size === z ? 'vd-on' : ''}`} aria-pressed={size === z}
-                    title={`Cỡ ${i + 1} (${i + 1})`} onClick={() => setSize(z)}>
+                    title={`${tool === 'eraser' ? 'Tẩy' : 'Bút'} cỡ ${z} (${i + 1})`} onClick={() => setSize(z)}>
                     <i style={{ width: 5 + i * 5, height: 5 + i * 5, background: tool === 'eraser' ? '#c9b693' : color }} />
                   </button>
                 ))}
@@ -378,6 +389,15 @@ export function VeDoanBoard({ state: s, seats, mySeat, onAction, strokes, onStro
                   {confirmClear ? <span>Xoá?</span> : <Icon><path d="M4 7h16 M9 7V4.5h6V7 M6.5 7l1 13h9l1-13 M10 11v5 M14 11v5" /></Icon>}
                 </button>
               </div>
+              <div className="vd-tb-row vd-size-row">
+                <label className="vd-slider" title="Kéo để chỉnh cỡ ([ ] trên bàn phím)">
+                  <span className="vd-slider-dot" aria-hidden
+                    style={{ width: 6 + (size / MAX_SIZE) * 22, height: 6 + (size / MAX_SIZE) * 22, background: tool === 'eraser' ? '#c9b693' : color }} />
+                  <input type="range" min={MIN_SIZE} max={MAX_SIZE} step={1} value={size}
+                    aria-label={tool === 'eraser' ? 'Cỡ tẩy' : 'Cỡ bút'} onChange={(e) => setSize(Number(e.target.value))} />
+                  <b>{size}</b>
+                </label>
+              </div>
               <div className="vd-tb-row vd-colors">
                 {PALETTE.map((c, i) => (
                   <button key={c} type="button" className={`vd-swatch ${color === c ? 'vd-on' : ''}`} aria-pressed={color === c}
@@ -388,7 +408,7 @@ export function VeDoanBoard({ state: s, seats, mySeat, onAction, strokes, onStro
             </div>
           )}
           {isDrawer && s.phase === 'draw' && (
-            <p className="vd-tip">Mẹo: B bút · E tẩy · G đổ màu · [ ] đổi cỡ · Ctrl+Z hoàn tác</p>
+            <p className="vd-tip">Mẹo: B bút · E tẩy (cỡ to xoá nhanh) · G đổ màu · [ ] hoặc thanh kéo để đổi cỡ · Ctrl+Z hoàn tác</p>
           )}
         </section>
 
