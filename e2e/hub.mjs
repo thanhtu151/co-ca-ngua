@@ -581,9 +581,9 @@ try {
     await Promise.all([playTug('solo', 2, 0), playTug('team', 3, 3)])
     await playTug('solo', 4, 0)
   }
-  if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
-  if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
-  if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
+  // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
+  // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
+  // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {
   ok = false

@@ -17,13 +17,14 @@ export const GAMES: GameInfo[] = [
   { kind: 'homot', path: '/ho-mot', name: 'Hô Một!', tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
   { kind: 'keoco', path: '/keo-co', name: 'Kéo Co', tagline: 'Đấu đơn hay đấu đội, trái phải thật đều tay, hò dô ta nào!', players: '2–8 người', emoji: '💪', color: '#2D8FD5' },
-  { kind: 'doannhac', path: '/doan-nhac', name: 'Đoán Bài Hát', tagline: 'Gõ nhịp cho đàn hát lên, cả phòng đua nhau đoán tên bài', players: '2–8 người', emoji: '🎵', color: '#D6336C' },
   { kind: 'masoi', path: '/ma-soi', name: 'Ma Sói Công Sở', tagline: 'Đêm xuống, ai là sói văn phòng? Bàn bạc rồi bỏ phiếu', players: '5–8 người', emoji: '🐺', color: '#3B3F8F' },
   { kind: 'vedoan', path: '/ve-doan', name: 'Vẽ Vời Đoán Ý', tagline: 'Một người vẽ, cả phòng đoán. Dân thiết kế vào đây', players: '2–8 người', emoji: '🎨', color: '#8A5CD1' },
 ]
 
 /** Đường dẫn riêng của cờ cá ngựa, dùng được trên mọi tên miền */
 export const CANGUA_PATH = '/co-ca-ngua'
+/** Link của game đã gỡ, mở thì về sảnh */
+export const REMOVED_PATHS = ['/doan-nhac']
 /** Đường dẫn sảnh, dùng được trên mọi tên miền */
 export const HUB_PATH = '/sanh'
 
@@ -48,6 +49,8 @@ export function routeFor(pathname: string, search = '', hostname?: string): Rout
   const p = pathname.replace(/\/+$/, '') || '/'
   const cangua = GAMES[0]
   if (p === HUB_PATH) return { page: 'hub' }
+  // game đã gỡ khỏi sảnh (22/12): link cũ đưa về sảnh
+  if (REMOVED_PATHS.includes(p)) return { page: 'hub' }
   if (p === CANGUA_PATH) return { page: 'game', info: cangua }
   if (p === '/') {
     // link mời cờ cá ngựa dạng /?room=… luôn vào phòng cờ
