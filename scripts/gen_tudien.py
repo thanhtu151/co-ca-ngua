@@ -7,7 +7,11 @@ Bốn file có trong gói PyPI `underthesea` (thư mục underthesea/corpus/data
     pip download underthesea --no-deps -d /tmp/ut && unzip /tmp/ut/*.whl -d /tmp/ut/x
     python3 scripts/gen_tudien.py /tmp/ut/x/underthesea/corpus/data
 
-Chỉ giữ từ đúng hai tiếng, viết thường. File ra: từ thông dụng trước, một dòng '#', rồi tới phần còn lại.
+Chỉ giữ từ đúng hai tiếng, viết thường. File ra gồm nhiều phần cách nhau bằng một dòng '#':
+từ thông dụng, từ khác, rồi mỗi đợt thêm từ là một phần (từ thông dụng của đợt có dấu * ở đầu).
+
+Ván đang chơi ghi từ đã dùng bằng số thứ tự, và trang web cũ chỉ đọc hai phần đầu, nên file chỉ được nối thêm:
+muốn thêm từ thì tạo scripts/tu-dien-dot-N.txt mới và tăng DICT_VERSION trong src/games/noitu/dict.ts.
 """
 import pathlib
 import re
@@ -44,31 +48,51 @@ def read(p):
     return out
 
 
+def groups(p):
+    """Các nhóm từ trong một file tự soạn; nhóm mở đầu bằng dòng [tên nhóm]"""
+    out, name = {'': []}, ''
+    for line in p.read_text(encoding='utf-8').splitlines():
+        if line.startswith('['):
+            name = line.strip('[] ')
+            out[name] = []
+        elif line and not line.startswith('#'):
+            out[name] += [u.normalize('NFC', w.strip()) for w in line.split(',') if w.strip()]
+    return out
+
+
 def main():
     src = pathlib.Path(sys.argv[1])
-    extra = []
-    for line in (HERE / 'tu-dien-them.txt').read_text(encoding='utf-8').splitlines():
-        if line and not line.startswith('#'):
-            extra += [u.normalize('NFC', w.strip()) for w in line.split(',') if w.strip()]
     seen, common, rest = set(), [], []
 
-    def add(words, to):
+    def add(words, to, rude):
         for w in words:
             k = ' '.join(key(x) for x in w.split())
             if k in seen:
                 continue
             seen.add(k)
-            (rest if RUDE & set(w.split()) else to).append(w)
+            (rude if RUDE & set(w.split()) else to).append(w)
 
-    add(extra, common)
-    add(read(src / 'Viet11K.txt'), common)
-    add(read(src / 'Viet22K.txt'), common)
-    add(read(src / 'Viet39K.txt'), rest)
-    add(read(src / 'Viet74K.txt'), rest)
-    assert len(common) + len(rest) < 36 ** 3  # logic.ts ghi mỗi từ bằng 3 ký tự cơ số 36
+    add(groups(HERE / 'tu-dien-them.txt')[''], common, rest)
+    add(read(src / 'Viet11K.txt'), common, rest)
+    add(read(src / 'Viet22K.txt'), common, rest)
+    add(read(src / 'Viet39K.txt'), rest, rest)
+    add(read(src / 'Viet74K.txt'), rest, rest)
+    parts = [common, rest]
+    n = 1
+    while (p := HERE / f'tu-dien-dot-{n}.txt').exists():
+        g = groups(p)
+        easy, other = [], []
+        add(g['thông dụng'], easy, other)
+        add(g['khác'], other, other)
+        parts.append(['*' + w for w in easy] + other)
+        n += 1
+    text = '\n#\n'.join('\n'.join(p) for p in parts) + '\n'
+    old = OUT.read_text(encoding='utf-8').rstrip('\n') if OUT.exists() else ''
+    if not text.startswith(old + '\n'):
+        sys.exit('Danh sách cũ bị đổi thứ tự hoặc bớt từ. Hãy để từ mới vào tu-dien-dot-N.txt.')
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text('\n'.join(common) + '\n#\n' + '\n'.join(rest) + '\n', encoding='utf-8')
-    print(len(common), 'từ thông dụng +', len(rest), 'từ khác')
+    OUT.write_text(text, encoding='utf-8')
+    print(' + '.join(str(len(p)) for p in parts), 'từ')
 
 
 main()

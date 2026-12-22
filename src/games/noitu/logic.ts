@@ -3,9 +3,9 @@
 // Không ai ngồi chờ: người chưa tới lượt (và người đã bị loại) có "dây phụ" riêng để nối liên tục,
 // cứ đủ năng lượng là được vật phẩm để cứu mình hoặc phá người đang tới lượt. Hồn ma nối đủ số từ thì hồi sinh một lần.
 //
-// Các từ đã dùng ghi bằng số thứ tự trong từ điển (3 ký tự cơ số 36) để trạng thái phòng luôn nhỏ.
+// Các từ đã dùng ghi bằng số thứ tự trong từ điển (3 ký tự) để trạng thái phòng luôn nhỏ.
 import type { GameDef } from '../types'
-import { bare, getDict, sylKey, type Dict } from './dict'
+import { DICT_VERSION, bare, getDict, sylKey, type Dict } from './dict'
 
 export const MAX_SEATS = 8
 export const READY_MS = 4_000
@@ -42,6 +42,7 @@ export interface Ev {
 
 export interface NTState {
   v: 1
+  dv: number // đợt từ điển của ván (0: danh sách gốc, cũng là ván có người mở trang cũ)
   players: number[]
   bots: number[]
   phase: 'play' | 'vote' | 'over'
@@ -97,13 +98,22 @@ export const SEEDS = (
 
 const zeros = () => Array<number>(MAX_SEATS).fill(0)
 const blanks = () => Array<string>(MAX_SEATS).fill('')
-const code = (i: number) => i.toString(36).padStart(3, '0')
+/** Trang cũ chỉ đọc được 3 ký tự cơ số 36; từ vượt mức đó có ký tự đầu nằm ngoài bảng này nên trang cũ bỏ qua */
+const BASE36 = 36 ** 3
+const WIDE = 0x100
+export const code = (i: number) =>
+  i < BASE36
+    ? i.toString(36).padStart(3, '0')
+    : String.fromCharCode(WIDE + Math.floor((i - BASE36) / 1296)) + ((i - BASE36) % 1296).toString(36).padStart(2, '0')
 const pick = <T,>(a: T[], rnd: () => number): T => a[Math.min(a.length - 1, Math.floor(rnd() * a.length))]
 const tail = (w: string) => w.slice(w.lastIndexOf(' ') + 1)
 
 export function usedSet(s: string): Set<number> {
   const out = new Set<number>()
-  for (let i = 0; i + 3 <= s.length; i += 3) out.add(parseInt(s.slice(i, i + 3), 36))
+  for (let i = 0; i + 3 <= s.length; i += 3) {
+    const c = s.charCodeAt(i)
+    out.add(c < WIDE ? parseInt(s.slice(i, i + 3), 36) : BASE36 + (c - WIDE) * 1296 + parseInt(s.slice(i + 1, i + 3), 36))
+  }
   return out
 }
 
@@ -111,14 +121,25 @@ export function alive(s: NTState): number[] {
   return s.players.filter((p) => s.hearts[p] > 0)
 }
 
+/** Các từ bắt đầu bằng một tiếng, trong danh sách của đợt dv */
+function starts(d: Dict, syl: string, dv: number): number[] {
+  const end = d.ends[Math.min(dv, d.ends.length - 1)]
+  return (d.first.get(sylKey(syl)) || []).filter((i) => i < end)
+}
+/** Như trên, nhưng phòng vừa về danh sách gốc ngay lúc phải nối một tiếng chỉ có ở đợt sau thì vẫn cho nối */
+function heads(d: Dict, syl: string, dv: number): number[] {
+  const l = starts(d, syl, dv)
+  return l.length ? l : starts(d, syl, DICT_VERSION)
+}
+
 /** Các từ còn nối được từ một tiếng */
-export function options(d: Dict, syl: string, used: Set<number>): number[] {
-  return (d.first.get(sylKey(syl)) || []).filter((i) => !used.has(i))
+export function options(d: Dict, syl: string, used: Set<number>, dv = DICT_VERSION): number[] {
+  return starts(d, syl, dv).filter((i) => !used.has(i))
 }
 
 /** Nối vào từ này thì người sau hết đường */
-function locks(d: Dict, i: number, used: Set<number>): boolean {
-  return !options(d, tail(d.words[i]), used).some((j) => j !== i)
+function locks(d: Dict, i: number, used: Set<number>, dv: number): boolean {
+  return !options(d, tail(d.words[i]), used, dv).some((j) => j !== i)
 }
 
 export type Try = { ok: true; i: number; w: string } | { ok: false; why: 'load' | 'empty' | 'head' | 'used' | 'early' | 'unknown'; w: string }
@@ -127,7 +148,7 @@ export type Try = { ok: true; i: number; w: string } | { ok: false; why: 'load' 
  * Tìm từ người chơi muốn nói. Chỉ cần gõ tiếng sau; gõ cả từ cũng được; gõ không dấu thì tự chọn từ hợp lệ.
  * noLock: đang ở đầu chuỗi, chưa được nối vào chữ bí (trừ khi không còn cách nào khác).
  */
-export function resolve(need: string, text: string, used: Set<number>, noLock = false): Try {
+export function resolve(need: string, text: string, used: Set<number>, noLock = false, dv = DICT_VERSION): Try {
   const d = getDict()
   if (!d) return { ok: false, why: 'load', w: '' }
   const parts = text.normalize('NFC').toLowerCase().replace(/[.,!?;:"“”]/g, ' ').trim().split(/[\s-]+/).filter(Boolean)
@@ -135,7 +156,7 @@ export function resolve(need: string, text: string, used: Set<number>, noLock = 
   const isHead = (x: string) => sylKey(x) === sylKey(need) || (x === bare(x) && x === bare(need))
   if (parts.length > 2 || (parts.length === 2 && !isHead(parts[0]))) return { ok: false, why: 'head', w: parts.join(' ').slice(0, 24) }
   const syl = parts[parts.length - 1]
-  const all = d.first.get(sylKey(need)) || []
+  const all = heads(d, need, dv)
   const exact = all.filter((i) => sylKey(tail(d.words[i])) === sylKey(syl))
   const loose = syl === bare(syl) ? all.filter((i) => bare(tail(d.words[i])) === syl) : []
   const cand = [...new Set([...exact, ...loose])]
@@ -143,21 +164,21 @@ export function resolve(need: string, text: string, used: Set<number>, noLock = 
   if (!cand.length) return { ok: false, why: 'unknown', w }
   const free = cand.filter((i) => !used.has(i))
   if (!free.length) return { ok: false, why: 'used', w: d.words[cand[0]] }
-  const open = free.filter((i) => !locks(d, i, used))
+  const open = free.filter((i) => !locks(d, i, used, dv))
   // gõ đúng một từ có thật thì ưu tiên từ đó, rồi mới tới các từ khớp khi bỏ dấu
   const best = exact.find((i) => free.includes(i)) ?? open[0] ?? free[0]
-  if (noLock && locks(d, best, used)) {
+  if (noLock && locks(d, best, used, dv)) {
     if (open.length) return { ok: true, i: open[0], w: d.words[open[0]] }
-    if (all.some((i) => !used.has(i) && !locks(d, i, used))) return { ok: false, why: 'early', w: d.words[best] }
+    if (all.some((i) => !used.has(i) && !locks(d, i, used, dv))) return { ok: false, why: 'early', w: d.words[best] }
   }
   return { ok: true, i: best, w: d.words[best] }
 }
 
 export function tryMain(s: NTState, text: string): Try {
-  return resolve(s.need, text, usedSet(s.used), s.chain < LOCK_FROM)
+  return resolve(s.need, text, usedSet(s.used), s.chain < LOCK_FROM, s.dv)
 }
 export function trySide(s: NTState, seat: number, text: string): Try {
-  return resolve(s.side[seat], text, usedSet(s.sideUsed[seat]))
+  return resolve(s.side[seat], text, usedSet(s.sideUsed[seat]), false, s.dv)
 }
 
 function seedWord(rnd: () => number, not: string): string {
@@ -248,7 +269,7 @@ function advance(s: NTState, w: string, i: number, now: number, rnd: () => numbe
   if (fast) gain(s, p, rnd)
   const d = getDict()
   const next = nextAlive(s, p)
-  if (d && !options(d, s.need, usedSet(s.used)).length) {
+  if (d && !options(d, s.need, usedSet(s.used), s.dv).length) {
     if (i < 0) {
       // từ do cả bàn duyệt: không khoá ai, chỉ đổi chữ mới
       newChain(s, rnd)
@@ -327,7 +348,7 @@ export function apply(s0: NTState, seat: number, a: NTAction, rnd: () => number)
       const p = s.turn
       const d = getDict()
       // cho cả bàn biết đã có thể nối gì
-      const opts = d ? options(d, s.need, usedSet(s.used)).slice(0, 12).filter((i) => i < d.common) : []
+      const opts = d ? options(d, s.need, usedSet(s.used), s.dv).slice(0, 12).filter((i) => d.common[i]) : []
       say(s, 'miss', p, -1, d && opts.length ? d.words[pick(opts, rnd)] : '')
       if (hurt(s, p)) {
         finish(s)
@@ -353,7 +374,7 @@ export function apply(s0: NTState, seat: number, a: NTAction, rnd: () => number)
       s.sideN[seat]++
       s.side[seat] = tail(r.w)
       const d = getDict()
-      if (d && !options(d, s.side[seat], usedSet(s.sideUsed[seat])).length) s.side[seat] = tail(seedWord(rnd, s.side[seat]))
+      if (d && !options(d, s.side[seat], usedSet(s.sideUsed[seat]), s.dv).length) s.side[seat] = tail(seedWord(rnd, s.side[seat]))
       if (s.hearts[seat] <= 0 && !s.revived[seat] && ++s.ghost[seat] >= REVIVE_WORDS) {
         s.hearts[seat] = 1
         s.revived[seat] = 1
@@ -381,8 +402,8 @@ export function apply(s0: NTState, seat: number, a: NTAction, rnd: () => number)
         const d = getDict()
         if (!d) return null
         const used = usedSet(s.used)
-        const opts = options(d, s.need, used).filter((i) => !locks(d, i, used))
-        const easy = opts.filter((i) => i < d.common)
+        const opts = heads(d, s.need, s.dv).filter((i) => !used.has(i) && !locks(d, i, used, s.dv))
+        const easy = opts.filter((i) => d.common[i])
         if (!opts.length) return null
         s.hint = pick(easy.length ? easy : opts, rnd)
       }
@@ -442,12 +463,12 @@ export function bot(s: NTState, seat: number, rnd: () => number, now?: number): 
     // nghĩ ra từ rồi còn phải gõ
     if (el < Math.min(2_400 + hash(s.k, seat + 50) * s.limit * 0.45, s.limit - 700)) return idle
     const used = usedSet(s.used)
-    const opts = options(d, s.need, used)
-    const open = opts.filter((i) => !locks(d, i, used))
-    const easy = open.filter((i) => i < d.common)
+    const opts = heads(d, s.need, s.dv).filter((i) => !used.has(i))
+    const open = opts.filter((i) => !locks(d, i, used, s.dv))
+    const easy = open.filter((i) => d.common[i])
     const pool = easy.length ? easy : open.length ? open : opts
     if (!pool.length) return idle
-    const lockers = s.chain >= LOCK_FROM ? opts.filter((i) => i < d.common && !open.includes(i)) : []
+    const lockers = s.chain >= LOCK_FROM ? opts.filter((i) => d.common[i] && !open.includes(i)) : []
     return { t: 'word', k: s.k, now, text: d.words[pick(lockers.length && rnd() < 0.25 ? lockers : pool, rnd)] }
   }
   if (items.length && rnd() < 0.05) {
@@ -455,7 +476,8 @@ export function bot(s: NTState, seat: number, rnd: () => number, now?: number): 
     if (i) return { t: 'item', i, k: s.k, now }
   }
   if (rnd() < 0.05) {
-    const opts = options(d, s.side[seat], usedSet(s.sideUsed[seat]))
+    const mine = usedSet(s.sideUsed[seat])
+    const opts = heads(d, s.side[seat], s.dv).filter((i) => !mine.has(i))
     if (opts.length) return { t: 'side', now, text: d.words[pick(opts.slice(0, 20), rnd)] }
   }
   return idle
@@ -473,6 +495,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
   const lives = [1, 2, 3].includes(hearts) ? hearts : 2
   return {
     v: 1,
+    dv: DICT_VERSION,
     players,
     bots,
     phase: 'play',
@@ -526,6 +549,7 @@ export function normalize(raw: unknown): NTState {
   const need = str(o.need, 'nhà')
   return {
     v: 1,
+    dv: Math.max(0, Math.min(DICT_VERSION, num(o.dv))),
     players,
     bots: seatList(o.bots).filter((b) => players.includes(b)),
     phase: o.phase === 'vote' || o.phase === 'over' ? o.phase : 'play',
