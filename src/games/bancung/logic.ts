@@ -4,6 +4,7 @@
 // Điểm rơi được tính trong apply() từ gió, lực và vị trí bia nên mọi máy ra cùng một kết quả.
 // Toạ độ: 1 đơn vị trên mặt phẳng tấm bia, gốc ở chỗ bia đứng yên, y dương là xuống dưới.
 import type { GameDef } from '../types'
+import { FLY_MS, aimAt, balloonsAt, battlePoints, canStep, crownOf, foeOf, replay, type Step } from './battle'
 
 export const MAX_SEATS = 8
 export const ARROWS = 3
@@ -36,7 +37,7 @@ export const HEN_FROM = 9
 export const DEFAULT_ROUNDS = 5
 export const ROUND_CHOICES = [3, 5, 7]
 
-export type StageId = 'calm' | 'wind' | 'slide' | 'balloon' | 'far' | 'night' | 'lantern'
+export type StageId = 'calm' | 'wind' | 'slide' | 'balloon' | 'far' | 'night' | 'lantern' | 'battle'
 export interface Stage {
   id: StageId
   name: string
@@ -46,8 +47,16 @@ export interface Stage {
   drift: number // mỗi cấp gió đẩy tên lệch bao xa
   flight: number // ms bay tới bia
   mult: number
+  // các mục dưới chỉ có ở luật mới (BNState.x)
+  hard?: boolean // tay rung nhiều, vững ngắn
+  gust?: number // gió giật mạnh cỡ nào
+  battle?: boolean // vòng đấu bóng bay
+  ms?: number // thời gian bắn
+  arrows?: number
 }
-export const STAGES: Record<StageId, Stage> = {
+export const shootMs = (st: Stage) => st.ms ?? SHOOT_MS
+export const arrowsOf = (st: Stage) => st.arrows ?? ARROWS
+export const STAGES: Record<Exclude<StageId, 'battle'>, Stage> = {
   calm: { id: 'calm', name: 'Khởi động', tip: 'Bia gần, trời lặng gió', r: 1.15, wind: [0, 0], drift: 0, flight: 380, mult: 1 },
   wind: { id: 'wind', name: 'Gió nổi', tip: 'Ngắm lệch về phía ngược gió', r: 1, wind: [2, 4], drift: 0.13, flight: 450, mult: 1 },
   slide: { id: 'slide', name: 'Bia chạy', tip: 'Ngắm đón đầu tấm bia', r: 0.95, wind: [0, 1], drift: 0.12, flight: 420, mult: 1 },
@@ -56,11 +65,39 @@ export const STAGES: Record<StageId, Stage> = {
   night: { id: 'night', name: 'Trời tối', tip: 'Chỉ thấy bia khi kéo cung soi tới', r: 0.95, wind: [1, 3], drift: 0.12, flight: 450, mult: 1 },
   lantern: { id: 'lantern', name: 'Bia đu đưa', tip: 'Vòng cuối, điểm nhân đôi', r: 0.8, wind: [1, 3], drift: 0.12, flight: 480, mult: 2 },
 }
-const PLANS: Record<number, StageId[]> = {
+const PLANS: Record<number, Exclude<StageId, 'battle'>[]> = {
   3: ['wind', 'slide', 'lantern'],
   5: ['calm', 'wind', 'slide', 'far', 'lantern'],
   7: ['calm', 'wind', 'slide', 'balloon', 'far', 'night', 'lantern'],
 }
+
+// ---- luật mới (BNState.x = 1): bia khó hơn, xen các vòng đấu bóng bay.
+// Bảng STAGES, PLANS ở trên là luật cũ, dùng khi trong phòng còn người mở trang bản cũ: đừng sửa số.
+const hard = { hard: true, ms: 20_000 }
+const fight: Stage = {
+  id: 'battle', name: 'Đấu bóng bay', tip: 'Bắn nổ bóng của người khác, thấy tên bay tới thì né!', r: 1, wind: [0.5, 2], gust: 0.8, drift: 0.12, flight: FLY_MS, mult: 1,
+  hard: true, battle: true, ms: 40_000, arrows: 12,
+}
+const HARD: Record<string, Stage> = {
+  wind: { ...STAGES.wind, ...hard, name: 'Gió giật', tip: 'Gió đổi liên tục, nhìn cờ rồi hãy thả', r: 0.8, wind: [2, 4], gust: 1.7, drift: 0.17 },
+  slide: { ...STAGES.slide, ...hard, r: 0.72, wind: [0.5, 2], gust: 0.8 },
+  balloon: { ...STAGES.balloon, ...hard, r: 0.7, gust: 1 },
+  far: { ...STAGES.far, ...hard, r: 0.56, gust: 1.8 },
+  night: { ...STAGES.night, ...hard, r: 0.76, gust: 1 },
+  battle: fight,
+  final: { ...fight, name: 'Trận cuối', tip: 'Đấu bóng bay, mọi điểm nhân đôi!', mult: 2 },
+}
+const HARD_PLANS: Record<number, string[]> = {
+  3: ['slide', 'battle', 'final'],
+  5: ['wind', 'battle', 'slide', 'night', 'final'],
+  7: ['wind', 'battle', 'slide', 'battle', 'far', 'night', 'final'],
+}
+
+/** Dấu "trang này biết luật mới" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi */
+export const knowsKey = (uid: string) => 'bn2_' + uid.slice(0, 16)
+/** Mọi người trong ván đều mở bản mới thì mới chơi luật mới; ghế máy thì không cần */
+export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) =>
+  seats.every((q) => !q || (q.bot && q.id.startsWith('bot')) || opts[knowsKey(q.id)] === true)
 
 export interface Shot {
   x: number // điểm trúng so với tâm bia, tính theo bán kính bia (1 = mép bia)
@@ -93,6 +130,7 @@ export interface Fx {
 
 export interface BNState {
   v: 1
+  x?: 1 // luật mới: bia khó và các vòng đấu bóng bay
   players: number[]
   bots: number[]
   rounds: number
@@ -101,7 +139,8 @@ export interface BNState {
   t0: number // lúc bắt đầu được bắn (đếm ngược khi now < t0), cũng là mã của vòng
   end: number // show, over: lúc mũi tên cuối cùng tới nơi
   seed: number
-  shots: Shot[][] // [8] các phát của vòng này
+  shots: Shot[][] // [8] các phát của vòng này; vòng đấu bóng thì x, y là điểm rơi trước mắt người bắn
+  steps: Step[][] // [8] các lần né (chỉ vòng đấu bóng)
   total: number[] // [8] điểm cả trận
   tens: number[] // [8] số lần trúng hồng tâm
   stock: number[] // [8] số gà đang có
@@ -115,6 +154,7 @@ export interface BNState {
 export type BNAction =
   | { t: 'tick'; now: number }
   | { t: 'shoot'; k: number; n: number; e: number; x: number; y: number; p: number }
+  | { t: 'step'; k: number; d: number; e: number }
   | { t: 'hen'; k: number; to: number; e: number }
   | { t: 'shoo'; k: number; e: number }
   | { t: 'dare'; to: number }
@@ -134,7 +174,11 @@ export function hash(seed: number, i: number): number {
 
 // ---------------------------------------------------------------- sân bắn
 
-export function stageOf(s: Pick<BNState, 'rounds' | 'round'>): Stage {
+export function stageOf(s: Pick<BNState, 'rounds' | 'round' | 'x'>): Stage {
+  if (s.x) {
+    const names = HARD_PLANS[s.rounds] || HARD_PLANS[DEFAULT_ROUNDS]
+    return HARD[names[clamp(s.round, 1, names.length) - 1]]
+  }
   const plan = PLANS[s.rounds] || PLANS[DEFAULT_ROUNDS]
   return STAGES[plan[clamp(s.round, 1, plan.length) - 1]]
 }
@@ -145,6 +189,11 @@ export function windAt(st: Stage, seed: number, e: number): number {
   if (!hi) return 0
   const dir = hash(seed, 1) < 0.5 ? -1 : 1
   const base = lo + (hi - lo) * hash(seed, 2)
+  if (st.gust) {
+    // gió giật: hai nhịp chồng nhau, không đoán trước bằng một lần nhìn được
+    const g = Math.sin(e / 900 + hash(seed, 3) * 6.28) * 0.6 + Math.sin(e / 1370 + hash(seed, 7) * 6.28) * 0.4
+    return dir * Math.max(0, base + g * st.gust)
+  }
   const gust = Math.sin(e / 2300 + hash(seed, 3) * 6.28) * 0.5
   return dir * Math.max(0, base + gust)
 }
@@ -187,9 +236,19 @@ export function ringOf(x: number, y: number): number {
   return d >= 1 ? 0 : 10 - Math.floor(d * 10)
 }
 
+/** Luật mới: tay chỉ vững tới lúc này */
+export const STEADY_END = 1_700
 /** Tay rung khi đã kéo được held ms: run lúc mới kéo, vững một lúc rồi mỏi dần */
-export function sway(held: number, ph: number, shaken: boolean): { x: number; y: number } {
+export function sway(held: number, ph: number, shaken: boolean, tough = false): { x: number; y: number } {
   const t = held / 1000
+  if (tough) {
+    // vững nhất quanh lúc vừa kéo đủ, rồi mỏi nhanh; vẫn rung đủ để phải canh nhịp
+    const w = (t < 0.8 ? 0.34 - 0.27 * t : t < STEADY_END / 1000 ? 0.124 : 0.124 + (t - STEADY_END / 1000) * 0.16) + (shaken ? 0.22 : 0)
+    return {
+      x: w * (0.8 * Math.sin(t * 3.7 + ph) + 0.4 * Math.sin(t * 7.3 + ph * 2)),
+      y: w * (0.8 * Math.sin(t * 4.4 + ph * 1.7) + 0.4 * Math.sin(t * 6.1 + ph * 3)),
+    }
+  }
   let a = t < 0.8 ? 0.26 - 0.24 * t : t < 2.8 ? 0.068 : 0.068 + (t - 2.8) * 0.09
   if (shaken) a += 0.22
   return {
@@ -224,12 +283,18 @@ export function openDuels(s: BNState): 'next' | 'duels' {
 
 export function roundPoints(s: BNState, seat: number): number {
   const st = stageOf(s)
+  if (st.battle) return battlePoints(replay(s), seat) * st.mult
   return s.shots[seat].reduce((a, q) => a + pointsOf(st, q), 0)
 }
 
 /** Chốt vòng: tính các kèo tay đôi */
 function settle(s: BNState, end: number): BNState {
   const total = s.total.slice()
+  // vòng bia cộng điểm ngay từng mũi, vòng đấu bóng cộng một lần lúc chốt
+  if (stageOf(s).battle) {
+    const evs = replay(s)
+    for (const p of s.players) total[p] += battlePoints(evs, p) * stageOf(s).mult
+  }
   const duels = s.duels
     .filter((d) => d.ok)
     .map((d) => {
@@ -247,6 +312,7 @@ function settle(s: BNState, end: number): BNState {
 // ---------------------------------------------------------------- GameDef
 
 const zeros = () => Array<number>(MAX_SEATS).fill(0)
+const noSteps = (): Step[][] => Array.from({ length: MAX_SEATS }, () => [])
 const noShots = (): Shot[][] => Array.from({ length: MAX_SEATS }, () => [])
 const newSeed = (rnd: () => number) => 1 + Math.floor(rnd() * 1e9)
 
@@ -256,6 +322,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
   const rounds = Number(options?.rounds)
   return {
     v: 1,
+    ...(options?.x === true ? { x: 1 as const } : {}),
     players,
     bots: bots.filter((b) => players.includes(b)),
     rounds: ROUND_CHOICES.includes(rounds) ? rounds : DEFAULT_ROUNDS,
@@ -265,6 +332,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     end: 0,
     seed: newSeed(rnd),
     shots: noShots(),
+    steps: noSteps(),
     total: zeros(),
     tens: zeros(),
     stock: zeros(),
@@ -300,9 +368,11 @@ export function normalize(raw: unknown): BNState {
   const o = rec(raw)
   const players = seatList(o.players)
   const shots = rec(o.shots)
+  const steps = rec(o.steps)
   const rounds = num(o.rounds)
   return {
     v: 1,
+    ...(o.x === 1 ? { x: 1 as const } : {}),
     players,
     bots: seatList(o.bots).filter((b) => players.includes(b)),
     rounds: ROUND_CHOICES.includes(rounds) ? rounds : DEFAULT_ROUNDS,
@@ -313,11 +383,17 @@ export function normalize(raw: unknown): BNState {
     seed: num(o.seed, 1),
     shots: noShots().map((_, i) =>
       list(shots[i])
-        .slice(0, ARROWS)
+        .slice(0, o.x === 1 ? 12 : ARROWS)
         .map((q) => {
           const h = rec(q)
           return { x: num(h.x), y: num(h.y), s: num(h.s), e: num(h.e), c: num(h.c) }
         }),
+    ),
+    steps: noSteps().map((_, i) =>
+      list(steps[i]).map((q) => {
+        const h = rec(q)
+        return { e: num(h.e), d: num(h.d) < 0 ? -1 : 1 }
+      }),
     ),
     total: dense(o.total),
     tens: dense(o.tens),
@@ -337,7 +413,13 @@ export function normalize(raw: unknown): BNState {
 }
 
 export function deadline(s: BNState): number {
-  if (s.phase === 'shoot') return s.t0 + SHOOT_MS + GRACE_MS
+  if (s.phase === 'shoot') {
+    const st = stageOf(s)
+    // vòng đấu bóng: cả phòng hết tên thì chỉ còn chờ mũi cuối bay tới, người bị bắn vẫn kịp né
+    const done = st.battle && s.players.every((p) => s.shots[p].length >= arrowsOf(st))
+    const ms = done ? Math.max(...s.shots.flat().map((q) => q.e)) + FLY_MS : shootMs(st)
+    return s.t0 + Math.min(ms, shootMs(st)) + GRACE_MS
+  }
   return s.phase === 'show' ? s.end + SHOW_MS : 0
 }
 
@@ -361,6 +443,7 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
       end: 0,
       seed: newSeed(rnd),
       shots: noShots(),
+      steps: noSteps(),
       hens: [],
       duels: s.next,
       next: [],
@@ -387,8 +470,9 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
     const rest = s[where].filter((q) => q !== d && !(a.ok && [q.a, q.b].some((p) => p === seat || p === a.a)))
     return { ...s, [where]: a.ok ? [...rest, { ...d, ok: 1 }] : rest, seq: s.seq + 1 }
   }
-  if (s.phase !== 'shoot' || a.k !== s.t0 || !Number.isFinite(a.e) || a.e < 0 || a.e > SHOOT_MS) return null
+  if (s.phase !== 'shoot' || a.k !== s.t0 || !Number.isFinite(a.e) || a.e < 0 || a.e > shootMs(stageOf(s))) return null
   const e = Math.round(a.e)
+  if (stageOf(s).battle) return battleMove(s, seat, a, e)
   if (a.t === 'hen') {
     if (a.to === seat || !s.players.includes(a.to) || s.stock[seat] < 1) return null
     if (s.shots[a.to].length >= ARROWS || henOn(s, a.to, e)) return null
@@ -421,10 +505,27 @@ export function apply(s: BNState, seat: number, a: BNAction, rnd: () => number):
     shots,
     total: at(s.total, seat, pointsOf(st, shot)),
     tens: at(s.tens, seat, ring === 10 ? 1 : 0),
-    stock: s.stock.map((x, i) => (i === seat ? Math.min(HEN_MAX, x + (ring >= HEN_FROM ? 1 : 0) + (mine.length + 1 === ARROWS ? 1 : 0)) : x)),
+    stock: s.stock.map((x, i) => (i === seat ? Math.min(HEN_MAX, x + (ring >= (s.x ? 8 : HEN_FROM) ? 1 : 0) + (mine.length + 1 === ARROWS ? 1 : 0)) : x)),
     seq: s.seq + 1,
   }
   return done ? settle(n, s.t0 + last + st.flight) : n
+}
+
+/** Vòng đấu bóng: chỉ ghi nhật ký, ai trúng ai thì replay() tính */
+function battleMove(s: BNState, seat: number, a: BNAction, e: number): BNState | null {
+  const st = stageOf(s)
+  if (a.t === 'step') {
+    if (Math.abs(a.d) !== 1 || !canStep(s, seat, a.d, e)) return null
+    return { ...s, steps: s.steps.map((q, i) => (i === seat ? [...q, { e, d: a.d }] : q)), seq: s.seq + 1 }
+  }
+  if (a.t !== 'shoot') return null
+  const mine = s.shots[seat]
+  if (![a.x, a.y, a.p].every(Number.isFinite) || a.n !== mine.length || mine.length >= arrowsOf(st)) return null
+  if (mine.length && e < mine[mine.length - 1].e + RELOAD_MS) return null
+  const x = round3(clamp(a.x, -6, 6) + windAt(st, s.seed, e) * st.drift)
+  const y = round3(clamp(a.y, -6, 6) + (1 - clamp(a.p, 0, 1)) * DROP)
+  const shots = s.shots.map((q, i) => (i === seat ? [...q, { x, y, s: 0, e, c: 0 }] : q))
+  return { ...s, shots, seq: s.seq + 1 }
 }
 
 /** Lúc máy định buông mũi tên thứ n */
@@ -448,9 +549,17 @@ export function bot(s: BNState, seat: number, rnd: () => number, now = 0): BNAct
     const to = order[order.indexOf(seat) - 1] ?? order[1]
     if (to !== undefined && !s.next.some((d) => d.a === seat || d.b === seat || d.a === to || d.b === to)) return { t: 'dare', to }
   }
-  if (s.phase !== 'shoot' || e < 0 || e > SHOOT_MS) return wait
+  const stage = stageOf(s)
+  if (s.phase !== 'shoot' || e < 0 || e > shootMs(stage)) return wait
+  const g3 = () => (rnd() + rnd() + rnd() - 1.5) * 2 // gần như phân phối chuẩn, độ lệch 1
+  if (stage.battle) return battleBot(s, seat, rnd, e, g3) ?? wait
   const n = s.shots[seat].length
-  if (n < ARROWS && e >= botTime(s.seed, seat, n)) {
+  if (s.x && n < ARROWS && e >= 3_500 + n * 4_800 + hash(s.seed, 50 + seat * 7 + n) * 3_600) {
+    const aim = perfectAim(stage, s.seed, e)
+    const err = (0.2 + 0.1 * hash(seat, 9) - 0.02 * n) * (henOn(s, seat, e) ? 1.9 : 1)
+    return { t: 'shoot', k: s.t0, n, e, x: aim.x + g3() * err, y: aim.y + g3() * err, p: 1 }
+  }
+  if (!s.x && n < ARROWS && e >= botTime(s.seed, seat, n)) {
     const st = stageOf(s)
     const aim = perfectAim(st, s.seed, e)
     // tay nghề mỗi máy một khác; mũi sau chỉnh khéo hơn mũi trước
@@ -466,6 +575,32 @@ export function bot(s: BNState, seat: number, rnd: () => number, now = 0): BNAct
     if (to !== undefined) return { t: 'hen', k: s.t0, to, e }
   }
   return wait
+}
+
+function battleBot(s: BNState, seat: number, rnd: () => number, e: number, g3: () => number): BNAction | null {
+  const evs = replay(s)
+  // có mũi tên sắp trúng mình: né, không phải lúc nào cũng kịp
+  if (evs.some((q) => q.kind === 'pop' && q.to === seat && q.at > e + 120 && q.e < e - 250) && rnd() < 0.45) {
+    const ways = [-1, 1].filter((d) => canStep(s, seat, d, e))
+    if (ways.length) return { t: 'step', k: s.t0, d: ways[Math.floor(rnd() * ways.length)], e }
+  }
+  const mine = s.shots[seat]
+  const n = mine.length
+  const wait = 2_300 + hash(s.seed, 90 + seat * 11 + n) * 2_600
+  if (n >= arrowsOf(stageOf(s)) || e < (n ? mine[n - 1].e : 0) + wait) return null
+  const open = s.players.filter((p) => p !== seat && balloonsAt(evs, p, e + FLY_MS).up.some(Boolean))
+  if (!open.length) return null
+  const foe = foeOf(evs, seat, e)
+  const top = crownOf(s)
+  const r = rnd()
+  // máy hay nhắm người thật hơn, để người chơi luôn có tên mà né
+  const people = open.filter((p) => !s.bots.includes(p))
+  const pool = people.length && rnd() < 0.4 ? people : open
+  const to = r < 0.4 && open.includes(foe) ? foe : r < 0.55 && open.includes(top) ? top : pool[Math.floor(rnd() * pool.length)]
+  const aim = aimAt(s, evs, seat, to, e)
+  if (!aim) return null
+  const err = 0.15 + 0.1 * hash(seat, 9)
+  return { t: 'shoot', k: s.t0, n, e, x: aim.x + g3() * err, y: aim.y + g3() * err, p: 1 }
 }
 
 export function standings(s: BNState): number[] {
