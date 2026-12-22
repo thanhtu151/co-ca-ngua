@@ -18,7 +18,12 @@
 .cl-goal { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); padding: 1px 10px; border-radius: 99px; border: 2px solid #3a2412; background: #fff; font-size: .78rem; font-weight: 800; white-space: nowrap; }
 
 .cl-field { position: relative; display: flex; justify-content: center; border-block: 3px solid #3a2412; background: #d9a673; }
-.cl-field canvas { display: block; width: min(100%, calc((100vh - 300px) * var(--ar))); min-width: min(100%, 480px); user-select: none; -webkit-user-select: none; }
+.cl-field > canvas { display: block; width: min(100%, calc((100vh - 300px) * var(--ar))); min-width: min(100%, 480px); user-select: none; -webkit-user-select: none; }
+/* sân 3D nằm dưới, khung vẽ chữ phủ lên trên, hai lớp trùng khít nhau */
+.cl-gl { position: absolute; inset: 0; display: flex; justify-content: center; }
+.cl-gl canvas { flex: none; }
+.cl-field > canvas { position: relative; }
+.cl-view { position: absolute; top: 8px; right: 8px; padding: 5px 11px; border-radius: 99px; border: 2px solid #3a2412; background: rgba(255, 250, 240, .9); color: #3a2412; font: inherit; font-size: .8rem; font-weight: 800; cursor: pointer; }
 .cl-title { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); width: max-content; max-width: 94%; text-align: center; padding: 7px 22px; border-radius: 24px; pointer-events: none;
   background: #fff; border: 3px solid #3a2412; box-shadow: 0 5px 0 #3a2412; font-weight: 800; font-size: clamp(1.05rem, 3.4vw, 1.6rem); line-height: 1.25; animation: clPop .25s ease-out; }
 .cl-title small { display: block; font-size: .62em; font-weight: 700; color: #5a4632; }
@@ -64,9 +69,10 @@
 @media (pointer: coarse), (max-width: 700px) {
   .cl-touch { display: flex; }
   .cl-kbd { display: none; }
-  .cl-field canvas { width: 100%; min-width: 0; }
+  .cl-field > canvas { width: 100%; min-width: 0; }
 }
 @media (max-width: 700px) {
+  .cl-view { top: 5px; right: 5px; padding: 3px 8px; font-size: .68rem; }
   .cl-team { padding: 4px 34px 4px 8px; gap: 4px; }
   .cl-right { padding: 4px 8px 4px 34px; }
   .cl-who { gap: 0 8px; font-size: .82rem; }

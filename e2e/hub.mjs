@@ -11,9 +11,11 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
 const errors = []
 let ok = true
 const assert = (c, m) => { if (!c) { ok = false; throw new Error('SAI: ' + m) } else log('  ✓', m) }
-const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--mute-audio'] })
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--mute-audio', '--enable-unsafe-swiftshader'] })
 async function player(name, vp = { width: 1280, height: 860 }, touch = false) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: Number(process.env.DSF) || 1, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
+  // máy chạy thử không có card hình: sân cầu lông 3D chỉ bật ở nơi cần thử
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('ccn_cau_view')) localStorage.setItem('ccn_cau_view', '2d') } catch { /* trang trống */ } })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`))
   p.on('console', (m) => m.type() === 'error' && !/favicon|fonts|firebase-public|ERR_|net::/.test(m.text()) && errors.push(`[${name}] ${m.text()}`))
@@ -31,7 +33,8 @@ async function setup(path, n, phoneIdx = 1, touchIdx = -1) {
   const others = []
   for (let i = 1; i < n; i++) {
     const P = await (i === touchIdx ? player('P' + i, { width: 360, height: 640 }, true) : player('P' + i, i === phoneIdx ? { width: 390, height: 844 } : undefined))
-    await P.goto(BASE + path + '?room=' + code)
+    // OLD_BASE: cho người thứ hai trở đi mở bản web cũ, để thử tab cũ và tab mới chung phòng
+    await P.goto((process.env.OLD_BASE || BASE) + path + '?room=' + code)
     await P.fill('input[placeholder="Nhập tên hiển thị"]', ['Bình', 'Chi', 'Dũng'][i - 1])
     await P.click('text=Vào phòng')
     others.push(P)
@@ -1077,11 +1080,11 @@ async function playShuttle() {
   await sleep(400)
   await A.screenshot({ path: `${OUT}/caulong-lobby.png` })
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
-  await cauUntil(A, (b) => b.t > -2500, 'đếm ngược')
-  await A.screenshot({ path: `${OUT}/caulong-ready.png` })
+  await cauUntil(A, (b) => b.t < 0, 'đếm ngược')
   await A.focus('.chat-form input') // đang gõ chat lúc vào trận thì phím vẫn chạy được
+  await A.screenshot({ path: `${OUT}/caulong-ready.png` })
   await cauUntil(A, (b) => b.t > 200, 'vào trận')
-  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.cl-pad', '.cl-strong', '.cl-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom), Math.round(r.right)] })])
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.cl-pad', '.cl-strong', '.cl-field > canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom), Math.round(r.right)] })])
   assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640 && r[3] <= 352), 'cầu: sân và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
   const cdp = await B.context().newCDPSession(B)
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
@@ -1147,6 +1150,11 @@ async function playShuttle() {
   assert(by(0) > 1 && by(1) > 1, 'cầu: cả phím lẫn cảm ứng đều đỡ được cầu')
   await A.screenshot({ path: `${OUT}/caulong-over.png` })
   await B.screenshot({ path: `${OUT}/caulong-over-phone.png`, fullPage: true })
+  for (const has of [1, 1, 0]) {
+    await A.click('.cl-view')
+    await A.waitForFunction((n) => document.querySelectorAll('.cl-gl canvas').length === n, has, { timeout: 15000 })
+  }
+  assert(true, 'cầu: nút đổi góc nhìn đi hết ba kiểu rồi quay lại')
   await A.click('text=Về phòng chờ, chơi ván mới')
   await sleep(800)
   assert((await groom(B)).status === 'lobby', 'cầu: về phòng chờ')
@@ -1208,9 +1216,14 @@ async function playShuttleDouble() {
   for (let i = 2; i < 4; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
   await A.selectOption('.gh-opts select >> nth=1', '5')
   await A.selectOption('.gh-opts select >> nth=2', '2')
+  // A xem sân 3D và chơi hộ hai máy, B xem sân phẳng
+  await A.evaluate(() => localStorage.setItem('ccn_cau_view', 'vai'))
   await sleep(300)
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await cauUntil(B, (b) => b.world.n >= 2 && b.t > 3000, 'có pha cầu', 40000)
+  const wa = await cauUntil(A, (b) => b.view?.triangles > 10000 && b.world.k >= 1 && b.world.n >= 1, 'A xem sân 3D qua pha hai', 60000)
+  const wb = await cauUntil(B, (b) => b.world.k >= wa.world.k && b.evs.length >= wa.evs.length, 'B theo kịp')
+  assert(!wb.view && JSON.stringify(wa.world.score) === JSON.stringify(wb.world.score) && wa.evs.length > 2, 'cầu: máy xem 3D và máy xem sân phẳng cùng một trận ' + JSON.stringify([wa.world.score, wa.evs.length]))
   await A.screenshot({ path: `${OUT}/caulong-double.png` })
   await B.screenshot({ path: `${OUT}/caulong-double-phone.png` })
   const before = await cauNow(B)
