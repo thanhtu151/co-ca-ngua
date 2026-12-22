@@ -380,7 +380,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
               <span className="tp-cash">🪙 {v.out[p] ? 'Phá sản' : xu(v.cash[p])}</span>
               <small>
                 {v.out[p] ? (v.back[p] ? 'Hết quyền làm lại' : `Đoán trúng ${v.luck[p]}/${REVIVE_NEED}`) : <span title="Tổng tài sản">{brief ? '🏦 ' : 'Tài sản '}{xu(worth(v, p))}</span>}
-                {setsOf(v, p) > 0 && (brief ? ` · 🚩${setsOf(v, p)}/${SETS_TO_WIN}` : ` · ${setsOf(v, p)}/${SETS_TO_WIN} vùng`)}
+                {setsOf(v, p) > 0 && (brief ? ` 🚩${setsOf(v, p)}` : ` · ${setsOf(v, p)}/${SETS_TO_WIN} vùng`)}
                 {v.stuck[p] && ' · 🚦'}
                 {v.free[p] > 0 && ' · 🤝'}
               </small>
