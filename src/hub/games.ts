@@ -27,6 +27,8 @@ export const GAMES: GameInfo[] = [
 export const CANGUA_PATH = '/co-ca-ngua'
 /** Link của game đã gỡ, mở thì về sảnh */
 export const REMOVED_PATHS = ['/doan-nhac']
+/** Trang quản trị: xem ai đang chơi game nào (quyền xem do database.rules.json chặn) */
+export const ADMIN_PATH = '/admin'
 /** Đường dẫn sảnh, dùng được trên mọi tên miền */
 export const HUB_PATH = '/sanh'
 
@@ -45,12 +47,13 @@ export function gameHref(g: GameInfo): string {
   return g.kind === 'cangua' && isHubHost() ? CANGUA_PATH : g.path
 }
 
-export type Route = { page: 'hub' } | { page: 'game'; info: GameInfo }
+export type Route = { page: 'hub' } | { page: 'admin' } | { page: 'game'; info: GameInfo }
 
 export function routeFor(pathname: string, search = '', hostname?: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/'
   const cangua = GAMES[0]
   if (p === HUB_PATH) return { page: 'hub' }
+  if (p === ADMIN_PATH) return { page: 'admin' }
   // game đã gỡ khỏi sảnh (22/12): link cũ đưa về sảnh
   if (REMOVED_PATHS.includes(p)) return { page: 'hub' }
   if (p === CANGUA_PATH) return { page: 'game', info: cangua }

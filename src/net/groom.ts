@@ -46,8 +46,9 @@ export interface GRoom {
 const env = import.meta.env
 const emulatorHost = env.VITE_FIREBASE_EMULATOR as string | undefined
 
-function configFor(kind: GameKind) {
-  const raw = env['VITE_FB_' + kind.toUpperCase()] as string | undefined
+function configFor(kind: GameKind | 'cangua') {
+  // cờ cá ngựa luôn ở project mặc định
+  const raw = kind === 'cangua' ? undefined : (env['VITE_FB_' + kind.toUpperCase()] as string | undefined)
   if (raw && !emulatorHost) {
     try {
       const c = JSON.parse(raw)
@@ -78,7 +79,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   })
 }
 
-function backend(kind: GameKind): Backend {
+function backend(kind: GameKind | 'cangua'): Backend {
   const { name, cfg } = configFor(kind)
   let b = backends.get(name)
   if (b) return b
@@ -124,6 +125,24 @@ function backend(kind: GameKind): Backend {
   backends.set(name, nb)
   b = nb
   return b
+}
+
+/** Các Firebase project đang dùng, mỗi project một lần (trang quản trị theo dõi hết) */
+export function allBackends(kinds: (GameKind | 'cangua')[]): { name: string; db: Database; auth: Promise<string>; onConnected(cb: (c: boolean) => void): () => void }[] {
+  const names = [...new Map(kinds.map((k) => [configFor(k).name, k]))]
+  return names.map(([name, k]) => {
+    const b = backend(k)
+    return {
+      name,
+      db: b.db,
+      auth: b.auth,
+      onConnected(cb) {
+        b.connSubs.add(cb)
+        cb(b.connected)
+        return () => b.connSubs.delete(cb)
+      },
+    }
+  })
 }
 
 export function ensureGameAuth(kind: GameKind): Promise<string> {

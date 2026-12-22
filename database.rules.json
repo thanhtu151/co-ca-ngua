@@ -2,6 +2,15 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "adminKey": {
+      ".read": false,
+      ".write": false
+    },
+    "admins": {
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid && (!newData.exists() || (root.child('adminKey').isString() && root.child('adminKey').val().length >= 10 && newData.val() === root.child('adminKey').val()))"
+      }
+    },
     "rooms": {
       "$code": {
         ".read": "auth != null",
@@ -175,6 +184,7 @@
       }
     },
     "presence": {
+      ".read": "auth != null && root.child('adminKey').isString() && root.child('adminKey').val().length >= 10 && root.child('admins/' + auth.uid).val() === root.child('adminKey').val()",
       "$code": {
         ".read": "auth != null",
         "$pid": {
@@ -280,6 +290,7 @@
       }
     },
     "gpresence": {
+      ".read": "auth != null && root.child('adminKey').isString() && root.child('adminKey').val().length >= 10 && root.child('admins/' + auth.uid).val() === root.child('adminKey').val()",
       "$code": {
         ".read": "auth != null",
         "$pid": {

@@ -37,6 +37,9 @@ Web cờ cá ngựa kiểu Việt Nam, 2–4 người, có bot, chạy trên **V
 - Vercel: **Settings → Deployment Protection → Vercel Authentication / Password Protection** (Password Protection cần gói Pro), hoặc đặt sau VPN/SSO của công ty.
 - `apiKey` của Firebase web không phải bí mật; quyền đọc/ghi do `database.rules.json` quyết định (chỉ cho ghi đúng cấu trúc phòng, giới hạn độ dài).
 
+## Trang quản trị
+`/admin` cho biết đang có bao nhiêu người chơi từng game. Đặt mật khẩu một lần: Firebase Console → **Realtime Database → Data** → rê chuột vào dòng gốc, bấm **+**, khoá `adminKey`, kiểu **string**, giá trị là mật khẩu từ 10 ký tự. Mở `/admin`, nhập mật khẩu, máy đó được nhớ. Đổi hoặc xoá `adminKey` thì mọi máy mất quyền ngay. Game nào dùng Firebase riêng (`VITE_FB_<GAME>`) thì đặt cùng `adminKey` ở project đó.
+
 ## Phát triển
 
 ```bash
