@@ -1,6 +1,7 @@
 import { firstDay, mergePlays, rankPlays } from '../src/admin/plays'
 import { dayOf, dayStart } from '../src/net/day'
 import { describe, expect, it } from 'vitest'
+import { LEGACY_UNTIL } from '../src/net/life'
 import { onlyFresh, summarize, whyDenied, type Source } from '../src/admin/stats'
 
 const src = (over: Partial<Source>): Source => ({ prefix: 'p/', project: 'p', presence: {}, meta: {}, ...over })
@@ -22,7 +23,7 @@ describe('đếm người đang chơi', () => {
     expect(s.connections).toBe(4)
   })
   it('người im lặng quá 3 phút không còn hiện; giờ mở phòng tính theo lúc tạo', () => {
-    const now = 10_000_000
+    const now = LEGACY_UNTIL + 10_000_000
     const presence = onlyFresh({ AAAAA: { a: now - 60_000, b: now - 181_000 }, BBBBB: { c: now - 9 * 3600_000 } }, now)
     expect(presence).toEqual({ AAAAA: { a: now - 60_000 } })
     const s = summarize([src({ presence, meta: { AAAAA: { kind: 'keoco', status: 'playing', seats: [seat('a'), seat('b')], createdAt: 7 } } })])
