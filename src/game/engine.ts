@@ -28,6 +28,8 @@ export interface Settings {
   twoDice: boolean // gieo 2 xúc xắc, tự chia nước đi; gieo đôi được thêm lượt
   items: boolean // ô quà và thẻ vật phẩm
   turnSeconds: number // thời gian tối đa mỗi lượt (giây)
+  pub?: boolean // người lạ vào được qua nút Chơi ngay
+  auto?: boolean // phòng do nút Chơi ngay mở: tự đếm giờ bắt đầu
 }
 
 export const DEFAULT_SETTINGS: Settings = {

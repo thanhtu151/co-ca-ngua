@@ -21,7 +21,7 @@ const until = async (f, m, ms = 15000) => {
 }
 const seats = Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i, i ? false : { id: 'cu', name: 'Chủ cũ' }]))
 await fb('grooms/CUCUC', 'PUT', JSON.stringify({ code: 'CUCUC', kind: 'keoco', hostId: 'cu', createdAt: Date.now(), status: 'lobby', seats, opts: { need: 2, mode: 'team' } }))
-await fb('gpresence/CUCUC/cu', 'PUT', '1')
+await fb('gpresence/CUCUC/cu', 'PUT', String(Date.now()))
 const old = await open('Bình', '/keo-co?room=CUCUC')
 await old.click('text=Vào phòng')
 await until(async () => Object.values((await fb('grooms/CUCUC')).seats).some((s) => s && s.name === 'Bình'), 'phòng cũ trên Firebase vẫn vào được')

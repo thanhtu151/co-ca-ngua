@@ -13,6 +13,7 @@
     "ui": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/ui-audit.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "rules": "npx -y firebase-tools@14.27.0 emulators:exec --only database --project demo-cacangua 'npx vitest run tests/rules.test.ts'",
     "rooms": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/rooms.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
+    "match": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/match.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "hex": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hex.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "hub": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hub.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "cloud:build": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 VITE_CF_URL=http://127.0.0.1:8787 VITE_CF_GAMES=all vite build",

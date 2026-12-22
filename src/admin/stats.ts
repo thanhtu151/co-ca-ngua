@@ -1,15 +1,28 @@
 // Tính số người đang chơi từng game từ danh sách online (presence) và thông tin phòng. Không phụ thuộc Firebase.
 import type { GameKind } from '../net/groom'
+import { freshIds } from '../net/life'
 
 export type AnyKind = GameKind | 'cangua'
 
-/** presence của một nhánh: mã phòng → mã người → lúc vào */
+/** presence của một nhánh: mã phòng → mã người → lần báo có mặt gần nhất */
 export type Presence = Record<string, Record<string, number>>
 
 export interface RoomMeta {
   kind?: AnyKind
   status?: string
   seats?: unknown
+  createdAt?: number
+  resetAt?: number
+}
+
+/** Bỏ người đã im lặng quá lâu: tab bị bỏ quên, đang ngủ, hoặc tên còn sót */
+export function onlyFresh(p: Presence, now: number): Presence {
+  const out: Presence = {}
+  for (const [code, beats] of Object.entries(p)) {
+    const ids = freshIds(beats, now)
+    if (ids.length) out[code] = Object.fromEntries(ids.map((id) => [id, beats[id]]))
+  }
+  return out
 }
 
 export interface LiveRoom {
@@ -80,7 +93,7 @@ export function summarize(sources: Source[]): Summary {
         names,
         watching: ids.length - names.length,
         bots: seats.filter((x) => x.bot).length,
-        since: Math.min(...Object.values(people)),
+        since: Math.max(m.createdAt || 0, m.resetAt || 0) || Math.min(...Object.values(people)),
       })
       let g = perGame.get(m.kind)
       if (!g) perGame.set(m.kind, (g = new Map()))

@@ -1,8 +1,11 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, connectAuthEmulator, type Auth } from 'firebase/auth'
 import { CLOUD_CODE, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
+import { countPlay } from './plays'
 import {
   cloudDb,
+  park,
+  unpark,
   cloudNow,
   getDatabase,
   push,
@@ -42,7 +45,7 @@ export function friendlyError(e: unknown): string {
   return BUSY_MSG
 }
 import { normalizeRoom, serialize, type Room } from '../game/engine'
-import { keepPresence } from './life'
+import { keepPresence, leaveRoom, watchPresent } from './life'
 
 export interface Reaction {
   e: string
@@ -106,7 +109,7 @@ function getApp() {
   return app
 }
 
-function getDb() {
+export function getDb() {
   if (!db) {
     db = getDatabase(getApp())
     if (emulatorHost) {
@@ -173,6 +176,7 @@ export async function createRoom(branch: 'rooms' | 'grooms', firebase: (() => Da
       if (/permission|denied/i.test(String(e?.message))) throw new Error('Bạn vừa tạo phòng, đợi vài giây rồi thử lại nhé.')
       throw e
     })
+  if (firebase) unpark(firebase())
   try {
     if (firebase) await mark(firebase())
     for (let i = 0; i < 5; i++) {
@@ -206,6 +210,7 @@ export function createOnlineRoom(uid: string, make: (code: string) => Room): Pro
 export function connectOnline(code: string, myId: string, renewed: (old: Room) => Room): RoomConn {
   const cloud = isCloudCode(code) ? cloudDb(code) : null
   const d = cloud || getDb()
+  if (!cloud) unpark(d)
   const now = () => (cloud ? cloudNow(cloud) : Date.now() + offset)
   const roomRef = ref(d, 'rooms/' + code)
   const errSubs = new Set<(m: string) => void>()
@@ -227,15 +232,19 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
       )
     },
     async mutate(fn) {
+      let begins = false
       try {
-        await runTransaction(roomRef, (cur) => {
+        const res = await runTransaction(roomRef, (cur) => {
+          begins = false
           if (cur === null) return null
           const r = normalizeRoom(cur)
           if (!r) return
           const out = fn(clone(r))
           if (!out) return // huỷ
+          begins = r.status !== 'playing' && out.status === 'playing'
           return serialize(out)
         })
+        if (begins && res.committed && !cloud) countPlay(d, 'cangua', code, myId, now())
       } catch (e) {
         const m = friendlyError(e)
         errSubs.forEach((cb) => cb(m))
@@ -247,7 +256,7 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
       return () => errSubs.delete(cb)
     },
     onPresence(cb) {
-      return onValue(ref(d, 'presence/' + code), (s) => cb(new Set(Object.keys(s.val() || {}))))
+      return watchPresent(d, 'presence/' + code, now, cb)
     },
     sendReaction(e, by) {
       set(ref(d, 'fx/' + code), { e, by: by.slice(0, 40), t: serverTimestamp(), id: Math.random().toString(36).slice(2, 12) }).catch(() => {})
@@ -299,15 +308,9 @@ export function connectOnline(code: string, myId: string, renewed: (old: Room) =
     },
     now,
     close() {
-      // ở phòng chờ thì trả ghế ngay; chủ phòng luôn được giữ ghế
-      life.close(() =>
-        conn.mutate((r) => {
-          if (r.status !== 'lobby' || r.hostId === myId || !r.seats.some((s) => s?.id === myId)) return
-          r.seats = r.seats.map((s) => (s?.id === myId ? null : s))
-          return r
-        }),
-      )
+      life.close(() => conn.mutate((r) => (leaveRoom(r, myId, !!r.settings.auto) ? r : undefined)))
       if (cloud) releaseCloudRoom(code)
+      else park(d)
     },
   }
   return conn

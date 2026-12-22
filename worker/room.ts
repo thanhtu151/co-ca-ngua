@@ -27,6 +27,10 @@ const MAIN = '.room'
 /** Trình duyệt gửi ping mỗi 20 giây; im quá lâu coi như đã rớt mạng (tab ẩn bị trình duyệt hãm còn 1 lần/phút) */
 const DEAD_MS = 100_000
 const SWEEP_MS = 10_000
+/** Phòng chỉ còn trang đang ngủ thì không có tin nào tới: tự dậy kiểm tra */
+const WATCH_MS = 300_000
+/** Phòng đang nhận người lạ thì kiểm tra dày hơn, để không ghép ai vào phòng bỏ hoang */
+const WATCH_OPEN_MS = 100_000
 /** Phòng không ai vào quá lâu thì xoá dữ liệu */
 const EXPIRE_MS = 7 * 86400_000
 const MAX_MSG = 200_000
@@ -88,6 +92,8 @@ export class Room extends DurableObject<Env> {
   private swept = 0
   private told = ''
   private toldAt = 0
+  /** lần gần nhất phòng không còn ai */
+  private emptied = 0
   protected code = ''
   private snapN = 0
   private big = false
@@ -103,6 +109,7 @@ export class Room extends DurableObject<Env> {
       ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID')
       for (const r of ctx.storage.sql.exec<{ k: string; v: string }>('SELECT k, v FROM kv')) {
         if (r.k === '.code') this.code = r.v
+        else if (r.k === '.empty') this.emptied = Number(r.v)
         else if (r.k === MAIN) main = JSON.parse(r.v)
         else if (!r.k.startsWith('.')) this.tree = setAt(this.tree, [r.k], JSON.parse(r.v)) // kể cả phòng lưu kiểu cũ, mỗi nhánh một dòng
       }
@@ -192,6 +199,7 @@ export class Room extends DurableObject<Env> {
       const uid = await uidOf(m.key)
       this.save(ws, { ...s, uid })
       this.send(ws, { t: 'hi', now: Date.now() })
+      this.wakeIn(this.watch())
     } else if (!s.uid) return ws.close(1008, 'say hi first')
     else await this.handle(ws, s, s.uid, m)
     this.after(m.t === 'f')
@@ -281,10 +289,23 @@ export class Room extends DurableObject<Env> {
     const old = this.tree
     this.tree = r.tree
     const changed = r.changes.filter(([p, v]) => !same(getAt(old, p), v))
-    for (const [p] of changed) if (!TRIVIAL.includes(p[0])) this.dirty.add(p[0] in KEEP ? p[0] : MAIN)
+    // báo "vẫn ở đây" mỗi phút thì chỉ cần vào bản chụp, không đáng ghi ổ
+    const beat = ([p, v]: Change) => p[0].endsWith('presence') && v !== null && getAt(old, p) !== null
+    for (const c of changed) if (!TRIVIAL.includes(c[0][0]) && !beat(c)) this.dirty.add(c[0][0] in KEEP ? c[0][0] : MAIN)
     if (changed.length) this.moved = true
     this.tell(changed)
+    this.countPlay(old)
     return true
+  }
+
+  /** Ván vừa bắt đầu thì cộng một lượt chơi cho trang quản trị */
+  private countPlay(old: Node) {
+    for (const branch of ['rooms', 'grooms']) {
+      const status = [branch, this.code, 'status']
+      if (getAt(this.tree, status) !== 'playing' || getAt(old, status) === 'playing') continue
+      const kind = branch === 'rooms' ? 'cangua' : String(getAt(this.tree, [branch, this.code, 'kind']))
+      this.ctx.waitUntil(this.registry().played(kind).catch(() => {}))
+    }
   }
 
   private tell(changes: Change[]) {
@@ -311,10 +332,13 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  /** Sau mỗi tin: dọn kết nối chết, báo sổ chung nếu số người đổi, ghi ổ nếu tới giờ, chụp lại phòng. `quiet`: người chơi vừa ngơi tay */
-  protected after(quiet = false) {
+  /**
+   * Sau mỗi tin: dọn kết nối chết, báo sổ chung nếu số người đổi, ghi ổ nếu tới giờ, chụp lại phòng.
+   * `quiet`: người chơi vừa ngơi tay; `check`: dọn kết nối chết ngay, không đợi tới lượt.
+   */
+  protected after(quiet = false, check = false) {
     const now = Date.now()
-    if (now - this.swept > SWEEP_MS) {
+    if (check || now - this.swept > SWEEP_MS) {
       this.swept = now
       for (const ws of this.ctx.getWebSockets()) {
         const seen = Math.max(this.session(ws)?.at || 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() || 0)
@@ -328,13 +352,22 @@ export class Room extends DurableObject<Env> {
     // những nhánh không nằm trong bản chụp phải xuống ổ trước khi phòng ngủ
     else if (quiet) this.flush(now, this.big ? ALL : (k) => k in KEEP)
     if (this.moved) this.stamp()
-    if (empty && this.tree !== null) void this.expire(now).catch(() => {})
+    if (empty && this.tree !== null) this.sleep(now)
   }
 
-  /** Hẹn ngày xoá; mỗi lần hẹn tính một dòng ghi nên không dời lại khi hẹn cũ còn xa */
-  private async expire(now: number) {
-    const at = await this.ctx.storage.getAlarm()
-    if (!at || at < now + EXPIRE_MS - 86400_000) await this.ctx.storage.setAlarm(now + EXPIRE_MS)
+  /** Không còn ai: ghi mốc để tính ngày xoá. Mỗi lần ghi, mỗi lần hẹn giờ đều tính một dòng nên mốc còn mới thì thôi. */
+  private sleep(now: number) {
+    if (now - this.emptied > 86400_000 && this.put("INSERT OR REPLACE INTO kv VALUES ('.empty', ?)", String(now))) this.emptied = now
+    this.wakeIn(EXPIRE_MS)
+  }
+
+  /** Hẹn giờ dậy, trừ khi đã có hẹn sớm hơn: lúc đó dậy rồi tự hẹn tiếp */
+  private wakeIn(ms: number) {
+    const at = Date.now() + ms
+    void this.ctx.storage
+      .getAlarm()
+      .then((old) => (old && old <= at ? undefined : this.ctx.storage.setAlarm(at)))
+      .catch(() => {})
   }
 
   private live() {
@@ -379,12 +412,22 @@ export class Room extends DurableObject<Env> {
     const c = getAt(this.tree, ['rooms', this.code]) as Record<string, Node> | null
     const room = g || c
     const people = getAt(this.tree, [g ? 'gpresence' : 'presence', this.code]) as Record<string, number> | null
-    const info: RoomInfo | null = room && people ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people } : null
+    // giữ lúc vào của từng người, để báo "vẫn ở đây" không bị tính là có thay đổi
+    const before = this.told.startsWith('{') ? (JSON.parse(this.told) as RoomInfo).people : {}
+    const joined = people && Object.fromEntries(Object.entries(people).map(([id, at]) => [id, before[id] ?? at]))
+    const info: RoomInfo | null =
+      room && joined
+        ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people: joined, createdAt: Number(room.createdAt) || 0, resetAt: Number(room.resetAt) || 0 }
+        : null
+    const opts = (room?.opts || room?.settings) as Record<string, Node> | undefined
+    // phòng rủ bạn đang mở cửa thì phải có chủ phòng ở đó mới nhận người lạ
+    if (info && opts?.pub === true && (opts.auto === true || String(room!.hostId) in info.people)) info.pub = true
     const text = info ? JSON.stringify(info) : ''
     if (text === this.told) return false
     const status = (x: string) => (x.startsWith('{') ? (JSON.parse(x) as RoomInfo).status : x)
     const turned = status(text) !== status(this.told)
-    if (!turned && now - this.toldAt < REPORT_MS) return false
+    // phòng đang nhận người lạ thì báo ngay, để ghép đúng số người
+    if (!turned && !info?.pub && !this.open() && now - this.toldAt < REPORT_MS) return false
     this.told = text
     this.toldAt = now
     this.moved = true
@@ -392,15 +435,33 @@ export class Room extends DurableObject<Env> {
     return turned
   }
 
+  /** Lần báo gần nhất cho biết phòng đang nhận người lạ */
+  private open() {
+    return this.told.includes('"pub":true')
+  }
+  private watch() {
+    return this.open() ? WATCH_OPEN_MS : WATCH_MS
+  }
+
   private registry() {
     return this.env.REGISTRY.get(this.env.REGISTRY.idFromName('all'), { locationHint: 'apac' })
   }
 
   async alarm() {
-    if (this.ctx.getWebSockets().length) return
+    const now = Date.now()
+    // còn tên trong danh sách nghĩa là máy chủ vừa khởi động lại, chưa kịp biết mọi người đã rời
+    const names = ['presence', 'gpresence'].some((b) => getAt(this.tree, [b, this.code]) !== null)
+    if (this.live().length || names || !this.emptied) {
+      this.after(false, true)
+      if (this.live().length) this.wakeIn(this.watch())
+      return
+    }
+    const left = this.emptied + EXPIRE_MS - now
+    if (left > 0) return this.wakeIn(left)
     this.tree = null
     this.dirty.clear()
     this.told = this.code = ''
+    this.emptied = 0
     this.put('DELETE FROM kv')
   }
 

@@ -3,15 +3,17 @@ def member(d):
     return "(" + " || ".join([f"{d}.child('hostId').val() === auth.uid"] + [f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(6)]) + ")"
 def seated(d):
     return "(" + " || ".join([f"{d}.child('seats/{i}/id').val() === auth.uid" for i in range(6)]) + ")"
-def here(pres, sid):
-    return f"root.child('{pres}/' + $code + '/' + {sid}).exists()"
+# còn có mặt = có tên và đã báo "vẫn ở đây" trong 3 phút (SIGNAL_MS trong src/net/life.ts)
+def here(pres, sid, ms=180000):
+    p = f"root.child('{pres}/' + $code + '/' + {sid})"
+    return f"({p}.exists() && {p}.val() > now - {ms})"
 # ghế giữ nguyên, hoặc mình vào ghế trống, hoặc mình vào ghế của người đã mất kết nối (trừ chủ phòng và ghế máy)
 def keeps(n, pres):
     return " && ".join([f"(newData.child('seats/{i}/id').val() === data.child('seats/{i}/id').val() || (newData.child('seats/{i}/id').val() === auth.uid && (data.child('seats/{i}/id').val() === null || (data.child('seats/{i}/bot').val() !== true && data.child('seats/{i}/id').val() !== data.child('hostId').val() && !{here(pres, f"data.child('seats/{i}/id').val()")}))))" for i in range(n)])
 # phòng không còn thành viên nào quá 10 phút (EMPTY_MS trong src/net/life.ts): người vào sau được làm mới phòng, làm chủ phòng
 def renew(n, pres, seen):
     ids = ["data.child('hostId').val()"] + [f"data.child('seats/{i}/id').val()" for i in range(n)]
-    empty = " && ".join([f"({x} === null || {x} === auth.uid || !{here(pres, x)})" for x in ids])
+    empty = " && ".join([f"({x} === null || {x} === auth.uid || !{here(pres, x, 600000)})" for x in ids])
     last = f"root.child('{seen}/' + $code)"
     old = f"(({last}.exists() && {last}.val() < now - 600000) || (!{last}.exists() && data.child('createdAt').val() < now - 600000))"
     return ("(data.exists() && newData.child('hostId').val() === auth.uid && newData.child('status').val() === 'lobby' && newData.child('resetAt').val() === now && "
@@ -108,17 +110,31 @@ admin = "auth != null && " + goodkey + " && root.child('admins/' + auth.uid).val
 # đặt bom: ghế nào do máy của người đó ghi; ghế máy hoặc ghế mất kết nối thì ai trong phòng cũng ghi thay được
 def bpilot(seat):
     sid = "root.child('grooms/' + $code + '/seats/' + " + seat + " + '/id').val()"
-    return "(" + sid + " === auth.uid || (" + sid + " !== null && !root.child('gpresence/' + $code + '/' + " + sid + ").exists() && " + gmember("root.child('grooms/' + $code)") + "))"
+    return "(" + sid + " === auth.uid || (" + sid + " !== null && !" + here('gpresence', sid) + " && " + gmember("root.child('grooms/' + $code)") + "))"
 bround = "root.child('grooms/' + $code + '/g/rid').val() === $rid"
 btime = {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now - root.child('grooms/' + $code + '/g/t0').val() + 2000"}
+
+# lượt chơi: ai trong phòng vừa bắt đầu ván thì được cộng đúng 1, mỗi người cách nhau ít nhất 3 giây
+plim = "newData.parent().parent().parent().child('playlimit/' + auth.uid)"
+proom = lambda branch: "root.child('" + branch + "/' + " + plim + ".child('code').val())"
+pstart = ("auth != null && newData.exists() && " + plim + ".child('t').val() === now && ("
+  "($kind === 'cangua' && " + proom('rooms') + ".child('status').val() === 'playing' && " + member(proom('rooms')) + ") || "
+  "(" + proom('grooms') + ".child('kind').val() === $kind && " + proom('grooms') + ".child('status').val() === 'playing' && " + gmember(proom('grooms')) + "))")
 
 rules = {"rules": {
   ".read": False, ".write": False,
   "adminKey": {".read": False, ".write": False},
   "admins": {"$uid": {".write": "auth != null && $uid === auth.uid && (!newData.exists() || (" + goodkey + " && newData.val() === root.child('adminKey').val()))"}},
+  "plays": {".read": admin, "$kind": {"$day": {".write": pstart,
+     ".validate": "$day.matches(/^[0-9]{5}$/) && ((!data.exists() && newData.val() === 1) || (data.exists() && newData.val() === data.val() + 1))"}}},
+  "playlimit": {"$uid": {".write": "auth != null && $uid === auth.uid && newData.exists()",
+     ".validate": "newData.hasChildren(['t', 'code']) && (!data.exists() || now - data.child('t').val() > 3000)",
+     "t": {".validate": "newData.val() === now"},
+     "code": {".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{4,8}$/)"},
+     "$o": no}},
   "rooms": {"$code": room},
   "presence": {".read": admin, "$code": {".read": "auth != null",
-     "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
+     "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || (newData.isNumber() && newData.val() <= now)"}}},
   # lúc gần nhất còn thành viên trong phòng
   "seen": {"$code": {".read": "auth != null", ".write": "auth != null && newData.exists() && " + member("root.child('rooms/' + $code)"), ".validate": "newData.val() === now"}},
   "gseen": {"$code": {".read": "auth != null", ".write": "auth != null && newData.exists() && " + gmember("root.child('grooms/' + $code)"), ".validate": "newData.val() === now"}},
@@ -140,7 +156,7 @@ rules = {"rules": {
        "$o": no}}},
   "grooms": {"$code": groom},
   "gpresence": {".read": admin, "$code": {".read": "auth != null",
-     "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || newData.isNumber()"}}},
+     "$pid": {".write": "auth != null && $pid === auth.uid", ".validate": "!newData.exists() || (newData.isNumber() && newData.val() <= now)"}}},
   "gchat": {"$code": {".read": "auth != null",
      "$id": {".write": "auth != null && !data.exists() && newData.exists() && (" + gmember("root.child('grooms/' + $code)") + " || root.child('gfan/' + $code + '/' + auth.uid).exists())",
        ".validate": "$id.length <= 24 && newData.hasChildren(['uid', 'by', 'text', 't']) && newData.child('t').val() === now && newData.parent().parent().parent().child('chatlimit/' + auth.uid).val() === now",
@@ -292,6 +308,15 @@ rules = {"rules": {
          "e": {".validate": "newData.isString() && newData.val().matches(/^[pshrucm]$/)"},
          "u": small(-1, 7), "i": small(0, 99),
          "$o": no}},
+       "$o": no}}},
+  # phòng đang chờ ghép người ngẫu nhiên: chỉ phòng có cờ pub mới vào danh sách, do máy của thành viên trong phòng ghi
+  "open": {"$kind": {".read": "auth != null",
+     "$code": {".write": "auth != null && ((!newData.exists() && (data.child('by').val() === auth.uid || data.child('t').val() < now - 600000 || " + member("root.child('rooms/' + $code)") + " || " + gmember("root.child('grooms/' + $code)") + ")) || "
+         "(newData.exists() && (($kind === 'cangua' && root.child('rooms/' + $code + '/settings/pub').val() === true && " + member("root.child('rooms/' + $code)") + ") || "
+         "(root.child('grooms/' + $code + '/kind').val() === $kind && root.child('grooms/' + $code + '/opts/pub').val() === true && " + gmember("root.child('grooms/' + $code)") + "))))",
+       ".validate": "newData.hasChildren(['by', 'n', 'at', 't'])",
+       "by": {".validate": "newData.val() === auth.uid"},
+       "n": small(1, 8), "at": num, "t": {".validate": "newData.val() === now"},
        "$o": no}}},
   "chatlimit": {"$uid": {".write": "auth != null && $uid === auth.uid",
      ".validate": "newData.val() === now && (!data.exists() || now - data.val() > 700)"}},

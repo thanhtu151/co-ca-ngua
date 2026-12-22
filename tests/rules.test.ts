@@ -190,6 +190,30 @@ describe('database rules', () => {
     await assertSucceeds(db('mallory').ref('chat/FFFFF').once('value'))
   })
 
+  it('ghép ngẫu nhiên: chỉ phòng mở cho người lạ mới vào danh sách chờ, và chỉ người trong phòng đưa vào', async () => {
+    const post = (by: string, extra = {}) => ({ by, n: 1, at: Date.now(), t: TS, ...extra })
+    const room = lobby('PUBAA', 'pub1')
+    await createAs('pub1', room)
+    // phòng rủ bạn: chính chủ phòng cũng không đưa vào được
+    await assertFails(db('pub1').ref('open/cangua/PUBAA').set(post('pub1')))
+    const priv = lobby('PUBBB', 'pub2')
+    await createAs('pub2', { ...priv, settings: { ...priv.settings, pub: true } })
+    await assertSucceeds(db('pub2').ref('open/cangua/PUBBB').set(post('pub2')))
+    await assertFails(db('pub1').ref('open/cangua/PUBBB').set(post('pub1')))
+    await assertFails(db('pub2').ref('open/keoco/PUBBB').set(post('pub2')))
+    await assertFails(db('pub2').ref('open/cangua/PUBBB').set(post('pub1')))
+    await assertFails(db('pub2').ref('open/cangua/PUBBB').set(post('pub2', { t: 5 })))
+    await assertFails(db('pub2').ref('open/cangua/PUBBB').set(post('pub2', { x: 1 })))
+    await assertSucceeds(db('pub1').ref('open/cangua').once('value'))
+    await assertFails(db('pub1').ref('open').once('value'))
+    await assertFails(db().ref('open/cangua').once('value'))
+    await assertFails(db('pub1').ref('open/cangua/PUBBB').remove())
+    await assertSucceeds(db('pub2').ref('open/cangua/PUBBB').remove())
+    // tin sót lại quá lâu thì ai cũng dọn được
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('open/cangua/PUBBB').set(post('pub2', { t: Date.now() - 700_000 })))
+    await assertSucceeds(db('pub1').ref('open/cangua/PUBBB').remove())
+  })
+
   it('gián điệp: tạo phòng, bắt đầu, ghi gợi ý; người ngoài không ghi được', async () => {
     const seats = ['alice', 'bob', 'carol', 'dave'].map((id) => ({ id, name: id }))
     const g = GianDiep.newState([0, 1, 2, 3], () => 0.3, { now: 1000 })
@@ -384,6 +408,10 @@ describe('database rules', () => {
     await assertFails(sig('bob', 1, { e: 40 }))
     await assertFails(sig('bob', 1, { z: 1 }))
     await assertSucceeds(db('alice').ref('gbi/BANBI').once('value'))
+    await assertFails(sig('alice', 1))
+    await assertSucceeds(db('bob').ref('gpresence/BANBI/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(sig('alice', 1))
+    await assertFails(sig('mallory', 1))
   })
 
   it('đặt bom: mỗi người ghi ghế của mình, ghế máy và ghế mất kết nối thì ghi thay được', async () => {
@@ -492,6 +520,10 @@ describe('database rules', () => {
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, n: 0, x: 2, y: 1, u: 0, v: 0, c: 0, q: 0 })
     await assertFails(mine.update({ t: 2 })) // không sửa được
     await assertSucceeds(db('mallory').ref('gcau/CAULG').once('value'))
+    await assertSucceeds(db('bob').ref('gpresence/CAULG/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -522,6 +554,10 @@ describe('database rules', () => {
     await assertFails(ev('bob', { e: 'z' }))
     const mine = await db('bob').ref(base + '/e').push({ s: 1, t: 1, k: 0, e: 'c' })
     await assertFails(mine.set({ s: 1, t: 2, k: 0, e: 'c' })) // không sửa được
+    await assertSucceeds(db('bob').ref('gpresence/CUPCO/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -556,6 +592,10 @@ describe('database rules', () => {
     await assertFails(ev('bob', { e: 'z' }))
     await assertFails(ev('bob', { u: 99 }))
     await assertSucceeds(db('mallory').ref('gwater/NUOCC').once('value'))
+    await assertSucceeds(db('bob').ref('gpresence/NUOCC/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -587,6 +627,10 @@ describe('database rules', () => {
     await assertFails(ev('mallory'))
     await assertFails(ev('bob', { e: 'z' }))
     await assertFails(ev('bob', { u: 8 }))
+    await assertSucceeds(db('bob').ref('gpresence/NAMMU/bob').set(Date.now() - 200_000)) // tab của Bình ngủ, im hơn 3 phút
+    await assertSucceeds(mv('alice', 1))
+    await assertSucceeds(ev('alice'))
+    await assertFails(mv('mallory', 1))
     await assertFails(db('mallory').ref(base).remove())
     await assertSucceeds(db('bob').ref(base).remove())
   })
@@ -661,11 +705,11 @@ describe('database rules', () => {
       }
       const old = make('alice', { seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, { id: 'bot2x', name: 'Máy', bot: true }, null] })
       const fresh = { ...make('carol'), resetAt: TS }
-      const setup = (ago: number | null, here: string[] = [], patch: object = {}) =>
+      const setup = (ago: number | null, here: string[] = [], patch: object = {}, quiet = 1000) =>
         admin(async (r) => {
           await r(`${root}/${code}`).set({ ...old, status: 'playing', ...patch })
           await r(`${seen}/${code}`).set(ago === null ? null : Date.now() - ago)
-          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, 1])) : null)
+          await r(`${pres}/${code}`).set(here.length ? Object.fromEntries(here.map((x) => [x, Date.now() - quiet])) : null)
         })
       const take = () => db('carol').ref(`${root}/${code}`).set(fresh)
       await setup(9 * min)
@@ -674,6 +718,11 @@ describe('database rules', () => {
       await assertFails(take())
       await setup(11 * min, ['alice'])
       await assertFails(take())
+      // trang còn tên nhưng im lặng: 9 phút thì chưa, quá 10 phút thì coi như phòng trống
+      await setup(60 * min, ['bob'], {}, 9 * min)
+      await assertFails(take())
+      await setup(60 * min, ['bob'], {}, 11 * min)
+      await assertSucceeds(take())
       // người xem không tính là còn thành viên
       await setup(11 * min, ['dave', 'carol'])
       await assertFails(db('carol').ref(`${root}/${code}`).set(make('carol'))) // thiếu mốc làm mới
@@ -699,15 +748,47 @@ describe('database rules', () => {
       await assertFails(sit(1))
       await assertFails(sit(0))
       await assertFails(sit(2))
+      await setup(0, ['bob'], { status: 'lobby' }, 2 * min)
+      await assertFails(sit(1))
+      await setup(0, ['bob'], { status: 'lobby' }, 4 * min)
+      await assertSucceeds(sit(1))
       await setup(0, [], { status: 'lobby' })
       await assertFails(sit(0))
       await assertSucceeds(sit(1))
     })
 
+  it('lượt chơi: chỉ người trong phòng đang chơi được cộng, mỗi lần đúng 1', async () => {
+    const r = lobby('PLAYA', 'alice')
+    r.seats[1] = { id: 'bob', name: 'Bob' }
+    await createAs('alice', { ...r, seats: [r.seats[0], null, null, null] })
+    const add = (u: string, n: number, kind = 'cangua', code = 'PLAYA') =>
+      db(u).ref().update({ ['playlimit/' + u]: { t: TS, code }, [`plays/${kind}/20809`]: n })
+    const rest = (u: string) => env.withSecurityRulesDisabled(async (c) => c.database().ref('playlimit/' + u).remove())
+    await assertFails(add('alice', 1)) // còn ở phòng chờ
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('rooms/PLAYA').set(serialize({ ...r, status: 'playing' })))
+    await assertFails(db('alice').ref('plays/cangua/20809').set(1)) // không kèm mốc giới hạn
+    await assertFails(add('mallory', 1))
+    await assertFails(add('alice', 5))
+    await assertFails(add('alice', 1, 'keoco')) // sai game
+    await assertSucceeds(add('alice', 1))
+    await assertFails(add('alice', 2)) // quá nhanh
+    await rest('alice')
+    await assertFails(add('alice', 1)) // không cộng
+    await assertSucceeds(add('alice', 2))
+    await assertFails(db('alice').ref('plays').once('value'))
+    // game trong sảnh
+    await env.withSecurityRulesDisabled(async (c) =>
+      c.database().ref('grooms/PLAYB').set({ code: 'PLAYB', kind: 'keoco', hostId: 'bob', status: 'playing', seats: { 0: { id: 'bob', name: 'B' } }, opts: { v: 1 } }),
+    )
+    await assertFails(add('bob', 3, 'cangua', 'PLAYB'))
+    await assertSucceeds(add('bob', 1, 'keoco', 'PLAYB'))
+  })
+
   it('presence và hiệu ứng chỉ cho chính mình, đúng định dạng', async () => {
     await createAs('alice', lobby('EEEEE', 'alice'))
     await assertSucceeds(db('alice').ref('presence/EEEEE/alice').set(TS))
     await assertFails(db('alice').ref('presence/EEEEE/bob').set(TS))
+    await assertFails(db('alice').ref('presence/EEEEE/alice').set(Date.now() + 600_000)) // không hẹn trước giờ có mặt
     await assertFails(db('alice').ref('presence/EEEEE/alice').set('x'.repeat(100)))
     await assertSucceeds(db('bob').ref('fx/EEEEE').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc' }))
     await assertFails(db('bob').ref('fx/EEEEE').set({ e: '🎉', by: 'Bob', t: TS, id: 'abc', junk: 1 }))

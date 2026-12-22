@@ -1,5 +1,6 @@
 // Sổ chung (một Durable Object duy nhất): chống tạo phòng hàng loạt, và gom số người chơi cho trang /admin.
 import { DurableObject } from 'cloudflare:workers'
+import { dayOf } from '../src/net/day'
 import type { Node } from '../src/net/tree'
 import type { Env } from './index'
 
@@ -7,7 +8,12 @@ export interface RoomInfo {
   kind: string
   status: string
   seats: Node
+  /** mã người → lúc vào */
   people: Record<string, number>
+  createdAt?: number
+  resetAt?: number
+  /** đang nhận người lạ */
+  pub?: boolean
 }
 
 const STALE_MS = 86400_000
@@ -20,12 +26,14 @@ async function sign(secret: string): Promise<string> {
 
 export class Registry extends DurableObject<Env> {
   private creates = new Map<string, number[]>()
+  private asks = new Map<string, number[]>()
   private fails = new Map<string, number[]>()
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'))
     this.put('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
+    this.put('CREATE TABLE IF NOT EXISTS plays (day INTEGER, kind TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, kind)) WITHOUT ROWID')
   }
 
   /** Hết hạn mức ghi thì bỏ qua: vẫn cho tạo phòng, trang quản trị đang mở vẫn nhận tin */
@@ -42,6 +50,19 @@ export class Registry extends DurableObject<Env> {
     return this.under(this.creates, 'u' + uid, 3, 24_000) && this.under(this.creates, 'i' + ip, 60, 600_000)
   }
 
+  /** Các phòng nhận người lạ, đang chờ thêm người */
+  waiting(kind: string, ip: string): { code: string; n: number; at: number }[] {
+    if (!this.under(this.asks, ip, 300, 60_000)) return []
+    const out: { code: string; n: number; at: number }[] = []
+    for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) {
+      const i = JSON.parse(r.info) as RoomInfo
+      if (!i.pub || i.kind !== kind || i.status !== 'lobby') continue
+      const n = Object.values(i.seats || {}).filter((s) => s && !s.bot && s.id in i.people).length
+      if (n) out.push({ code: r.code, n, at: Math.max(i.createdAt || 0, i.resetAt || 0) })
+    }
+    return out
+  }
+
   private under(m: Map<string, number[]>, key: string, max: number, ms: number): boolean {
     const now = Date.now()
     if (m.size > 5000) m.clear()
@@ -55,6 +76,14 @@ export class Registry extends DurableObject<Env> {
     if (info) this.put('INSERT OR REPLACE INTO rooms VALUES (?, ?, ?)', code, info, Date.now())
     else this.put('DELETE FROM rooms WHERE code = ?', code)
     this.tell(JSON.stringify({ t: 'room', code, info: info ? JSON.parse(info) : null }))
+  }
+
+  /** Một ván vừa bắt đầu */
+  played(kind: string): void {
+    const day = dayOf(Date.now())
+    this.put('INSERT INTO plays VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1', day, kind)
+    const n = this.ctx.storage.sql.exec<{ n: number }>('SELECT n FROM plays WHERE day = ? AND kind = ?', day, kind).toArray()[0]?.n || 0
+    this.tell(JSON.stringify({ t: 'play', kind, day, n }))
   }
 
   private tell(text: string) {
@@ -91,7 +120,9 @@ export class Registry extends DurableObject<Env> {
     this.put('DELETE FROM rooms WHERE at < ?', Date.now() - STALE_MS)
     const rooms: Record<string, RoomInfo> = {}
     for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) rooms[r.code] = JSON.parse(r.info)
-    ws.send(JSON.stringify({ t: 'in', token, rooms }))
+    const plays: Record<string, Record<string, number>> = {}
+    for (const r of this.ctx.storage.sql.exec<{ day: number; kind: string; n: number }>('SELECT day, kind, n FROM plays')) (plays[r.kind] ||= {})[r.day] = r.n
+    ws.send(JSON.stringify({ t: 'in', token, rooms, plays }))
   }
 
   /** Người ở ngoài cửa gửi mật khẩu; đúng thì nhận mã nhớ máy rồi nối lại bằng mã đó */

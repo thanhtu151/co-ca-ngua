@@ -40,6 +40,14 @@ Web cờ cá ngựa kiểu Việt Nam, 2–6 người (bàn 4 người hoặc b�
 ## Trang quản trị
 `/admin` cho biết đang có bao nhiêu người chơi từng game. Đặt mật khẩu một lần: Firebase Console → **Realtime Database → Data** → rê chuột vào dòng gốc, bấm **+**, khoá `adminKey`, kiểu **string**, giá trị là mật khẩu từ 10 ký tự. Mở `/admin`, nhập mật khẩu, máy đó được nhớ. Đổi hoặc xoá `adminKey` thì mọi máy mất quyền ngay. Game nào dùng Firebase riêng (`VITE_FB_<GAME>`) thì đặt cùng `adminKey` ở project đó.
 
+## Ghép người chơi ngẫu nhiên
+Nút **Chơi ngay** ở mỗi game vào phòng đang chờ có người lạ; chưa có thì mở phòng mới để người sau vào.
+
+- Phòng tạo bằng **Tạo phòng mới** không bao giờ bị ghép, trừ khi chủ phòng bật **Cho người lạ vào** ở phòng chờ (cờ `pub` trong `opts`/`settings`).
+- Phòng do Chơi ngay mở có thêm cờ `auto`: đủ người thì tự bắt đầu sau 20 giây (đầy ghế thì 5 giây), 45 giây chưa đủ thì máy vào chơi cùng, hết ván 30 giây thì về phòng chờ, chủ phòng vắng 10 giây thì người còn lại nhận quyền. Các mốc nằm ở `src/net/useMatch.ts`.
+- Danh sách phòng đang chờ: game trên Cloudflare hỏi `/match` của worker, game trên Firebase nằm ở nhánh `open/`. Lên web phải deploy worker và luật Firebase trước.
+- Thử: `npm run match`, hoặc `E2E_SCRIPT=e2e/match.mjs npm run cloud`.
+
 ## Phần online trên Cloudflare
 
 Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói miễn phí) thay cho Firebase. Hai nơi chạy song song: mã phòng 5 chữ là Firebase, 6 chữ là Cloudflare, nên link phòng cũ vẫn mở được.

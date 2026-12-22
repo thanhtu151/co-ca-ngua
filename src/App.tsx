@@ -30,9 +30,13 @@ import { webglAvailable } from './board3d/webgl'
 const Board3D = lazy(() => import('./Board3D').then((m) => ({ default: m.Board3D })))
 import { Confetti } from './Confetti'
 import { COLORS } from './theme'
-import { connectLocal, connectOnline, createOnlineRoom, ensureAuth, friendlyError, onlineEnabled, CHAT_MAX, type ChatMsg, type Reaction, type RoomConn } from './net/store'
+import { connectLocal, connectOnline, createOnlineRoom, ensureAuth, friendlyError, getDb, onlineEnabled, CHAT_MAX, type ChatMsg, type Reaction, type RoomConn } from './net/store'
 import { AWAY_MS, isPureBot, toHuman, toMachine } from './net/life'
 import { useAway, useLobby } from './net/useLobby'
+import { useIdle } from './net/useIdle'
+import { matcher, type Matcher } from './net/match'
+import { addBots, dropBots, useMatch } from './net/useMatch'
+import { MatchBox, OpenDoor, QuickButton } from './hub/MatchBox'
 import { isMuted, setMuted, sfx } from './sound'
 import { GameStrip } from './hub/GameStrip'
 
@@ -58,7 +62,10 @@ function emptyRoom(code: string, me: { id: string; name: string }): Room {
   }
 }
 
-type Mode = { kind: 'home' } | { kind: 'room'; conn: RoomConn; code: string; me: string }
+/** Ghép người lạ vào phòng cờ cá ngựa */
+const match = matcher('cangua', (s) => (s.big ? 6 : 4), getDb)
+
+type Mode = { kind: 'home' } | { kind: 'room'; conn: RoomConn; code: string; me: string } | { kind: 'idle'; code: string }
 
 export default function App() {
   const myId = useMemo(getId, [])
@@ -66,6 +73,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>({ kind: 'home' })
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [finding, setFinding] = useState(false)
 
   const saveName = (n: string) => {
     setName(n)
@@ -82,7 +90,7 @@ export default function App() {
       const conn = connectOnline(code, uid, (old) => {
         // giữ luật và cỡ bàn của phòng cũ
         const fresh = emptyRoom(code, { id: uid, name: getItem('ccn_name')?.trim() || 'Người chơi' })
-        return { ...fresh, settings: old.settings, seats: old.seats.map((_, i) => fresh.seats[i] ?? null) }
+        return { ...fresh, settings: { ...old.settings, pub: false, auto: false }, seats: old.seats.map((_, i) => fresh.seats[i] ?? null) }
       })
       setMode({ kind: 'room', conn, code, me: uid })
       const url = new URL(location.href)
@@ -108,9 +116,43 @@ export default function App() {
     history.replaceState(null, '', url)
   }
 
-  if (mode.kind === 'room') {
-    return <RoomView key={mode.code} conn={mode.conn} myId={mode.me} myName={myName} onLeave={leave} />
+  /** Ghép ngẫu nhiên: vào phòng đang chờ, chưa có thì mở phòng để người sau vào. `skip` = phòng vừa rời */
+  const quick = async (skip = '') => {
+    setErr('')
+    setBusy(true)
+    setFinding(true)
+    try {
+      const uid = await ensureAuth()
+      const found = await match.join({ id: uid, name: myName }, (o) => o.code !== skip)
+      const fresh = (c: string): Room => {
+        const r = emptyRoom(c, { id: uid, name: myName })
+        return { ...r, settings: { ...r.settings, pub: true, auto: true } }
+      }
+      await openOnline(found || (await createOnlineRoom(uid, fresh)))
+    } catch (e) {
+      setErr(String((e as Error).message || e))
+    } finally {
+      setBusy(false)
+      setFinding(false)
+    }
   }
+
+  if (mode.kind === 'room') {
+    const move = (code: string) => {
+      mode.conn.close()
+      openOnline(code)
+    }
+    const rematch = () => {
+      leave()
+      quick(mode.code)
+    }
+    const idle = () => {
+      mode.conn.close()
+      setMode({ kind: 'idle', code: mode.code })
+    }
+    return <RoomView key={mode.code} conn={mode.conn} myId={mode.me} myName={myName} match={match} onLeave={leave} onMove={move} onRematch={rematch} onIdle={idle} />
+  }
+  if (mode.kind === 'idle') return <IdleNotice code={mode.code} busy={busy} err={err} onBack={() => openOnline(mode.code)} onHome={leave} />
 
   const urlCode = new URLSearchParams(location.search).get('room') || ''
   return (
@@ -120,6 +162,8 @@ export default function App() {
       err={err}
       busy={busy}
       initialCode={urlCode}
+      finding={finding}
+      onQuick={() => quick()}
       onCreate={async () => {
         setErr('')
         setBusy(true)
@@ -153,6 +197,8 @@ function Home(props: {
   err: string
   busy: boolean
   initialCode: string
+  finding: boolean
+  onQuick: () => void
   onCreate: () => void
   onJoin: (code: string) => void
   onLocal: () => void
@@ -177,8 +223,9 @@ function Home(props: {
         </label>
         {onlineEnabled ? (
           <>
-            <button className="btn primary big" disabled={props.busy || !props.name.trim()} onClick={props.onCreate}>
-              {props.busy ? 'Đang tạo phòng…' : 'Tạo phòng mới'}
+            <QuickButton finding={props.finding} disabled={props.busy || !props.name.trim()} onClick={props.onQuick} />
+            <button className="btn big" disabled={props.busy || !props.name.trim()} onClick={props.onCreate}>
+              {props.busy && !props.finding ? 'Đang tạo phòng…' : 'Tạo phòng mới'}
             </button>
             <div className="join-row">
               <input value={code} maxLength={8} placeholder="Mã phòng" onChange={(e) => setCode(e.target.value.toUpperCase())} />
@@ -222,7 +269,26 @@ interface FloatR extends Reaction {
   x: number
 }
 
-function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: string; myName: string; onLeave: () => void }) {
+/** Hiện sau khi tự rời phòng vì bỏ quên trang */
+export function IdleNotice(props: { code: string; busy: boolean; err: string; onBack: () => void; onHome: () => void }) {
+  return (
+    <div className="loading" role="status">
+      <p>
+        Bạn không thao tác trong 15 phút nên đã tạm rời phòng <b>{props.code}</b>.
+      </p>
+      <button className="btn primary" disabled={props.busy} onClick={props.onBack}>
+        {props.busy ? 'Đang vào…' : 'Vào lại'}
+      </button>
+      <button className="btn ghost" onClick={props.onHome}>
+        Về trang chủ
+      </button>
+      {props.err && <div className="error">{props.err}</div>}
+    </div>
+  )
+}
+
+function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdle }: { conn: RoomConn; myId: string; myName: string; match: Matcher; onLeave: () => void; onMove: (code: string) => void; onRematch: () => void; onIdle: () => void }) {
+  useIdle(conn.online, onIdle)
   const [room, setRoom] = useState<Room | null | undefined>(undefined)
   const [present, setPresent] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(conn.now())
@@ -375,6 +441,31 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
   const hostAway = conn.online && !isHost && !!room && away(room.hostId) > 3000
   const member = !!room && (room.hostId === myId || room.seats.some((s) => s?.id === myId))
   const { stand } = useLobby({ enabled: conn.online, conn, room, seatCount: room?.seats.length ?? 0, me: { id: myId, name: myName }, now, away, driver: driver && member })
+
+  // `fill` = số chỗ cần có máy ngồi thêm khi thiếu người (phòng ghép ngẫu nhiên)
+  const start = (fill = 0) =>
+    conn.mutate((r) => {
+      if (r.status === 'playing') return
+      if (fill) r.seats = addBots(r.seats, 2, fill, (i) => ({ id: 'bot' + i + Math.random().toString(36).slice(2, 5), name: BOT_NAMES[i], bot: true }))
+      if (r.seats.filter(Boolean).length < 2) return
+      r.status = 'playing'
+      r.game = newGame(r, conn.now())
+      return r
+    })
+  const backToLobby = () =>
+    conn.mutate((r) => {
+      if (r.status === 'lobby') return
+      r.status = 'lobby'
+      delete r.game
+      if (r.settings.auto) r.seats = dropBots(r.seats)
+      return r
+    })
+  // phòng do nút Chơi ngay mở
+  const auto = conn.online && room?.settings.auto === true
+  const pairing = useMatch({
+    on: conn.online && room?.settings.pub === true, auto, live: connOk, conn, room, code: room?.code ?? '', me: { id: myId, name: myName }, match, min: 2, seatCount: room?.seats.length ?? 0,
+    present, now, away, driver: driver && member, start: () => start(4), again: backToLobby, move: onMove,
+  })
 
   // giữa ván: ai vắng quá lâu thì máy đi thay; mình quay lại thì lấy lại ghế
   useEffect(() => {
@@ -556,19 +647,6 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
       if (big && !conn.online) r.seats = r.seats.map((s, i) => s || (i > 3 ? { id: 'bot' + i, name: BOT_NAMES[i], bot: true } : null))
       return r
     })
-  const start = () =>
-    act((r) => {
-      if (r.seats.filter(Boolean).length < 2) return
-      r.status = 'playing'
-      r.game = newGame(r, conn.now())
-      return r
-    })
-  const backToLobby = () =>
-    act((r) => {
-      r.status = 'lobby'
-      delete r.game
-      return r
-    })
   const shownSeat = game ? (game.phase === 'over' && game.winner >= 0 ? game.winner : game.turn) : 0
   const turnColor = COLORS[shownSeat]
   const remain = game ? Math.max(0, turnLimitMs(room) - (now - game.turnStartedAt)) : 0
@@ -701,9 +779,11 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                   </li>
                 ))}
               </ol>
-              {isHost ? (
+              {pairing ? (
+                <MatchBox view={pairing} status="over" min={2} seated={member} onRematch={onRematch} />
+              ) : isHost ? (
                 <div className="row">
-                  <button className="btn primary" onClick={start}>
+                  <button className="btn primary" onClick={() => start()}>
                     Chơi ván mới
                   </button>
                   <button className="btn" onClick={backToLobby}>
@@ -720,6 +800,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
         <aside className="panel">
           {lobby ? (
             <>
+              {pairing && <MatchBox view={pairing} status="lobby" min={2} seated={member} onStart={() => start(4)} />}
               <h3>Bàn cờ</h3>
               <div className="die-opts board-pick" role="group" aria-label="Chọn bàn cờ">
                 <button className={'chip' + (big ? '' : ' on')} aria-pressed={!big} disabled={!isHost || (big && humans > 4)} onClick={() => setBig(false)}>
@@ -766,7 +847,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                           Thêm máy
                         </button>
                       )}
-                      {s && (isHost || s.id === myId) && (
+                      {s && (s.id === myId || (isHost && (!auto || s.bot))) && (
                         <button className="btn sm ghost" onClick={() => clearSeat(i)} title="Bỏ khỏi ghế">
                           ✕
                         </button>
@@ -819,8 +900,9 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                 </label>
               </div>
 
-              {isHost ? (
-                <button className="btn primary big" disabled={filled < 2} onClick={start}>
+              {conn.online && !auto && <OpenDoor on={room.settings.pub === true} host={isHost} onChange={(on) => setSetting('pub', on)} />}
+              {auto ? null : isHost ? (
+                <button className="btn primary big" disabled={filled < 2} onClick={() => start()}>
                   {filled < 2 ? 'Cần ít nhất 2 người chơi' : 'Bắt đầu ván'}
                 </button>
               ) : (
@@ -832,7 +914,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                   Mời đồng nghiệp: <button className="linklike" onClick={copy}>{copied ? 'đã sao chép' : 'sao chép liên kết'}</button>
                 </p>
               )}
-              {hostAway && <p className="muted center">Chủ phòng đang vắng. Phòng vẫn giữ chỗ và đợi chủ phòng quay lại.</p>}
+              {hostAway && !auto && <p className="muted center">Chủ phòng đang vắng. Phòng vẫn giữ chỗ và đợi chủ phòng quay lại.</p>}
             </>
           ) : game ? (
             <>
@@ -965,7 +1047,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                   <div key={game.log.length - i}>{l}</div>
                 ))}
               </div>
-              {isHost && game.phase !== 'over' && (
+              {isHost && (!auto || pairing?.humans === 1) && game.phase !== 'over' && (
                 <button
                   className={'btn xs ' + (confirmEnd ? 'primary' : 'ghost')}
                   onClick={() => {
@@ -981,7 +1063,7 @@ function RoomView({ conn, myId, myName, onLeave }: { conn: RoomConn; myId: strin
                   {confirmEnd ? 'Bấm lần nữa để huỷ ván' : 'Huỷ ván, về phòng chờ'}
                 </button>
               )}
-              {hostAway && <p className="muted center">Chủ phòng đang vắng. Ván vẫn chạy, quyền chủ phòng được giữ lại.</p>}
+              {hostAway && !auto && <p className="muted center">Chủ phòng đang vắng. Ván vẫn chạy, quyền chủ phòng được giữ lại.</p>}
             </>
           ) : null}
           {conn.online && <ChatBox chat={chat} myId={myId} onSend={(t) => conn.sendChat(t, myName)} />}

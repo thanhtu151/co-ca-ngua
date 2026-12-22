@@ -3,6 +3,7 @@ import { GAMES, HUB_PATH } from '../hub/games'
 import { friendlyError, onlineEnabled } from '../net/store'
 import { CLOUD_NAME, lock, unlock, watchLive, type LiveState } from './live'
 import { whyDenied, type GameCount, type LiveRoom } from './stats'
+import { PlaysCard } from './PlaysCard'
 import './admin.css'
 
 /** Gói Firebase miễn phí (Spark) cho 100 kết nối cùng lúc mỗi project */
@@ -92,6 +93,8 @@ export function AdminPage() {
           </table>
         </div>
       </section>
+
+      <PlaysCard plays={live.plays} now={now} partial={live.projects.some((p) => p.name === CLOUD_NAME && p.locked)} />
 
       <section className="ad-card">
         <h2>Phòng đang có người</h2>

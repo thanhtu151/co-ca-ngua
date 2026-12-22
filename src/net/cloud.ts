@@ -406,6 +406,8 @@ export interface CloudAdmin {
   access: 'checking' | 'locked' | 'open'
   connected: boolean
   rooms: Record<string, { kind: string; status: string; seats: unknown; people: Record<string, number> }>
+  /** game → ngày → số ván đã bắt đầu */
+  plays: Record<string, Record<string, number>>
 }
 const TOKEN = 'xg_admin'
 
@@ -439,7 +441,7 @@ export function unlockCloud(password: string): Promise<void> {
 export const lockCloud = () => localStorage.removeItem(TOKEN)
 
 export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
-  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {} }
+  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {}, plays: {} }
   let ws: WebSocket | null = null
   let closed = false
   let tries = 0
@@ -458,6 +460,9 @@ export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
       } else if (m.t === 'in') {
         s.access = 'open'
         s.rooms = m.rooms
+        s.plays = m.plays || {}
+      } else if (m.t === 'play') {
+        s.plays = { ...s.plays, [m.kind]: { ...s.plays[m.kind], [m.day]: m.n } }
       } else if (m.t === 'room') {
         s.rooms = { ...s.rooms }
         if (m.info) s.rooms[m.code] = m.info
