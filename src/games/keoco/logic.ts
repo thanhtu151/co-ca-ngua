@@ -1,4 +1,4 @@
-// Luật game "Kéo Co": nhấn liên tục thì khoẻ, nhấn giữ thì mỏi dần.
+// Luật game "Kéo Co": luân phiên hai phím trái, phải thì khoẻ, nhấn giữ thì mỏi dần.
 // Đấu đội: hai đội (2–8 người). Đấu đơn: 2–4 người, mỗi người một phe, 3–4 người thì dây chụm ở giữa.
 //
 // Đồng bộ tiết kiệm: mỗi máy tự tính CÔNG KÉO tích luỹ w (lực × giây) của mình rồi thỉnh thoảng gửi lên,
@@ -57,25 +57,37 @@ const HOLD_MAX = 0.5
 const HOLD_MIN = 0.06
 const GRIP_DRAIN = 1.3 // giữ phím: sức bám cạn dần
 const GRIP_REST = 2.2 // thả phím: sức bám hồi lại
-const MIN_TAP_GAP = 60 // nhấn dày hơn mức này (máy bấm tự động) không được tính
+/** Số lần nhấn tối đa được tính mỗi giây: nhanh hơn không khoẻ thêm, để khỏi đập hỏng phím */
+export const MAX_RATE = 8
+const BURST = 2 // cho phép vài nhịp nhấn không đều
+
+export type Hand = 'L' | 'R'
 
 export interface Puller {
   tap: number // dư lực từ các lần nhấn gần đây
   grip: number // 0..1 sức bám khi nhấn giữ
   held: boolean
-  lastTap: number
+  hand: Hand | null // tay vừa kéo; lần sau phải đổi tay mới được tính
+  quota: number // số lần nhấn còn được tính
+  quotaAt: number
   w: number // công kéo tích luỹ trong hiệp
 }
 
 export function newPuller(): Puller {
-  return { tap: 0, grip: 1, held: false, lastTap: -1e9, w: 0 }
+  return { tap: 0, grip: 1, held: false, hand: null, quota: BURST, quotaAt: 0, w: 0 }
 }
 
-export function press(p: Puller, ms: number) {
+/** Nhấn một phím. 'same' = quên đổi tay, 'fast' = quá mức tính; cả hai đều không thêm lực. */
+export function press(p: Puller, ms: number, hand: Hand): 'ok' | 'same' | 'fast' {
   p.held = true
-  if (ms - p.lastTap < MIN_TAP_GAP) return
-  p.lastTap = ms
+  if (p.hand === hand) return 'same'
+  p.hand = hand
+  p.quota = Math.min(BURST, p.quota + (Math.max(0, ms - p.quotaAt) / 1000) * MAX_RATE)
+  p.quotaAt = ms
+  if (p.quota < 1) return 'fast'
+  p.quota -= 1
   p.tap += TAP_KICK
+  return 'ok'
 }
 
 export function release(p: Puller) {

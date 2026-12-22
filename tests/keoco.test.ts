@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  GRACE_MS, KeoCo, MAX_SEATS, PULL_MS, READY_MS, RESULT_MS, WIN_DIFF,
+  MAX_RATE, GRACE_MS, KeoCo, MAX_SEATS, PULL_MS, READY_MS, RESULT_MS, WIN_DIFF,
   advance, botPower, botWork, matchWinner, maxRounds, newPuller, newState, normalize, power, press, release, ropeLead, splitTeams, surgeAt, surges,
   type KCState,
 } from '../src/games/keoco/logic'
@@ -11,14 +11,14 @@ function lcg(seed: number) {
 }
 
 /** Công kéo sau `sec` giây khi nhấn `rate` lần/giây, mỗi lần giữ phím `duty` phần chu kỳ */
-function mash(rate: number, sec = 10, duty = 0.4) {
+function mash(rate: number, sec = 10, duty = 0.4, one = false) {
   const p = newPuller()
   const dt = 1 / 120
   let n = 0
   for (let t = 0; t < sec; t += dt) {
     const c = t * rate
     if (Math.floor(c) >= n) {
-      press(p, t * 1000)
+      press(p, t * 1000, one || n % 2 ? 'L' : 'R')
       n = Math.floor(c) + 1
     }
     if (p.held && c % 1 > duty) release(p)
@@ -28,7 +28,7 @@ function mash(rate: number, sec = 10, duty = 0.4) {
 }
 function holdFor(sec: number) {
   const p = newPuller()
-  press(p, 0)
+  press(p, 0, 'L')
   for (let t = 0; t < sec; t += 1 / 120) advance(p, 1 / 120, 1)
   return p
 }
@@ -45,7 +45,7 @@ describe('kéo co: lực nhấn', () => {
   })
   it('nhấn liên tục luôn hơn nhấn giữ, càng nhanh càng khoẻ', () => {
     const hold = holdFor(10).w
-    const w = [4, 6, 8, 12].map((r) => mash(r).w)
+    const w = [3, 4, 6, 8].map((r) => mash(r).w)
     expect(w[0]).toBeGreaterThan(hold * 1.8)
     for (let i = 1; i < w.length; i++) expect(w[i]).toBeGreaterThan(w[i - 1])
   })
@@ -56,8 +56,14 @@ describe('kéo co: lực nhấn', () => {
     for (let i = 0; i < 360; i++) advance(p, 1 / 120, 0)
     expect(p.grip).toBeGreaterThan(g + 0.5)
   })
-  it('bấm tự động siêu nhanh bị giới hạn', () => {
-    expect(mash(100).w).toBeLessThan(mash(14).w * 1.15)
+  it('nhấn mãi một phím thì chỉ như nhấn giữ, thua xa luân phiên hai phím', () => {
+    expect(mash(8, 10, 0.4, true).w).toBeLessThan(mash(8).w * 0.5)
+    const p = newPuller()
+    expect([press(p, 0, 'L'), press(p, 200, 'L'), press(p, 400, 'R')]).toEqual(['ok', 'same', 'ok'])
+  })
+  it('nhanh hơn mức tính thì không khoẻ thêm', () => {
+    expect(mash(14).w).toBeLessThan(mash(MAX_RATE).w * 1.05)
+    expect(mash(100).w).toBeLessThan(mash(MAX_RATE).w * 1.05)
     expect(power(mash(100))).toBeLessThanOrEqual(1)
   })
 })
