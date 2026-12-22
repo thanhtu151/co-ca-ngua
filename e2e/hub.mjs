@@ -995,6 +995,7 @@ async function playWater() {
     await sleep(60)
   }
   await C.keyboard.up('Space')
+  await A.mouse.up() // còn giữ chuột trên sân thì cú bấm sau vẫn thuộc về sân
   assert(seen.has('mouse'), 'nước: bắn được bằng chuột')
   const r = await groom(A)
   assert(r.status === 'over', 'nước: hết giờ thì chốt trận')
