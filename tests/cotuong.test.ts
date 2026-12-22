@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { evaluate, think } from '../src/games/cotuong/ai'
 import { CoTuong, boardsOf, deadline, perMoveMs, plies, repetition, type CTAction, type CTState } from '../src/games/cotuong/logic'
+import { advice, challenger, guessAt, normalizeFan, scoreGuess, type Fan } from '../src/games/cotuong/stands'
 import { START, boardText, checkers, inCheck, legalMoves, moveName, packMove, parseBoard, play, type Board, type Side } from '../src/games/cotuong/rules'
 
 const seeded = (n: number) => () => ((n = (n * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
@@ -151,6 +152,34 @@ describe('cờ tướng: ván cờ', () => {
     const s = CoTuong.apply(fresh(), 1, { t: 'resign' }, R)!
     expect([s.over, s.winner, s.why]).toEqual([true, 0, 'resign'])
     expect(CoTuong.apply(s, 0, { t: 'resign' }, R)).toBeNull()
+  })
+})
+
+describe('cờ tướng: khán đài', () => {
+  const fan = (id: string, o: Partial<Fan> = {}): Fan => ({ ...normalizeFan(id, { n: id })!, ...o })
+  it('hỏi khán đài: chỉ lúc tới lượt, 3 lần mỗi ván, mỗi lượt một lần', () => {
+    let s = fresh({ minutes: 0 })
+    expect(CoTuong.apply(s, 1, { t: 'help' }, R)).toBeNull()
+    s = CoTuong.apply(s, 0, { t: 'help' }, R)!
+    expect([s.helpPly, s.helps]).toEqual([0, [2, 3]])
+    expect(CoTuong.apply(s, 0, { t: 'help' }, R)).toBeNull()
+    expect(mv(s, 64, 67)!.helpPly).toBe(-1)
+    expect(CoTuong.apply({ ...s, helpPly: -1, helps: [0, 3] }, 0, { t: 'help' }, R)).toBeNull()
+  })
+  it('chấm điểm và gom lời mách, bỏ lời đoán cũ hoặc của ván khác', () => {
+    const s = fresh({ now: 77 })
+    const a = { g: 77, k: 0, f: 64, t: 67 }
+    expect(guessAt(fan('x', { ...a, k: 1 }), s, 0)).toBeNull()
+    expect(guessAt(fan('x', { ...a, g: 5 }), s, 0)).toBeNull()
+    expect([scoreGuess({ from: 64, to: 67 }, { from: 64, to: 67 }), scoreGuess({ from: 64, to: 65 }, { from: 64, to: 67 }), scoreGuess(null, { from: 64, to: 67 })]).toEqual([3, 1, 0])
+    const tips = advice([fan('x', { ...a, t: 65 }), fan('y', a), fan('z', a), fan('cũ', { ...a, g: 1 })], s)
+    expect(tips.map((t) => t.names)).toEqual([['y', 'z'], ['x']])
+    expect(challenger([fan('x', { w: 9 }), fan('y', { w: 4 }), fan('z')])?.id).toBe('y')
+    expect(normalizeFan('x', { s: 1 })).toBeNull()
+  })
+  it('ván đấu lại chỉ định được ai cầm Đỏ', () => {
+    expect(fresh({ first: 'random', red: 1 }).players).toEqual([1, 0])
+    expect(fresh({ first: 'random', red: 0 }).players).toEqual([0, 1])
   })
 })
 

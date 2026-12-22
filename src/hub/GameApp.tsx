@@ -28,7 +28,7 @@ import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLSt
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { BaoBo, BaoBoBoard, deadline as bbDeadline, type BBAction, type BBState } from '../games/baobo'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
-import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, type CTAction, type CTState } from '../games/cotuong'
+import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -266,7 +266,9 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Hai Tướng không được nhìn thẳng mặt nhau. Bị chiếu hết hoặc hết nước đi là thua.</li>
         <li>Thế cờ lặp lại 3 lần thì hoà, nhưng nếu một bên chiếu liên tục để lặp thì bên đó thua. Mỗi bên đi 60 nước liền không ai ăn quân cũng hoà.</li>
         <li>Hai người chơi thì có đồng hồ, hết giờ là thua. Chơi với máy thì không tính giờ và được đi lại thoải mái.</li>
-        <li>Phòng có 2 ghế, người vào thêm được ngồi xem và trò chuyện.</li>
+        <li>Người vào thêm ngồi khán đài: chọn phe cổ vũ, thả cảm xúc, trò chuyện, và đoán nước kế tiếp ngay trên bàn cờ. Trúng cả quân lẫn ô được 3 điểm, trúng quân được 1 điểm.</li>
+        <li>Mỗi người chơi được hỏi khán đài 3 lần một ván, lúc đó các nước khán đài đang đoán sẽ hiện thành mũi tên.</li>
+        <li>Người xem xếp hàng để đấu ván sau: người thắng ở lại, người thua nhường ghế.</li>
       </ul>
     ),
   },
@@ -677,6 +679,25 @@ function GameRoomView({
   const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
 
   useBotMind({ state: thinker, act, getNow })
+  // cờ tướng: khán đài và ván kế tiếp
+  const onFans = useCallback((cb: Parameters<GameConn['onFans']>[0]) => conn.onFans(cb), [conn])
+  const sendFan = useCallback((x: object) => conn.sendFan(x), [conn])
+  const stands = useStands({ enabled: kind === 'cotuong' && !!room, listen: onFans, send: sendFan, myId, myName, present })
+  const seatIds = useMemo(() => (room ? room.seats.map((s) => s?.id) : []), [room])
+  const nextChess = (red: number, swap?: { seat: number; id: string; name: string }) => {
+    conn.mutate((r) => {
+      if (r.status !== 'over') return
+      if (swap) {
+        if (r.seats.some((s) => s?.id === swap.id)) return
+        r.seats[swap.seat] = { id: swap.id, name: swap.name }
+      }
+      const seats = [0, 1].filter((i) => r.seats[i])
+      if (seats.length < 2) return
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, host: 0, red, now: conn.now(), bots: seats.filter((i) => r.seats[i]?.bot) })
+      r.status = 'playing'
+      return r
+    })
+  }
 
   // nhảy bao bố
   const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
@@ -932,7 +953,7 @@ function GameRoomView({
     else if (kind === 'tiphu')
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'cotuong')
-      board = <CoTuongBoard state={state as CTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CTAction) => act(mySeat, a)} />
+      board = <CoTuongBoard state={state as CTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} ids={seatIds} stands={stands} onNext={isHost || mySeat >= 0 ? nextChess : null} onAction={(a: CTAction) => act(mySeat, a)} />
     else if (kind === 'doannhac')
       board = (
         <DoanNhacBoard

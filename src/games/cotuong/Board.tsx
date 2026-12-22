@@ -5,7 +5,8 @@ import { getItem, setItem } from '../../storage'
 import type { BoardProps } from '../types'
 import { Field, unitsOf } from './Field'
 import { Piece, type Look } from './Piece'
-import { boardsOf, canAskDraw, canUndo, deadline, perMoveMs, plies, repetition, sideOfSeat, type CTAction, type CTState, type Why } from './logic'
+import { EXACT, TOSSES, TOSS_GAP, advice, challenger, guessAt, scoreGuess, type Fan, type Stands } from './stands'
+import { boardsOf, canAskDraw, canUndo, deadline, perMoveMs, repetition, sideOfSeat, type CTAction, type CTState, type Why } from './logic'
 import { PIECE_NAMES, inCheck, kindOf, moveName, other, sideOf, unpackMoves, type Move, type Side } from './rules'
 import './cotuong.css'
 
@@ -16,6 +17,16 @@ const CONFETTI = ['#E2483D', '#FFD54A', '#3EA65B', '#ffffff', '#F39A2B']
 const clockText = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+interface Fly { key: string; icon?: string; text?: string; by: string; lane: 'top' | 'mid' | 'low'; dx: number }
+
+/** Máy cũng biết nói: câu chọn theo số nước để mọi màn hình thấy như nhau */
+const BOT_LINES = {
+  check: ['Chiếu nhé!', 'Tướng chạy đi đâu?', 'Đỡ đi nào!'],
+  eat: ['Cho mình xin quân này.', 'Ngon quá!', 'Hớ rồi nhé!'],
+  lose: ['Ui da!', 'Sao nỡ…', 'Để đó, mình gỡ lại!'],
+  hit: ['Hết hồn!', 'Chiếu gì mà ghê vậy.', 'Khoan đã nào!'],
 }
 
 function whyText(why: Why, winner: string, loser: string): string {
@@ -34,8 +45,17 @@ function whyText(why: Why, winner: string, loser: string): string {
 }
 
 export function CoTuongBoard({
-  state: s, seats, mySeat, now, getNow, absent, onAction,
-}: BoardProps<CTState, CTAction> & { now: number; getNow(): number; absent: number[] }) {
+  state: s, seats, mySeat, now, getNow, absent, ids, stands, onNext, onAction,
+}: BoardProps<CTState, CTAction> & {
+  now: number
+  getNow(): number
+  absent: number[]
+  /** mã người ngồi từng ghế */
+  ids: (string | undefined)[]
+  stands: Stands
+  /** chơi ván mới ngay: ai cầm Đỏ, và người thách đấu vào thay ghế nào */
+  onNext: ((red: number, swap?: { seat: number; id: string; name: string }) => void) | null
+}) {
   const me = sideOfSeat(s, mySeat)
   const view: Side = me === 1 ? 1 : 0
   const [look, setLook] = useState<Look>(() => (getItem(LOOK_KEY) === 'hinh' ? 'hinh' : 'han'))
@@ -113,6 +133,104 @@ export function CoTuongBoard({
   const onMove = useCallback((m: Move) => act.current({ t: 'move', from: m.from, to: m.to, ply: all.length, now: getNow() }), [all.length, getNow])
   const onHint = useCallback((text: string) => setHint({ text, id: Date.now() }), [])
 
+  // ---- khán đài ----
+  const { put } = stands
+  const seatOf = (x: Fan) => ids.indexOf(x.id)
+  const fans = stands.all.filter((x) => sideOfSeat(s, seatOf(x)) < 0)
+  const watching = me < 0
+  const ply = all.length
+  const myGuess = stands.me && !s.over ? guessAt(stands.me, s, ply) : null
+  // người xem đoán mọi nước; người chơi đoán nước đối thủ lúc chờ (máy đi nhanh quá nên thôi)
+  const guessing = !s.over && !myTurn && !isBot(s.cur)
+  const onGuess = useCallback((m: Move) => put({ g: s.gid, k: ply, f: m.from, t: m.to }), [put, s.gid, ply])
+  const asked = !s.over && s.helpPly === ply
+  const tips = asked ? advice(fans, s) : []
+  const guessers = fans.filter((x) => guessAt(x, s, ply)).length
+  const drawn = [
+    ...tips.slice(0, 4).map((t) => ({ move: t.move, text: t.names.length > 1 ? `${t.names.length} người` : t.names[0].slice(0, 10), mine: false })),
+    ...(myGuess && !tips.some((t) => t.move.from === myGuess.from && t.move.to === myGuess.to) ? [{ move: myGuess, text: '', mine: true }] : []),
+  ]
+  // giữ nguyên mảng khi không đổi, để bàn cờ khỏi vẽ lại 4 lần mỗi giây
+  const arrowKey = live ? JSON.stringify(drawn) : '[]'
+  const arrows = useMemo(() => JSON.parse(arrowKey) as typeof drawn, [arrowKey])
+  const readers = live && ply > 0 ? stands.all.filter((x) => scoreGuess(guessAt(x, s, ply - 1), all[ply - 1]) === EXACT) : []
+
+  // có nước mới thì chấm lời đoán của mình
+  const judged = useRef(`${s.gid}:${ply}`)
+  useEffect(() => {
+    const key = `${s.gid}:${ply}`
+    const [g, k] = judged.current.split(':').map(Number)
+    judged.current = key
+    if (g !== s.gid || ply !== k + 1 || !stands.me) return
+    const pts = scoreGuess(guessAt(stands.me, s, k), all[k])
+    if (!pts) return
+    put({ p: Math.min(9999, stands.me.p + pts) })
+    setHint({ text: pts === EXACT ? `Đoán trúng! +${pts} điểm` : `Đúng quân, sai ô. +${pts} điểm`, id: Date.now() })
+    if (pts === EXACT) sfx.home()
+  }, [s, ply, all, stands.me, put])
+
+  // đã vào ghế thì thôi xếp hàng
+  const queued = !watching && !!stands.me?.w
+  useEffect(() => {
+    if (queued) put({ w: 0 })
+  }, [queued, put])
+
+  // hình và lời bay trên bàn
+  const [flies, setFlies] = useState<Fly[]>([])
+  const fly = useCallback((f: Omit<Fly, 'dx'>) => {
+    let h = 0
+    for (const c of f.key) h = (h * 31 + c.charCodeAt(0)) % 997
+    setFlies((l) => [...l.filter((x) => x.key !== f.key), { ...f, dx: 12 + (h % 70) }].slice(-14))
+    setTimeout(() => setFlies((l) => l.filter((x) => x.key !== f.key)), 2600)
+  }, [])
+  const tossed = useRef<Map<string, number> | null>(null)
+  useEffect(() => {
+    const first = tossed.current === null
+    const m = (tossed.current ??= new Map())
+    for (const x of stands.all) {
+      if (m.get(x.id) === x.x) continue
+      const known = m.has(x.id)
+      m.set(x.id, x.x)
+      const item = TOSSES[x.e]
+      if (first || !item || !x.x || (!known && getNow() - x.x > 4000)) continue
+      const from = sideOfSeat(s, ids.indexOf(x.id))
+      // lời nói hiện cạnh người nói, hình bay tới người được nhắm
+      const at = item.text && from >= 0 ? from : x.v
+      fly({ key: x.id + x.x, ...item, by: x.n, lane: at < 0 ? 'mid' : at === view ? 'low' : 'top' })
+      if (item.icon === '🍅') sfx.splash()
+    }
+  }, [stands.all, s, ids, view, fly, getNow])
+  const lastToss = useRef(0)
+  const toss = (i: number) => {
+    const t = getNow()
+    if (t - lastToss.current < TOSS_GAP) return
+    lastToss.current = t
+    const mine = me >= 0 ? (other(me as Side)) : stands.me?.s ?? -1
+    put({ e: i, x: t, v: mine < 0 ? -1 : me >= 0 || !TOSSES[i].foe ? mine : other(mine as Side) })
+  }
+
+  // máy bình luận nước vừa đi
+  const spoke = useRef(s.moves.length)
+  useEffect(() => {
+    const was = spoke.current
+    spoke.current = s.moves.length
+    if (s.moves.length !== was + 4 || s.over || s.bots.length !== 1) return
+    const n = s.moves.length / 4
+    const bot = s.players.indexOf(s.bots[0]) as Side
+    const mover = other(s.cur), ate = kindOf(boards[n - 1][all[n - 1].to]), chk = inCheck(boards[n], s.cur)
+    const big = ate >= 4 && ate <= 6
+    const pool = mover === bot ? (chk ? BOT_LINES.check : big ? BOT_LINES.eat : null) : chk ? BOT_LINES.hit : big ? BOT_LINES.lose : null
+    if (pool) fly({ key: `bot${n}`, text: pool[n % pool.length], by: seats[s.bots[0]]?.name || 'Máy', lane: bot === view ? 'low' : 'top' })
+    // tên ghế không đổi giữa ván
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s, all, boards, view, fly])
+
+  const next = s.over ? challenger(fans) : null
+  const loser = s.winner >= 0 ? s.players[other(s.winner as Side)] : s.players[1]
+  const stay = s.players.find((x) => x !== loser)!
+  const seatName = (x: number) => seats[x]?.name || 'Người chơi'
+  const cheer = [0, 1].map((x) => fans.filter((f) => f.s === x).length)
+
   const units = useMemo(() => unitsOf(moves), [moves])
   const player = (x: Side) => {
     const running = !s.over && s.cur === x
@@ -172,13 +290,26 @@ export function CoTuongBoard({
         {player(other(view))}
         <div className="ct-stage">
           <Field
-            board={board} moves={moves} view={view} look={look} onMove={onMove} onHint={onHint}
-            hand={myTurn ? me : -1} fallen={live && s.over && s.winner >= 0 ? other(s.winner as Side) : -1}
+            board={board} moves={moves} view={view} look={look} onMove={guessing ? onGuess : onMove} onHint={onHint}
+            hand={myTurn ? me : guessing ? s.cur : -1} guess={guessing} arrows={arrows} fallen={live && s.over && s.winner >= 0 ? other(s.winner as Side) : -1}
           />
           {shout && <div key={shout.id} className="ct-shout" aria-hidden>{shout.text}</div>}
           {hint && <div key={hint.id} className="ct-hint" role="status">{hint.text}</div>}
         </div>
         {player(view)}
+        <div className="ct-flies" aria-hidden>
+          {flies.map((f) => (
+            <span key={f.key} className={`ct-fly ${f.lane}${f.text ? ' say' : ''}${f.icon === '🍅' ? ' splat' : ''}`} style={{ left: `${f.dx}%` }}>
+              {f.icon || f.text}
+              <small>{f.by}</small>
+            </span>
+          ))}
+        </div>
+        <div className="ct-toss" role="group" aria-label="Thả cảm xúc cho cả phòng">
+          {TOSSES.map((x, i) => (
+            <button key={i} className={x.text ? 'say' : ''} onClick={() => toss(i)}>{x.icon || x.text}</button>
+          ))}
+        </div>
       </div>
 
       <div className="ct-panel">
@@ -189,6 +320,11 @@ export function CoTuongBoard({
           </div>
         )}
         <div className={'ct-status' + (myTurn ? ' mine' : '') + (check ? ' check' : '')} role="status">{status}</div>
+        {guessing && !check && (
+          <div className="ct-tip">{myGuess ? `Bạn đoán: ${moveName(board, myGuess)}. Đổi ý thì chạm lại.` : `Thử đoán nước của ${nameOf(s.cur)}: chạm quân rồi chạm ô. Trúng được ${EXACT} điểm.`}</div>
+        )}
+        {readers.length > 0 && !s.over && <div className="ct-tip hit">🎯 {readers.map((x) => (x.id === stands.me?.id ? 'Bạn' : x.n)).join(', ')} đoán trúng nước vừa rồi!</div>}
+        {asked && <div className="ct-tip ask">📣 {nameOf(s.cur)} đang hỏi khán đài. {tips.length ? 'Mũi tên trên bàn là nước được mách.' : watching ? 'Mau mách nước trên bàn cờ!' : 'Đang đợi mọi người mách nước…'}</div>}
         {ask && (
           <div className="ct-ask">
             <span>{ask.by === me ? `Đang đợi ${nameOf(other(ask.by))} trả lời: ${ask.t === 'draw' ? 'cầu hoà' : 'xin đi lại'}.` : `${askText}.`}</span>
@@ -200,11 +336,26 @@ export function CoTuongBoard({
             )}
           </div>
         )}
+        {me !== -1 && !s.over && fans.length > 0 && (
+          <button className="btn sm ct-help" disabled={!myTurn || asked || s.helps[me] <= 0} onClick={() => onAction({ t: 'help' })}>
+            📣 Hỏi khán đài (còn {s.helps[me]} lần){myTurn && guessers > 0 && !asked ? ` · ${guessers} người có ý kiến` : ''}
+          </button>
+        )}
+        {s.over && onNext && (
+          <div className="ct-next">
+            {next && (
+              <button className="btn primary" onClick={() => onNext(loser, { seat: loser, id: next.id, name: next.n })}>
+                {next.n} vào đấu với {seatName(stay)}
+              </button>
+            )}
+            <button className={'btn' + (next ? ' sm' : ' primary')} onClick={() => onNext(s.players[1])}>Đấu lại, đổi bên</button>
+          </div>
+        )}
         {me !== -1 && !s.over && (
           <div className="ct-btns">
             <button className="btn sm" disabled={!!ask || !canUndo(s, me)} onClick={() => onAction({ t: 'ask', what: 'undo' })}>{isBot(other(me)) ? 'Đi lại' : 'Xin đi lại'}</button>
             <button className="btn sm" disabled={!!ask || !canAskDraw(s, me)} onClick={() => onAction({ t: 'ask', what: 'draw' })}>Cầu hoà</button>
-            <button className={'btn sm' + (sure ? ' primary' : '')} disabled={!plies(s)} onClick={() => (sure ? onAction({ t: 'resign' }) : setSure(true))}>{sure ? 'Bấm lần nữa để thua' : 'Xin thua'}</button>
+            <button className={'btn sm' + (sure ? ' primary' : '')} onClick={() => (sure ? onAction({ t: 'resign' }) : setSure(true))}>{sure ? 'Bấm lần nữa để thua' : 'Xin thua'}</button>
           </div>
         )}
         {s.over && all.length > 0 && (
@@ -214,6 +365,37 @@ export function CoTuongBoard({
             <button className="btn sm" aria-label="Tới một nước" disabled={live} onClick={() => go(at + 1)}>▶</button>
             <button className="btn sm" aria-label="Tới cuối ván" disabled={live} onClick={() => go(all.length)}>⏭</button>
           </div>
+        )}
+        {(fans.length > 0 || stands.all.some((x) => x.p > 0)) && (
+          <section className="ct-stands" aria-label="Khán đài">
+            <h3>Khán đài <small>{fans.length} người xem</small></h3>
+            {cheer[0] + cheer[1] > 0 && (
+              <div className="ct-cheer" style={{ ['--r' as string]: `${(cheer[0] / (cheer[0] + cheer[1])) * 100}%` }}>
+                <span>Đỏ {cheer[0]}</span><span>{cheer[1]} Đen</span>
+              </div>
+            )}
+            {watching && (
+              <div className="ct-btns">
+                {([0, 1] as Side[]).map((x) => (
+                  <button key={x} className={`btn sm ct-side${x}${stands.me?.s === x ? ' on' : ''}`} aria-pressed={stands.me?.s === x} onClick={() => put({ s: stands.me?.s === x ? -1 : x })}>
+                    Cổ vũ {nameOf(x)}
+                  </button>
+                ))}
+                <button className={'btn sm' + (stands.me?.w ? ' on' : '')} aria-pressed={!!stands.me?.w} onClick={() => put({ w: stands.me?.w ? 0 : getNow() })}>
+                  {stands.me?.w ? '✓ Đã xếp hàng đấu' : 'Xếp hàng đấu ván sau'}
+                </button>
+              </div>
+            )}
+            <ul>
+              {[...stands.all].filter((x) => fans.includes(x) || x.p > 0).sort((a, b) => b.p - a.p).map((x) => (
+                <li key={x.id}>
+                  <i className={fans.includes(x) && x.s >= 0 ? `c${x.s}` : ''} />
+                  <span>{x.n}{x.id === stands.me?.id && ' (bạn)'}{fans.includes(x) && x.w > 0 && ' ⚔️'}</span>
+                  <b>{x.p} điểm</b>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <ol className="ct-log" ref={log} aria-label="Biên bản">
           {names.length === 0 && <li className="empty">Biên bản nước đi sẽ hiện ở đây.</li>}

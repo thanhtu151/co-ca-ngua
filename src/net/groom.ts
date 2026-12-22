@@ -273,6 +273,9 @@ export interface GameConn {
   arena<M extends object, E extends object>(rid: string): GArena<M, E>
   /** Đặt bom, tạt lon: xoá dữ liệu các hiệp đã mở, trừ hiệp keep */
   clearArenas(keep: string): void
+  /** Cờ tướng: mẩu tin của từng người trong phòng, kể cả người ngồi xem (xem games/cotuong/stands) */
+  onFans(cb: (raw: Record<string, unknown>) => void): () => void
+  sendFan(x: object): void
   now(): number
   close(): void
 }
@@ -464,6 +467,12 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
           set(push(ref(d, base + '/e')), e).catch(() => {})
         },
       }
+    },
+    onFans(cb) {
+      return onValue(ref(d, 'gfan/' + code), (s) => cb(s.val() || {}), () => {})
+    },
+    sendFan(x) {
+      set(ref(d, `gfan/${code}/${myId}`), x).catch(() => {})
     },
     clearArenas(keep) {
       for (const rid of arenas) {

@@ -61,11 +61,14 @@ export interface FieldProps {
   hand: Side | -1
   look: Look
   fallen: Side | -1
+  /** đang đoán nước cho người khác, không phải đi thật */
+  guess: boolean
+  arrows: { move: Move; text: string; mine: boolean }[]
   onMove(m: Move): void
   onHint(text: string): void
 }
 
-export const Field = memo(function Field({ board, moves, view, hand, look, fallen, onMove, onHint }: FieldProps) {
+export const Field = memo(function Field({ board, moves, view, hand, look, fallen, guess, arrows, onMove, onHint }: FieldProps) {
   const svg = useRef<SVGSVGElement>(null)
   const [picked, setPicked] = useState<{ at: number; ply: number } | null>(null)
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
@@ -105,6 +108,7 @@ export const Field = memo(function Field({ board, moves, view, hand, look, falle
       onMove({ from, to })
       return
     }
+    if (guess) return onHint('Nước này không đi được.')
     const buf: number[] = []
     const n = pseudo(board, hand as Side, false, buf)
     if (buf.slice(0, n).includes(from * 90 + to)) onHint(threats.length ? 'Tướng đang bị chiếu, phải cứu tướng trước.' : 'Đi vậy thì tướng của bạn bị ăn.')
@@ -119,7 +123,7 @@ export const Field = memo(function Field({ board, moves, view, hand, look, falle
       press.current = { ...q, fresh: i !== sel, id: e.pointerId }
       e.currentTarget.setPointerCapture(e.pointerId)
       pick(i)
-      if (!legal.some((m) => m.from === i)) onHint(threats.length ? 'Quân này không cứu được tướng.' : 'Quân này chưa có nước đi.')
+      if (!legal.some((m) => m.from === i)) onHint(guess ? 'Quân này chưa có nước đi.' : threats.length ? 'Quân này không cứu được tướng.' : 'Quân này chưa có nước đi.')
     } else if (sel >= 0) {
       if (i < 0) pick(-1)
       else tryMove(sel, i)
@@ -153,7 +157,7 @@ export const Field = memo(function Field({ board, moves, view, hand, look, falle
   return (
     <svg
       ref={svg}
-      className={'ct-svg' + (hand >= 0 ? ' ct-live' : '')}
+      className={'ct-svg' + (hand >= 0 ? ' ct-live' : '') + (guess ? ' ct-guess' : '')}
       viewBox={`${-M} ${-M} ${W} ${HH}`}
       role="img"
       aria-label="Bàn cờ tướng"
@@ -230,6 +234,25 @@ export const Field = memo(function Field({ board, moves, view, hand, look, falle
         return board[i]
           ? <circle key={i} className={'ct-take' + (i === hover ? ' on' : '')} cx={x} cy={y} r="30" />
           : <circle key={i} className={'ct-dot' + (i === hover ? ' on' : '')} cx={x} cy={y} r="9" />
+      })}
+      {arrows.map(({ move: m, text, mine: own }) => {
+        const a = spot(m.from), b = spot(m.to)
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+        const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        const tip = { x: b.x - ux * 12, y: b.y - uy * 12 }, neck = { x: tip.x - ux * 20, y: tip.y - uy * 20 }
+        const mid = { x: (a.x + neck.x) / 2, y: (a.y + neck.y) / 2 }
+        return (
+          <g key={`${m.from}-${m.to}-${own}`} className={'ct-arrow' + (own ? ' own' : '')}>
+            <path className="shaft" d={`M${a.x + ux * 16} ${a.y + uy * 16}L${neck.x} ${neck.y}`} />
+            <path className="head" d={`M${tip.x} ${tip.y}L${neck.x - uy * 14} ${neck.y + ux * 14}L${neck.x + uy * 14} ${neck.y - ux * 14}Z`} />
+            {text && (
+              <g transform={`translate(${mid.x} ${mid.y - 25})`}>
+                <rect x={-text.length * 4 - 8} y="-11" width={text.length * 8 + 16} height="22" rx="11" />
+                <text y="4.5">{text}</text>
+              </g>
+            )}
+          </g>
+        )
       })}
     </svg>
   )

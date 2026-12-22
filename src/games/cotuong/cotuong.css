@@ -121,3 +121,51 @@
   .ct-unit, .ct-body { transition: none; }
   .ct-top .ct-body, .ct-threat, .ct-danger, .ct-clock.low { animation: none !important; }
 }
+
+/* ---------- Khán đài ---------- */
+.ct-main { position: relative; }
+.ct-guess .ct-dot { fill: #7a4bc4; }
+.ct-guess .ct-take { stroke: #7a4bc4; }
+.ct-guess .ct-sel .ct-pc-face { stroke: #7a4bc4; }
+.ct-arrow { pointer-events: none; }
+.ct-arrow .shaft { fill: none; stroke: #1d7fc0; stroke-width: 11; stroke-linecap: round; opacity: .72; }
+.ct-arrow .head { fill: #1d7fc0; opacity: .85; }
+.ct-arrow.own .shaft { stroke: #7a4bc4; stroke-dasharray: 2 17; }
+.ct-arrow.own .head { fill: #7a4bc4; }
+.ct-arrow rect { fill: #fff; stroke: #1d7fc0; stroke-width: 2; }
+.ct-arrow text { font-size: 13px; font-weight: 800; fill: #14507a; }
+.ct-tip { font-size: .86rem; line-height: 1.4; padding: 8px 12px; border-radius: 12px; background: #efe6fb; border: 2px solid #b99ae6; }
+.ct-tip.hit { background: #e0f4e5; border-color: #5fb27a; font-weight: 700; }
+.ct-tip.ask { background: #e4f1fb; border-color: #2476a8; font-weight: 700; }
+.ct-help { min-height: 42px; background: #e4f1fb; }
+.ct-next { display: flex; flex-direction: column; gap: 8px; }
+.ct-toss { display: flex; gap: 6px; overflow-x: auto; padding: 5px 2px 6px; scrollbar-width: none; }
+.ct-toss button { flex: 1 0 auto; min-width: 38px; min-height: 42px; border-radius: 13px; border: 2px solid #d9bf92; background: #fffaf0; font-size: 1.3rem; line-height: 1; padding: 0 5px; color: inherit; transition: transform .1s; }
+.ct-toss button.say { font-size: .78rem; font-weight: 700; padding: 0 6px; white-space: nowrap; }
+.ct-toss button:active { transform: scale(.88); }
+.ct-flies { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.ct-fly { position: absolute; display: flex; flex-direction: column; align-items: center; font-size: 2.9rem; line-height: 1; animation: ct-fly-low 2.6s ease-out both; }
+.ct-fly small { margin-top: 3px; font-size: .7rem; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: rgba(42, 27, 12, .85); color: #fff; white-space: nowrap; }
+.ct-fly.top { top: 26px; animation-name: ct-fly-top; }
+.ct-fly.mid { top: 44%; animation-name: ct-fly-mid; }
+.ct-fly.low { bottom: 84px; }
+.ct-fly.say { font-size: 1.02rem; font-weight: 800; background: #fff; border: 2px solid var(--ink, #3a2a14); border-radius: 16px; padding: 8px 13px; box-shadow: 0 3px 0 var(--ink, #3a2a14); white-space: nowrap; left: 50% !important; translate: -50% 0; }
+.ct-fly.say small { background: none; color: #7a6242; padding: 0; }
+.ct-fly.splat { font-size: 3.6rem; }
+.ct-stands { padding: 10px 12px; border-radius: 14px; background: #fffaf0; border: 2px solid #d9bf92; display: flex; flex-direction: column; gap: 8px; }
+.ct-stands h3 { margin: 0; font-size: 1rem; }
+.ct-stands h3 small { font-weight: 500; color: #7a6242; }
+.ct-stands ul { list-style: none; margin: 0; padding: 0; max-height: 150px; overflow: auto; font-size: .88rem; }
+.ct-stands li { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+.ct-stands li i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #b9a27a; flex: none; }
+.ct-stands li i.c0 { background: #c0281a; border-color: #c0281a; }
+.ct-stands li i.c1 { background: #1f2a2b; border-color: #1f2a2b; }
+.ct-stands li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-stands .btn.on { background: #ffdf9b; }
+.ct-stands .btn.ct-side0.on { background: #c0281a; color: #fff; }
+.ct-stands .btn.ct-side1.on { background: #1f2a2b; color: #fff; }
+.ct-cheer { display: flex; justify-content: space-between; padding: 3px 10px; border-radius: 99px; color: #fff; font-size: .78rem; font-weight: 800; background: linear-gradient(90deg, #c0281a var(--r), #1f2a2b var(--r)); transition: background .3s; }
+@keyframes ct-fly-top { 0% { opacity: 0; transform: translateY(240px) scale(.4) rotate(-30deg); } 25% { opacity: 1; transform: translateY(0) scale(1.15); } 35%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(14px) scale(.9); } }
+@keyframes ct-fly-low { 0% { opacity: 0; transform: translateY(-240px) scale(.4) rotate(30deg); } 25% { opacity: 1; transform: translateY(0) scale(1.15); } 35%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(14px) scale(.9); } }
+@keyframes ct-fly-mid { 0% { opacity: 0; transform: scale(.3); } 25% { opacity: 1; transform: scale(1.15); } 35%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-40px); } }
+@media (min-width: 1121px) { .ct-main { width: min(100%, calc((100vh - 276px) * .904)); } }

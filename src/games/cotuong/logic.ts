@@ -14,6 +14,8 @@ export const DEFAULT_LEVEL = 2
 export const QUIET_PLIES = 120
 /** Bị từ chối cầu hoà thì đợi chừng này nước mới được xin tiếp */
 export const ASK_GAP = 6
+/** Mỗi bên được hỏi khán đài chừng này lần một ván */
+export const HELPS = 3
 const DRIFT_MS = 1500
 
 export type Why = '' | 'mate' | 'stuck' | 'resign' | 'time' | 'perpetual' | 'agree' | 'repeat' | 'quiet' | 'bare'
@@ -33,6 +35,11 @@ export interface CTState {
   /** 0 là không tính giờ */
   minutes: number
   t0: number
+  /** mã ván, để lời đoán của ván trước không lẫn sang ván sau */
+  gid: number
+  /** số lần mỗi bên còn được hỏi khán đài, và lượt (số nước đã đi) đang được hỏi */
+  helps: number[]
+  helpPly: number
   ask: Ask | null
   /** số nước đã đi khi mỗi bên cầu hoà lần cuối */
   asked: number[]
@@ -47,6 +54,7 @@ export interface CTState {
 export type CTAction =
   | { t: 'move'; from: number; to: number; now?: number; ply?: number }
   | { t: 'resign' }
+  | { t: 'help' }
   | { t: 'ask'; what: 'draw' | 'undo' }
   | { t: 'answer'; ok: boolean; now?: number }
   | { t: 'tick'; now?: number }
@@ -112,7 +120,7 @@ function undo(s: CTState, by: Side, now?: number): CTState {
   const n = undoCount(s, by)
   const moves = s.moves.slice(0, s.moves.length - n * 4)
   return {
-    ...s, moves, board: boardText(boardsOf(moves).at(-1)!), cur: by, t0: now ?? s.t0, ask: null,
+    ...s, moves, board: boardText(boardsOf(moves).at(-1)!), cur: by, t0: now ?? s.t0, ask: null, helpPly: -1,
     asked: s.asked.map((x) => Math.min(x, moves.length / 4)),
     note: { t: 'undone', by, what: 'undo', seq: s.seq + 1 }, seq: s.seq + 1,
   }
@@ -130,7 +138,8 @@ export const CoTuong: GameDef<CTState, CTAction> = {
   newState(seats, rnd, o = {}) {
     const host = seats.includes(num(o.host, -1)) ? num(o.host, -1) : seats[0]
     const guest = seats.find((x) => x !== host)!
-    const hostRed = o.first === 'host' || (o.first !== 'guest' && rnd() < 0.5)
+    // ván đấu lại thì chỉ định luôn ai cầm Đỏ
+    const hostRed = seats.includes(num(o.red, -1)) ? o.red === host : o.first === 'host' || (o.first !== 'guest' && rnd() < 0.5)
     const bots = arr(o.bots).filter((x): x is number => typeof x === 'number' && seats.includes(x))
     // đấu với máy thì cứ thong thả nghĩ
     const minutes = bots.length ? 0 : TIME_CHOICES.includes(num(o.minutes, -1)) ? num(o.minutes, -1) : DEFAULT_MINUTES
@@ -138,6 +147,7 @@ export const CoTuong: GameDef<CTState, CTAction> = {
       v: 1, players: hostRed ? [host, guest] : [guest, host], bots,
       level: Math.min(3, Math.max(1, Math.round(num(o.level, DEFAULT_LEVEL)))),
       board: START, moves: '', cur: 0, clocks: [minutes * 60_000, minutes * 60_000], minutes, t0: num(o.now, 0),
+      gid: num(o.now, 0), helps: [HELPS, HELPS], helpPly: -1,
       ask: null, asked: [-1, -1], note: null, over: false, winner: -1, why: '', seq: 0,
     }
   },
@@ -147,6 +157,7 @@ export const CoTuong: GameDef<CTState, CTAction> = {
     const players = arr(o.players).map((x) => num(x, 0))
     const clocks = arr(o.clocks).map((x) => num(x, 0))
     const asked = arr(o.asked).map((x) => num(x, -1))
+    const helps = arr(o.helps).map((x) => num(x, 0))
     const ask = o.ask as Ask | null | undefined
     const note = o.note as CTState['note'] | undefined
     return {
@@ -160,6 +171,9 @@ export const CoTuong: GameDef<CTState, CTAction> = {
       clocks: clocks.length === 2 ? clocks : [0, 0],
       minutes: num(o.minutes, 0),
       t0: num(o.t0, 0),
+      gid: num(o.gid, 0),
+      helps: helps.length === 2 ? helps : [0, 0],
+      helpPly: num(o.helpPly, -1),
       ask: ask ? { t: ask.t === 'undo' ? 'undo' : 'draw', by: side(ask.by) } : null,
       asked: asked.length === 2 ? asked : [-1, -1],
       note: note ? { t: note.t === 'undone' ? 'undone' : 'refused', by: side(note.by), what: note.what === 'draw' ? 'draw' : 'undo', seq: num(note.seq, 0) } : null,
@@ -185,6 +199,11 @@ export const CoTuong: GameDef<CTState, CTAction> = {
     const mine = me as Side, foe = other(mine)
 
     if (a.t === 'resign') return { ...end(s, foe, 'resign'), seq }
+
+    if (a.t === 'help') {
+      if (s.cur !== mine || s.helps[mine] <= 0 || s.helpPly === plies(s)) return null
+      return { ...s, helps: s.helps.map((x, i) => (i === mine ? x - 1 : x)), helpPly: plies(s), seq }
+    }
 
     if (a.t === 'ask') {
       if (s.ask) return null
@@ -223,7 +242,7 @@ export const CoTuong: GameDef<CTState, CTAction> = {
     }
     const nb = play(b, m)
     const moves = s.moves + packMove(m)
-    const n: CTState = { ...s, board: boardText(nb), moves, cur: foe, clocks, t0: a.now ?? s.t0, ask: null, note: null, seq }
+    const n: CTState = { ...s, board: boardText(nb), moves, cur: foe, clocks, t0: a.now ?? s.t0, ask: null, note: null, helpPly: -1, seq }
     if (!legalMoves(nb, foe).length) return end(n, mine, checkers(nb, foe).length ? 'mate' : 'stuck')
     if (!canAttack(nb)) return end(n, -1, 'bare')
     const rep = repetition(boardsOf(moves), foe)
