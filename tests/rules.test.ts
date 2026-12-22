@@ -10,6 +10,7 @@ import { HoMot } from '../src/games/homot/logic'
 import { DoanNhac } from '../src/games/doannhac/logic'
 import { NoiTu } from '../src/games/noitu/logic'
 import { KeoCo } from '../src/games/keoco/logic'
+import { GianDiep } from '../src/games/giandiep/logic'
 import { VeDoan } from '../src/games/vedoan/logic'
 
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
@@ -143,6 +144,20 @@ d('database rules', () => {
     await assertSucceeds(db('bob').ref('rooms/FFFFF').set(serialize({ ...lobby('FFFFF', 'alice'), seats: [{ id: 'alice', name: 'Chủ phòng' }, { id: 'bob', name: 'Bob' }, null, null] })))
     await assertSucceeds(send('bob', 'm8', 'Mình vào rồi'))
     await assertSucceeds(db('mallory').ref('chat/FFFFF').once('value'))
+  })
+
+  it('gián điệp: tạo phòng, bắt đầu, ghi gợi ý; người ngoài không ghi được', async () => {
+    const seats = ['alice', 'bob', 'carol', 'dave'].map((id) => ({ id, name: id }))
+    const g = GianDiep.newState([0, 1, 2, 3], () => 0.3, { now: 1000 })
+    const room: GRoom = { code: 'GDIEP', kind: 'giandiep', hostId: 'alice', createdAt: 1, status: 'playing', seats: [...seats, null, null, null, null], opts: { topic: 'all', spies: 0, recent: '1,2,3' }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('grooms/GDIEP').remove())
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/GDIEP').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/GDIEP').set(serializeGRoom(room)))
+    const next = GianDiep.apply({ ...g, phase: 'clue', round: 1 }, 1, { t: 'clue', text: 'thử xem', now: 2000 }, Math.random)!
+    await assertSucceeds(db('bob').ref('grooms/GDIEP').set(serializeGRoom({ ...room, g: next })))
+    await assertFails(db('mallory').ref('grooms/GDIEP').set(serializeGRoom({ ...room, g: next })))
   })
 
   it('sảnh game: phòng mới, vào ghế, chơi trọn ván qua quy tắc, chat và nét vẽ chỉ cho người trong phòng', async () => {

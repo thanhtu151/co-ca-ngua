@@ -681,6 +681,131 @@ async function playSongs() {
   await A.context().close(); await B.context().close()
 }
 
+/** Gián điệp: 4 người + máy; xem từ, viết gợi ý, giăng dây, ném đồ, nhắn, bỏ phiếu, gián điệp đoán */
+async function playSpy(bots) {
+  const label = `giandiep-${4 + bots}`
+  log(`== ${label} ==`)
+  const { A, others } = await setup('/gian-diep', 4, 1, 2)
+  const pages = [A, ...others]
+  const [, B, C] = pages
+  for (let k = 0; k < bots; k++) {
+    await A.locator(`.gh-seat >> nth=${4 + k} >> text=Thêm máy`).click()
+    await sleep(400)
+  }
+  await A.selectOption('.gh-opts select >> nth=2', '30')
+  await A.selectOption('.gh-opts select >> nth=3', '30')
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/${label}-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  const g = async () => (await groom(A)).g
+  const until = async (f, m, ms = 40000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { const s = await g(); if (s && f(s)) return s; await sleep(150) }
+    throw new Error('SAI: chờ ' + m)
+  }
+  const fits = (P, m) => P.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1).then((x) => assert(x, `${label}: ${m} không tràn ngang`))
+  let s = await until((x) => x.phase === 'word', 'nhận từ')
+  const spies = Object.values(s.spies)
+  assert(spies.length === (4 + bots >= 7 ? 2 : 1), `${label}: đúng số gián điệp`)
+  await Promise.all(pages.map((P) => P.locator('.gd-card').click()))
+  await sleep(800)
+  await A.screenshot({ path: `${OUT}/${label}-word.png` })
+  await C.screenshot({ path: `${OUT}/${label}-word-small.png` })
+  for (let i = 0; i < 4; i++) {
+    const card = await pages[i].textContent('.gd-front b')
+    const k = spies.includes(i) ? 1 : 0
+    const all = await pages[i].evaluate(() => document.body.innerText)
+    assert(card === s.words[k] && !all.includes(s.words[1 - k]), `${label}: người ${i + 1} chỉ thấy từ của mình`)
+  }
+  await Promise.all(pages.map((P) => P.getByRole('button', { name: 'Đã nhớ từ' }).click()))
+  s = await until((x) => x.phase === 'clue', 'viết gợi ý')
+  await A.fill('.gd-panel input', 'nó là ' + s.words[spies.includes(0) ? 1 : 0])
+  assert(await A.getByRole('button', { name: 'Ghim lên' }).isDisabled(), `${label}: chặn nhắc thẳng từ`)
+  await A.fill('.gd-panel input', 'ai cũng từng thử')
+  await A.press('.gd-panel input', 'Enter')
+  await until((x) => x.draft[0], 'gợi ý của An')
+  await sleep(500)
+  assert(!(await B.textContent('.gd-cork')).includes('ai cũng từng thử'), `${label}: gợi ý còn giấu`)
+  // chưa có việc chính thì chạm ảnh là ném đồ
+  await A.locator('.gd-tools button').first().click()
+  await A.locator('[data-seat="1"] button').click()
+  await B.waitForSelector('.gd-fly', { timeout: 4000, state: 'attached' })
+  assert(true, `${label}: ném cà chua bay sang máy kia`)
+  await A.screenshot({ path: `${OUT}/${label}-clue.png` })
+  await B.screenshot({ path: `${OUT}/${label}-clue-phone.png` })
+  const lines = ['', 'mình hay gặp cuối tuần', 'nhớ hồi còn nhỏ', 'tuỳ người thích']
+  await pages[1].fill('.gd-panel input', lines[1]); await pages[1].press('.gd-panel input', 'Enter')
+  await pages[2].fill('.gd-panel input', lines[2]); await pages[2].press('.gd-panel input', 'Enter')
+  await pages[3].fill('.gd-panel input', lines[3]) // không bấm gửi: sắp hết giờ thì tự gửi
+  s = await until((x) => x.phase === 'talk', 'mở gợi ý')
+  const clues = Object.values(s.clues)
+  assert(clues.find((c) => c.seat === 3).text === lines[3], `${label}: hết giờ tự gửi chữ đang gõ`)
+  assert(clues.slice(4).every((c) => c.text), `${label}: máy cũng viết gợi ý`)
+  await B.waitForFunction(() => document.querySelector('.gd-cork').textContent.includes('ai cũng từng thử'))
+  const target = spies[0]
+  const t2 = [0, 1, 2, 3].find((x) => x !== target)
+  for (let i = 0; i < 4; i++) await pages[i].locator(`[data-seat="${i === target ? t2 : target}"] button`).click()
+  await until((x) => [0, 1, 2, 3].every((i) => x.sus[i] >= 0), 'dây nghi ngờ')
+  await C.locator('.gd-say input').fill('Ai đó lạ lạ nha')
+  await C.locator('.gd-say input').press('Enter')
+  await A.waitForSelector('.gd-said')
+  assert((await A.locator('.gd-strings g').count()) >= 4, `${label}: thấy dây nghi ngờ của cả phòng`)
+  await A.fill('.chat-form input', 'từ mình là ' + s.words[spies.includes(0) ? 1 : 0])
+  await A.press('.chat-form input', 'Enter')
+  await A.waitForSelector('.chat-err')
+  assert(true, `${label}: chặn nhắn từ bí mật ra khung trò chuyện`)
+  await A.fill('.chat-form input', '')
+  await A.screenshot({ path: `${OUT}/${label}-talk.png`, fullPage: true })
+  await B.screenshot({ path: `${OUT}/${label}-talk-phone.png`, fullPage: true })
+  await C.screenshot({ path: `${OUT}/${label}-talk-small.png`, fullPage: true })
+  await fits(C, 'màn bàn bạc điện thoại nhỏ')
+  s = await until((x) => x.phase === 'vote', 'bỏ phiếu')
+  await A.waitForSelector('.gd-vote')
+  for (let i = 1; i < 4; i++) await pages[i].locator(`[data-seat="${i === target ? t2 : target}"] button`).click()
+  await sleep(400)
+  assert((await A.locator('.gd-strings g').count()) === 0, `${label}: phiếu kín, người khác không thấy`)
+  await B.screenshot({ path: `${OUT}/${label}-vote-phone.png` })
+  await A.locator(`[data-seat="${0 === target ? t2 : target}"] button`).click()
+  s = await until((x) => x.phase === 'reveal', 'mở phiếu')
+  await sleep(1300)
+  await A.screenshot({ path: `${OUT}/${label}-reveal.png` })
+  await B.screenshot({ path: `${OUT}/${label}-reveal-phone.png` })
+  // máy bầu theo ý riêng nên có thể hoà hoặc loại nhầm; đường loại đúng thì thử luôn lượt đoán
+  if (s.out === target) {
+    s = await until((x) => x.phase === 'guess' || x.phase === 'over', 'đoán từ')
+    if (target < 4) {
+      const S = pages[target]
+      await S.waitForSelector('.gd-guess input')
+      await S.screenshot({ path: `${OUT}/${label}-guess.png` })
+      await S.fill('.gd-guess .gd-panel input', s.words[0])
+      await S.press('.gd-guess .gd-panel input', 'Enter')
+      s = await until((x) => x.phase === 'over', 'đoán trúng')
+      assert(s.winner === 'spy' && s.how === 'guess', `${label}: gián điệp đoán trúng thì lật kèo`)
+    }
+  } else log('  (vòng 1 không loại gián điệp, bỏ qua lượt đoán)')
+  const end = Date.now() + 5 * 60000
+  let r
+  while (Date.now() < end) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    for (const P of pages) await P.evaluate(() => window.__ccnBotMove()).catch(() => {})
+    await sleep(500)
+  }
+  assert(r.status === 'over', `${label}: hết ván (${r.g.how}, vòng ${r.g.round})`)
+  await sleep(1500)
+  const all = await Promise.all(pages.map(groom))
+  assert(all.every((x) => JSON.stringify(x.g) === JSON.stringify(r.g)), `${label}: mọi máy cùng kết quả`)
+  assert((await B.textContent('.gd-words')).includes(r.g.words[1]), `${label}: hết ván mới lộ cả hai từ`)
+  await A.screenshot({ path: `${OUT}/${label}-over.png`, fullPage: true })
+  await B.screenshot({ path: `${OUT}/${label}-over-phone.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await A.waitForSelector('.gh-lobby')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  s = await until((x) => x.phase === 'word' && x.round === 0, 'ván hai')
+  assert(s.pair !== r.g.pair, `${label}: ván sau đổi cặp từ`)
+  for (const P of pages) await P.context().close()
+}
+
 try {
   // trang chủ cờ cá ngựa có dải sảnh, link sang game khác
   const H = await player('home')
@@ -703,6 +828,7 @@ try {
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac') await playSongs()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-nghe') await playSongsListen()
   // Đoán Bài Hát đã gỡ khỏi sảnh (22/12): if (!process.env.ONLY || process.env.ONLY === 'doannhac' || process.env.ONLY === 'doannhac-host') await playSongsHost()
+  if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
 } catch (e) {
   ok = false
