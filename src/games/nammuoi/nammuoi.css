@@ -108,3 +108,6 @@
   .nm-card ul { gap: 2px; margin: 4px 0; }
 }
 @media (prefers-reduced-motion: reduce) { .nm-title, .nm-dark strong, .nm-who strong, .nm-mote, .nm-hot { animation: none; } }
+.nm-scene { display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 800; }
+.nm-scene > span { display: flex; gap: 4px; }
+@media (max-width: 700px) { .nm-scene { flex-direction: row; justify-content: center; gap: 8px; font-size: .9rem; } }

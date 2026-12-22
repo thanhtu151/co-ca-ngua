@@ -1,13 +1,13 @@
-// Giao diện "Nhảy Bao Bố": đường đua vẽ bằng canvas, một nút nhảy (nhấn giữ rồi thả) và một nút ném vỏ chuối.
+// Giao diện "Nhảy Bao Bố": đường đua vẽ bằng canvas, một nút nhảy (nhấn giữ rồi thả), một nút dùng vật phẩm và hàng cảm xúc.
 // Vòng lặp requestAnimationFrame đọc thẳng các ref, React chỉ vẽ phần chữ và nút.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { BoardProps } from '../types'
 import { sfx } from '../../sound'
-import { INK, SEAT_COLORS, backdrop, basket, critter, gate, head, mudPatch, peel, star, type CritterPose } from './art'
+import { INK, SEAT_COLORS, backdrop, basket, critter, fistTrap, gate, head, mudPatch, peel, rope, shield, springPad, star, trail, type CritterPose } from './art'
 import {
-  FINISH, GRACE_MS, LAST_MS, MAX_MS, MAX_SEATS, MUD, OVER, RESULT_MS, SLIP, TOPPLE, TRACK,
-  bananas, basketAt, botRun, charge, closeAt, comboNow, deadline, dropSpot, finishMs, hash, hazards, idle, isDown, landAt, makeTrack, msgAt, newRunner, outcome, overheld,
-  poseAt, press, reach, readyAt, release, restX, standings, throwTarget,
+  BANANA, CLASSIC, EMOTES, FINISH, GRACE_MS, HOP, LAST_MS, MAX_MS, MAX_SEATS, MUD, OVER, PUNCH, REACH_MAX, RESULT_MS, ROCKET, ROPE, ROPED, ROPE_MS, SHIELD, SHIELD_MS, SLIP, SPRING_R, THEMES,
+  TOPPLE, TRACK, ammo, basketAt, botRun, bounce, charge, closeAt, comboNow, deadline, dropSpot, emoteAt, emoteMsg, finishMs, hash, hazards, idle, isDown, itemAt, itemOf, landAt, makeTrack,
+  msgAt, newRunner, onSpring, outcome, overheld, poseAt, press, reach, readyAt, release, restX, rocket, rocketD, roped, shielded, standings, themeOf, throwTarget,
   type BBAction, type BBState, type Peel, type Pose, type RunMsg, type Runner,
 } from './logic'
 import './baobo.css'
@@ -26,6 +26,14 @@ const THROW = new Set(['ArrowRight', 'KeyD', 'KeyX', 'Enter'])
 /** Diễn các cú nhảy của người khác trễ chừng này để gói tin kịp tới, đỡ giật */
 const LAG = 200
 const FLY_MS = 650
+const ITEMS = [
+  { icon: '🍌', name: 'Vỏ chuối', act: 'ném' },
+  { icon: '➰', name: 'Dây kéo', act: 'kéo' },
+  { icon: '🚀', name: 'Pháo', act: 'bay ngay' },
+  { icon: '🛡️', name: 'Khiên', act: 'bật khiên' },
+]
+/** Màu trời của từng kiểu đường, cùng thứ tự với THEMES */
+const SKIES: [string, string][] = [['#8fd4f2', '#e4f6f2'], ['#f3b27a', '#fdeccd'], ['#a9a2e6', '#fbdfe6'], ['#79cfc4', '#eefbe4'], ['#8fd4f2', '#fdf3d6']]
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 const secs = (ms: number) => (ms / 1000).toFixed(1).replace('.', ',') + ' giây'
 
@@ -56,7 +64,8 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     const names: string[] = JSON.parse(namesKey)
     return (p: number) => (p === me ? 'Bạn' : names[p] || `Người chơi ${p + 1}`)
   }, [me, namesKey])
-  const track = useMemo(() => makeTrack(s.seed), [s.seed])
+  const theme = s.fx ? themeOf(s.round, s.rounds) : CLASSIC
+  const track = useMemo(() => makeTrack(s.seed, theme), [s.seed, theme])
   // giữ nguyên mảng khi danh sách không đổi, để phòng cập nhật giữa chặng không làm lại cú nhảy đang dở
   const playersKey = s.players.join()
   const botsKey = s.bots.join()
@@ -70,11 +79,13 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
   const down = useRef(new Set<string>())
   const pops = useRef<Pop[]>([])
   const dust = useRef<Dust[]>([])
+  const moods = useRef<Record<number, number>>({}) // cảm xúc của ghế máy, mỗi máy tự diễn
+  const ropesDone = useRef(new Set<string>())
   const [ver, setVer] = useState(0) // đổi khi vẽ lại phần chữ
   const bump = useCallback(() => setVer((v) => v + 1), [])
 
   const last = useCallback((p: number): RunMsg => (p === me ? mine.current.m : hist.current[p]?.at(-1)) || idle(k), [me, k])
-  /** Vỏ chuối trên làn của ghế o */
+  /** Mọi vật phẩm tác động lên ghế o */
   const laneOf = useCallback(
     (o: number): (Peel & { by: number })[] => players.flatMap((p) => (last(p).k === k ? last(p).p || [] : []).filter((q) => q.o === o).map((q) => ({ ...q, by: p }))),
     [players, last, k],
@@ -90,6 +101,8 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     runs.current = {}
     pops.current = []
     dust.current = []
+    moods.current = {}
+    ropesDone.current.clear()
     rerun()
     const off = onRuns((all) => {
       for (const [key, m] of Object.entries(all)) {
@@ -139,7 +152,9 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         say(me, 'Quá đà!', '#ffb3a7')
       } else {
         sfx.plop()
-        if (m.c === 2 || m.c === 5) say(me, `Đúng nhịp ×${m.c}`, '#ffe07a')
+        if (m.o === ROPED) return bump()
+        if (m.d > REACH_MAX) sfx.whoosh()
+        else if (m.c === 2 || m.c === 5) say(me, `Đúng nhịp ×${m.c}`, '#ffe07a')
       }
       bump()
     },
@@ -173,40 +188,65 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     (e: number) => new Map(players.map((p) => [p, finishMs(showing(p, e).m) ? TRACK + 9 : poseAt(track, showing(p, e).m, showing(p, e).e).x])),
     [players, showing, track],
   )
-  /** Ném từ ghế p: trả vỏ chuối mới, null nếu không có ai để ném */
+  /** Dùng món kind từ ghế p; null nếu không có ai để nhắm */
   const aim = useCallback(
-    (p: number, e: number): Peel | null => {
+    (p: number, e: number, kind: number): Peel | null => {
+      const t = Math.round(e)
       const xs = spots(e)
+      if (kind === SHIELD) return { o: p, x: 0, t, w: kind }
+      if (kind === ROCKET) return { o: p, x: rocketD(Math.min(TRACK, Math.max(...xs.values())) - xs.get(p)!), t, w: kind }
       for (;;) {
         const o = throwTarget(p, xs)
         if (o < 0) return null
+        if (kind === ROPE) return { o, x: 0, t, w: kind }
         const m = bots.includes(o) ? showing(o, e).m : last(o)
         const x = m.o === FINISH ? null : dropSpot(track, laneOf(o), m.x + m.d)
-        if (x !== null) return { o, x, t: Math.round(e) }
+        if (x !== null) return { o, x, t }
         xs.delete(o)
       }
     },
     [spots, bots, showing, last, track, laneOf],
   )
-  const toss = useCallback(() => {
+  /** Số món dùng được lúc này: giỏ đang bay tới thì chưa tính */
+  const stock = useCallback((m: RunMsg, e: number) => ammo(m) - (e < landAt(m) && basketAt(track, m) >= 0 ? 1 : 0), [track])
+  const fire = useCallback(() => {
     if (!live || me < 0) return
     const e = getNow() - k
     const r = mine.current
-    if (e < 0 || bananas(r.m) < 1) return
-    const q = aim(me, e)
-    if (!q) return say(me, 'Không còn ai để ném')
+    if (e < 0 || stock(r.m, e) < 1) return
+    const q = aim(me, e, itemOf(track, s.seed, me, r.m))
+    if (!q) return say(me, 'Không còn ai để nhắm')
     r.m = { ...r.m, p: [...(r.m.p || []), q] }
-    sendRun(me, r.m)
-    sfx.roll()
+    if (q.w === ROCKET) commit(rocket(r, e, track, laneOf(me), q.x))
+    else {
+      sendRun(me, r.m)
+      if (q.w === SHIELD) sfx.turn()
+      else if (q.w === ROPE) sfx.whoosh()
+      else sfx.roll()
+    }
     rerun()
     bump()
-  }, [live, me, getNow, k, aim, sendRun, rerun, bump, say])
+  }, [live, me, getNow, k, s.seed, stock, aim, commit, track, laneOf, sendRun, rerun, bump, say])
+  const emoted = useRef(0)
+  const emote = useCallback(
+    (id: number) => {
+      const e = getNow() - k
+      if (!live || !s.fx || me < 0 || e < 0 || performance.now() - emoted.current < 500) return
+      emoted.current = performance.now()
+      const r = mine.current
+      r.m = { ...r.m, e: emoteMsg(id, e) }
+      sendRun(me, r.m)
+      sfx.step()
+    },
+    [live, me, getNow, k, s.fx, sendRun],
+  )
 
   useEffect(() => {
     if (me < 0) return
     const kd = (e: KeyboardEvent) => {
       const jump = JUMP.has(e.code)
-      if ((!jump && !THROW.has(e.code)) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
+      const mood = /^(Digit|Numpad)[1-4]$/.test(e.code) ? +e.code.slice(-1) : 0
+      if ((!jump && !mood && !THROW.has(e.code)) || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
       if (!live) {
         // giữa hai chặng nhiều người còn đang nhấn phím: chặn cuộn trang, trừ khi đang chọn một nút
         if (jump && !(e.target instanceof HTMLElement && e.target.closest('button, a, summary'))) e.preventDefault()
@@ -215,7 +255,8 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       e.preventDefault()
       if (e.repeat) return
       if (jump) hold(e.code)
-      else toss()
+      else if (mood) emote(mood - 1)
+      else fire()
     }
     const ku = (e: KeyboardEvent) => {
       if (!down.current.has(e.code)) return
@@ -231,7 +272,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       window.removeEventListener('keyup', ku)
       window.removeEventListener('blur', off)
     }
-  }, [me, live, hold, let_, toss, cancel])
+  }, [me, live, hold, let_, fire, emote, cancel])
 
   const pad = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -291,17 +332,32 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     const seen: Record<number, number> = {} // cú đáp đã làm hiệu ứng của từng ghế
     let prev = performance.now()
 
-    const land = (p: number, m: RunMsg) => {
+    const land = (p: number, m: RunMsg, e: number) => {
       const x = m.x + m.d
       const n = m.o === MUD ? 12 : 6
       for (let i = 0; i < n; i++) dust.current.push({ x, seat: p, vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * (m.o === MUD ? 3.2 : 1.4), at: performance.now(), mud: m.o === MUD })
       if (m.o === MUD) say(p, 'Tõm!', '#e7c39c')
       if (m.o === SLIP) say(p, 'Trượt vỏ chuối!', '#ffe07a')
       if (m.o === TOPPLE && p !== me) say(p, 'Quá đà!', '#ffb3a7')
-      if (basketAt(track, m) >= 0) say(p, p === me ? 'Được vỏ chuối!' : '+1 vỏ chuối', '#ffe07a')
+      if (m.o === PUNCH) say(p, 'Trúng bẫy đấm!', '#ffb3a7')
+      if (m.o === ROPED) say(p, 'Bị kéo lùi!', '#ffb3a7')
+      if (onSpring(track, m)) say(p, 'Bật lò xo!', '#bfe9ff')
+      if (basketAt(track, m) >= 0) {
+        const it = ITEMS[itemAt(track, s.seed, p, m.i - 1)]
+        say(p, `${it.icon} ${it.name}!`, '#ffe07a')
+      }
+      // máy cũng biết khóc cười: ai bị phá thì khóc, máy vừa phá được người khác thì cười
+      if (m.o === SLIP || m.o === ROPED || m.o === PUNCH) {
+        const now = e - LAG / 2
+        if (bots.includes(p) && Math.random() < 0.5) moods.current[p] = emoteMsg(m.o === ROPED ? 2 : 1, now)
+        const by = m.o === PUNCH ? undefined : laneOf(p).filter((q) => (m.o === ROPED ? q.w === ROPE : !q.w && Math.abs(q.x - x) < 0.5)).at(-1)?.by
+        if (by !== undefined && bots.includes(by)) moods.current[by] = emoteMsg(0, now)
+        if (by === me && p !== me) sfx.giggle()
+      }
       if (m.o === FINISH) say(p, 'Về đích!', '#c9f7b8')
       if (p !== me) return
       if (m.o === MUD || m.o === SLIP) sfx.splash()
+      else if (m.o === PUNCH || m.o === ROPED) sfx.kick()
       else if (m.o === FINISH) sfx.win()
       else if (basketAt(track, m) >= 0) sfx.home()
       else sfx.step()
@@ -314,6 +370,8 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       const e = clock()
       const r = mine.current
       if (live && me >= 0) {
+        const sprung = bounce(r, e, track, laneOf(me))
+        if (sprung) commit(sprung)
         const fell = overheld(r, e, track, laneOf(me))
         if (fell) commit(fell)
       }
@@ -324,7 +382,25 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         if (!(p in seen)) seen[p] = v.m.n
         if (v.m.n > seen[p] && v.e >= landAt(v.m)) {
           seen[p] = v.m.n
-          land(p, v.m)
+          land(p, v.m, e)
+        }
+      }
+      // dây kéo tới nơi: đang bay thì né được
+      if (live) for (const p of players) {
+        for (const q of laneOf(p)) {
+          const id = q.by + ':' + q.t
+          if (q.w !== ROPE || e < q.t + ROPE_MS || ropesDone.current.has(id)) continue
+          ropesDone.current.add(id)
+          const v = show.get(p)!
+          if (e > q.t + ROPE_MS + 1500 || v.m.o === FINISH) continue
+          if (shielded(laneOf(p), q.t + ROPE_MS)) say(p, 'Khiên chặn được!', '#bfe9ff')
+          else if (v.pose.st === 'air') {
+            say(p, 'Né được!', '#c9f7b8')
+            if (p === me) sfx.home()
+          } else if (p === me) {
+            const hit = roped(r, e, laneOf(me), track)
+            if (hit) commit(hit)
+          }
         }
       }
 
@@ -348,7 +424,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       const X = (x: number) => (x - cam) * m
 
       const cheer = [...show.values()].some((v) => v.m.o === FINISH) ? 1 : 0
-      backdrop(c, W, top - 4, cam, m, calm ? 0 : pt, cheer)
+      backdrop(c, W, top - 4, cam, m, calm ? 0 : pt, cheer, SKIES[Math.max(0, theme)])
       // đường đua
       c.fillStyle = '#79b95a'
       c.fillRect(0, top - 5, W, H)
@@ -408,6 +484,18 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
           mudPatch(c, (b - a) * m, laneH * 0.27, calm ? 0 : pt, i + j)
           c.restore()
         })
+        const v = show.get(lanes[i])!
+        for (const x of track.springs) {
+          if (!inView(x)) continue
+          // vừa bật ai đi thì lò xo rung thêm một lúc
+          const since = v.m.d > REACH_MAX && Math.abs(v.m.x - x) < SPRING_R ? v.pose.u : 1
+          springPad(c, X(x), y, size(i), since < 0.6 ? Math.cos(since * 26) * (0.6 - since) : 0)
+        }
+        for (const x of track.traps) {
+          if (!inView(x)) continue
+          const hit = v.m.o === PUNCH && v.pose.st === 'down' && Math.abs(v.m.x + v.m.d - x) < 0.5
+          fistTrap(c, X(x), y, size(i), hit ? Math.max(0, 1 - v.pose.since / 600) : 0, calm ? 0 : pt)
+        }
       })
 
       // điểm sẽ đáp của mình
@@ -415,9 +503,9 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       if (pw >= 0) {
         const from = restX(track, r.m)
         const d = reach(pw)
-        const o = outcome(track, laneOf(me), from, d)
+        const o = outcome(track, laneOf(me), from, d, e + 300 + 80 * d)
         const over = pw > 1.02
-        const color = over || o === MUD || o === SLIP ? '#e2341f' : track.baskets.some((b) => Math.abs(b - from - d) < 0.5) ? '#f0a500' : '#1f9a4c'
+        const color = over || (o !== HOP && o !== FINISH) ? '#e2341f' : track.springs.some((b) => Math.abs(b - from - d) < SPRING_R) ? '#1f7fd1' : track.baskets.some((b) => Math.abs(b - from - d) < 0.5) ? '#f0a500' : '#1f9a4c'
         const y = feet(n - 1)
         c.strokeStyle = color
         c.lineWidth = 3
@@ -450,6 +538,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
           c.restore()
         }
         for (const q of laneOf(p)) {
+          if (q.w) continue
           const age = e - q.t
           if (age < FLY_MS) {
             if (age >= 0) flying.push([q, i, age / FLY_MS])
@@ -476,7 +565,10 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
 
         const px = X(x0)
         const place = s.last.rank.indexOf(p)
-        const h = pose.st === 'air' ? 4 * pose.u * (1 - pose.u) * (26 + 15 * msg.d) * k2 : 0
+        const fling = pose.st === 'air' && msg.d > REACH_MAX
+        const knock = (msg.o === PUNCH || msg.o === ROPED) && pose.st === 'down'
+        const ku = knock ? Math.min(1, pose.since / 350) : 1
+        const h = (pose.st === 'air' ? 4 * pose.u * (1 - pose.u) * Math.min(96, 26 + 15 * msg.d) : 4 * ku * (1 - ku) * 30) * k2
         const cp: CritterPose = { squash: 0, tilt: 0, face: 'ok', flap: 0, t: pt }
         let sink = 0
         if (pose.st === 'air') {
@@ -489,6 +581,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
           const stop = p === me ? r.ready - landAt(r.m) : readyAt(msg) - landAt(msg)
           const up = Math.max(0, 1 - (stop - pose.since) / 200)
           cp.tilt = 1.45 * f * (1 - up) + (p === me && down.current.size ? Math.sin(pt / 40) * 0.1 : 0)
+          if (knock) cp.tilt *= -1
           cp.face = 'dizzy'
         } else if (pose.st === 'mud') {
           sink = 1
@@ -514,6 +607,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         c.beginPath()
         c.ellipse(px, y + 2, Math.max(0, 27 - h * 0.12) * k2, 6.5 * k2, 0, 0, 7)
         c.fill()
+        if (fling) trail(c, px, y - h - 42 * k2, k2, pt, !track.springs.some((q) => Math.abs(q - msg.x) < SPRING_R))
         c.save()
         c.globalAlpha = live && absent.includes(p) ? 0.4 : 1
         if (sink > 0) {
@@ -525,6 +619,8 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         c.scale(k2, k2)
         critter(c, p, cp)
         c.restore()
+        const guard = live ? laneOf(p).find((q) => q.w === SHIELD && e >= q.t && e < q.t + SHIELD_MS) : undefined
+        if (guard) shield(c, px, y - h - 50 * k2, k2, calm ? 0 : pt, guard.t + SHIELD_MS - e)
 
         // tên trên đầu
         if (inView(x0, 0.5)) {
@@ -542,6 +638,19 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
           c.stroke()
           c.fillStyle = '#fff'
           c.fillText(label, px, ly + 0.5)
+          const mood = live ? emoteAt(bots.includes(p) ? moods.current[p] : last(p).e, e) : ''
+          if (mood) {
+            const by = y - h - 78 * k2
+            const bx = px + 48 * k2
+            c.fillStyle = '#fff'
+            c.beginPath()
+            c.arc(bx, by, 17 * k2, 0, 7)
+            c.fill()
+            c.stroke()
+            c.font = `${21 * k2}px system-ui, sans-serif`
+            c.fillStyle = INK
+            c.fillText(mood, bx, by + 1.5 * k2)
+          }
         } else if (live && e > 0) {
           // ngoài khung hình: mũi tên kèm khoảng cách
           const right = x0 > cam
@@ -568,6 +677,23 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         const y = feet(j) + (feet(i) - feet(j)) * u - 60 * K * (1 - u) - 4 * u * (1 - u) * 70 * K
         peel(c, K * 1.15, x, y, u * 9)
       }
+
+      // dây kéo: bay tới rồi căng ra lúc lôi được
+      if (live) lanes.forEach((p, i) => {
+        for (const q of laneOf(p)) {
+          const age = e - q.t
+          if (q.w !== ROPE || age < 0 || age > ROPE_MS + 420) continue
+          const j = lanes.indexOf(q.by)
+          const a = show.get(q.by)!.pose.x
+          const v = show.get(p)!
+          const caught = v.m.o === ROPED && v.pose.st === 'down'
+          if (age > ROPE_MS && !caught) continue
+          const u = Math.min(1, age / ROPE_MS)
+          const ax = X(Math.min(TRACK + 1, a))
+          const ay = feet(j) - 46 * size(j)
+          rope(c, ax, ay, ax + (X(v.pose.x) - ax) * u, ay + (feet(i) - 40 * size(i) - ay) * u, K, caught ? 0 : 1 - u * 0.5, pt)
+        }
+      })
 
       // thanh đà cạnh mình
       if (pw >= 0) {
@@ -638,9 +764,9 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
-  }, [s, live, me, track, clock, showing, laneOf, commit, say, bump, name, absent])
+  }, [s, live, me, players, bots, track, theme, clock, showing, laneOf, last, commit, say, bump, name, absent])
 
-  // ---- máy điều khiển: ném thay ghế máy
+  // ---- máy điều khiển: dùng vật phẩm thay ghế máy
   useEffect(() => {
     if (!live || !driver || el < 0) return
     for (const b of bots) {
@@ -650,14 +776,14 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       if (cur.o === FINISH || thrown.length >= cur.i) continue
       const got = runs.current[b].find((m) => m.i > thrown.length)!
       if (el < landAt(got) + 1200 + hash(s.seed, 700 + b * 9 + thrown.length) * 3500) continue
-      const q = aim(b, el)
+      const q = aim(b, el, itemAt(track, s.seed, b, thrown.length))
       if (!q) continue
       const m: RunMsg = { ...idle(k), n: thrown.length + 1, p: [...thrown, q] }
       ;(hist.current[b] ||= []).push(m)
       sendRun(b, m)
       rerun()
     }
-  }, [now, live, driver, el, bots, s.seed, k, aim, sendRun, rerun])
+  }, [now, live, driver, el, bots, track, s.seed, k, aim, sendRun, rerun])
 
   // ---- chốt chặng: máy điều khiển làm ngay, máy khác dự phòng sau vài giây
   const ended = useRef(0)
@@ -699,23 +825,32 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
   // ---- chữ
   void ver
   const myMsg = me >= 0 ? mine.current.m : null
-  const ammo = myMsg && live ? bananas(myMsg) : 0
-  const target = ammo > 0 && racing ? aim(me, el)?.o ?? -1 : -1
+  const have = myMsg && live ? stock(myMsg, el) : 0
+  const kind = have > 0 ? itemOf(track, s.seed, me, myMsg!) : -1
+  const target = have > 0 && racing ? aim(me, el, kind)?.o ?? -1 : -1
+  const item = ITEMS[kind]
+  // dây kéo đang bay về phía mình
+  const danger = racing && me >= 0 && !amOut ? laneOf(me).find((q) => q.w === ROPE && el < q.t + ROPE_MS) : undefined
   const firstIn = live ? Math.min(...players.map((p) => finishMs(bots.includes(p) ? showing(p, el).m : last(p))).filter((v) => v > 0 && v <= el), Infinity) : Infinity
   const left = Number.isFinite(firstIn) ? Math.max(0, Math.ceil((firstIn + LAST_MS - el) / 1000)) : -1
   let title = ''
-  if (count > 0) title = count > 3 ? `Chặng ${s.round}/${s.rounds}` : String(count)
+  if (count > 0) title = count > 3 ? (s.fx ? `Chặng ${s.round}: ${THEMES[theme].name}` : `Chặng ${s.round}/${s.rounds}`) : String(count)
   else if (racing && el < 900) title = 'NHẢY!'
+  else if (danger) title = `${name(danger.by)} quăng dây! Nhảy lên để né!`
   else if (racing && left >= 0 && !amOut && me >= 0) title = `Còn ${left} giây để về đích!`
   const table = s.phase === 'over' ? standings(s) : s.last.rank
   const champ = table[0]
 
   let hint = 'Bạn đang xem trận này.'
   if (me >= 0) {
-    if (amOut) hint = `Bạn về đích sau ${secs(finishMs(myMsg!))}! Chờ mọi người một chút nhé.`
-    else if (racing && isDown(mine.current, el)) hint = 'Nhấn liên tiếp vài cái để vùng dậy nhanh hơn!'
-    else if (ammo > 0) hint = target >= 0 ? `Có vỏ chuối! Ném xuống trước mặt ${name(target)} đi.` : 'Có vỏ chuối, chờ có người để ném.'
-    else hint = 'Vòng tròn là chỗ sẽ đáp xuống. Xanh: an toàn. Đỏ: sa bùn, trượt hoặc quá đà.'
+    if (racing && !amOut && isDown(mine.current, el)) hint = 'Nhấn vài cái để vùng dậy nhanh hơn!'
+    else if (kind === BANANA) hint = target >= 0 ? `Có vỏ chuối! Ném xuống trước mặt ${name(target)} đi.` : 'Có vỏ chuối, chờ có người để ném.'
+    else if (kind === ROPE) hint = target >= 0 ? `Có dây kéo! Quăng lúc ${name(target)} đang đứng để lôi lùi 3 mét.` : 'Có dây kéo, chờ có người để kéo.'
+    else if (kind === ROCKET) hint = 'Có pháo! Đốt để bay tới, càng tụt lại càng bay xa.'
+    else if (kind === SHIELD) hint = 'Có khiên! Bật lên để 8 giây không sợ bẫy, vỏ chuối, dây kéo.'
+    else if (amOut) hint = `Bạn về đích sau ${secs(finishMs(myMsg!))}! Chờ mọi người một chút nhé.`
+    else if (!s.fx) hint = 'Vòng tròn là chỗ sẽ đáp xuống. Xanh: an toàn. Đỏ: sa bùn, trượt hoặc quá đà.'
+    else hint = 'Vòng xanh lá: an toàn. Xanh dương: lò xo. Vàng: giỏ quà. Đỏ: sẽ ngã.'
   }
 
   return (
@@ -754,8 +889,17 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
           onPointerUp={(e) => let_('m' + e.pointerId)}
           onLostPointerCapture={(e) => cancel('m' + e.pointerId)}
         />
+        {live && s.fx && me >= 0 && (
+          <div className="bb-moods">
+            {EMOTES.map((q, i) => (
+              <button key={q} type="button" title={`Phím ${i + 1}`} aria-label={`Thả cảm xúc ${q}`} onClick={() => emote(i)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
         {title && (
-          <div key={title} className={`bb-title ${count > 0 && count <= 3 ? 'bb-count' : ''}`} role="status">
+          <div key={title} className={`bb-title ${count > 0 && count <= 3 ? 'bb-count' : danger ? 'bb-danger' : ''}`} role="status">
             {title}
           </div>
         )}
@@ -785,7 +929,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
 
       {(live || me < 0) && s.phase !== 'over' && (
         <div className="bb-ctl">
-          <p className={`bb-hint ${ammo > 0 && target >= 0 ? 'bb-hot' : ''}`}>{hint}</p>
+          <p className={`bb-hint ${have > 0 && target >= 0 ? 'bb-hot' : ''}`}>{hint}</p>
           {me >= 0 && (
             <div ref={pad} className="bb-pad" style={{ '--sc': SEAT_COLORS[me] } as CSSProperties}>
               <button
@@ -814,17 +958,17 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
                 type="button"
                 className="bb-throw"
                 disabled={target < 0}
-                aria-label={target >= 0 ? `Ném vỏ chuối vào ${name(target)}` : 'Ném vỏ chuối'}
+                aria-label={target >= 0 ? `${item.name}: ${item.act}${target === me ? '' : ' ' + name(target)}` : 'Vật phẩm'}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return
                   e.preventDefault()
-                  toss()
+                  fire()
                 }}
                 onContextMenu={(e) => e.preventDefault()}
               >
                 <span>
-                  🍌 {ammo > 1 && `×${ammo}`}
-                  <small>{target >= 0 ? `ném ${name(target)}` : 'nhặt ở giỏ'}</small>
+                  {item?.icon || '🎁'} {have > 1 && `×${have}`}
+                  <small>{target < 0 ? 'nhặt ở giỏ' : target === me ? item.act : `${item.act} ${name(target)}`}</small>
                   <small className="bb-kbd">phím →</small>
                 </span>
               </button>

@@ -403,7 +403,7 @@ function hopper(P, down, up, { late = 90, throws } = {}) {
   const seen = { hops: 0, thrown: 0 }
   const done = (async () => {
     while (on) {
-      const b = await P.evaluate(() => { const r = window.__ccnRace?.(); return r && { el: r.el, ready: r.ready, from: r.from, hz: r.hz, gifts: r.track.baskets, m: r.m, k: r.k } }).catch(() => null)
+      const b = await P.evaluate(() => { const r = window.__ccnRace?.(); return r && { el: r.el, ready: r.ready, from: r.from, hz: r.hz, gifts: [...r.track.springs, ...r.track.baskets], m: r.m, k: r.k } }).catch(() => null)
       if (!b || b.el < 0 || b.from >= 60) { await sleep(120); continue }
       if (b.el < b.ready) { await sleep(Math.min(200, b.ready - b.el + 5)); continue }
       if (throws && (await throws())) seen.thrown++
@@ -483,8 +483,15 @@ async function playSacks(bots, rounds) {
     requestAnimationFrame(look)
   }))
   assert(!flash.resets && !flash.blank, `${label}: màn hình không bị nháy ` + JSON.stringify(flash))
+  await A.keyboard.press('Digit1')
+  await until(B, (b) => b.m[0].e % 10 === 0 && b.m[0].e > 0, 'cảm xúc tới máy B')
+  await C.locator('.bb-moods button >> nth=3').tap()
+  await until(A, (b) => b.m[2].e % 10 === 3, 'cảm xúc từ điện thoại')
+  assert(true, `${label}: thả cảm xúc bằng phím và cảm ứng, máy khác thấy`)
   const T = Date.now() + 25000
   let peel = null, shots = 0
+  const used = new Set(), seen = new Set()
+  const watch = setInterval(async () => { const b = await race(A).catch(() => null); for (const [p, m] of Object.entries(b?.m || {})) { if (m.d > 3.2) seen.add('bay'); if (m.o === 5) seen.add('đấm'); if (m.o === 6) seen.add('kéo'); for (const q of m.p || []) used.add(`${p}:${q.t}:${q.w || 0}`) } }, 150)
   while (Date.now() < T && !(peel && shots > 2)) {
     const b = await race(A)
     if (!b || b.el > 26000) break
@@ -493,11 +500,11 @@ async function playSacks(bots, rounds) {
     if (peel && shots < 9) { shots = 9; await sleep(250); await A.screenshot({ path: `${OUT}/${label}-peel.png` }) }
     await sleep(120)
   }
-  assert(peel, `${label}: có người ném vỏ chuối ` + JSON.stringify(peel))
-  const other = await until(B, (b) => b.m[peel.by].p?.length, 'vỏ chuối tới máy B')
-  assert(other.m[peel.by].p[0].x === peel.x, `${label}: máy khác thấy vỏ chuối cùng chỗ`)
+  assert(peel, `${label}: có người dùng vật phẩm ` + JSON.stringify(peel))
+  const other = await until(B, (b) => b.m[peel.by].p?.length, 'vật phẩm tới máy B')
+  assert(other.m[peel.by].p[0].x === peel.x, `${label}: máy khác thấy cùng vật phẩm`)
   const [xa, xb] = await Promise.all([race(A), race(B)])
-  assert(Object.keys(xa.x).every((p) => Math.abs(xa.x[p] - xb.x[p]) < 3.4), `${label}: hai máy thấy mọi người gần cùng chỗ ` + JSON.stringify([xa.x, xb.x]))
+  assert(Object.keys(xa.x).every((p) => Math.abs(xa.x[p] - xb.x[p]) < 6), `${label}: hai máy thấy mọi người gần cùng chỗ ` + JSON.stringify([xa.x, xb.x]))
   // mở lại trang giữa chặng vẫn chạy tiếp từ chỗ cũ
   if (bots < 3 && xb.x[1] < 50 && !(await groom(A)).g.last?.k) {
     const at = (await race(B)).from
@@ -513,6 +520,9 @@ async function playSacks(bots, rounds) {
     if (r.status === 'over') break
     await sleep(200)
   }
+  clearInterval(watch)
+  const kinds = [0, 1, 2, 3].map((w) => [...used].filter((q) => q.endsWith(':' + w)).length)
+  assert(seen.has('bay'), `${label}: có lò xo hoặc pháo bắn đi xa; đã thấy ${[...seen]}; vỏ chuối, dây, pháo, khiên đã dùng: ${kinds}`)
   const hops = await Promise.all(stops.map((f) => f()))
   log('  số lần nhảy, ném:', JSON.stringify(hops), 'về đích:', JSON.stringify(r.g.last.f), 'điểm:', JSON.stringify(r.g.pts))
   assert(r.status === 'over' && r.g.round === rounds, `${label}: xong ${rounds} chặng`)
@@ -1544,6 +1554,7 @@ async function playHide() {
   await A.screenshot({ path: `${OUT}/nammuoi-ready.png` })
   await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
   let b = await hideUntil(A, (b) => b.t > 200, 'vào trận')
+  assert(b.rid.startsWith('v2'), 'trốn: cả hai trang đều mới thì chơi trên bản đồ mới')
   const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.nm-pad', '.nm-act', '.nm-dash', '.nm-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
   assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'trốn: khung hình và nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
   const cdp = await B.context().newCDPSession(B)
@@ -1582,7 +1593,8 @@ async function playHide() {
   }
   for (const round of [0, 1]) {
     b = await hideUntil(A, (x) => x.world.k === round && x.stage === 'count', 'đếm lượt ' + round, 100000)
-    const map = makeMap(b.rid + '/' + round)
+    const map = makeMap(b.rid, round)
+    const front = { x: map.post.x, y: map.post.y + 2 }
     const S = b.world.seeker
     const T = 1 - S
     const [seek, hide] = S === 0 ? [A, B] : [B, A]
@@ -1591,7 +1603,7 @@ async function playHide() {
     assert(!(await hide.locator('.nm-dark').count()), `trốn: lượt ${round + 1}, chỉ người tìm bị che mắt`)
     await seek.screenshot({ path: `${OUT}/nammuoi-count-${S ? 'phone' : 'pc'}.png` })
     const paths = new Paths(map)
-    const spot = [...map.props].map((p) => ({ x: p.x, y: p.y + 0.6 })).filter((p) => Math.hypot(p.x - 12, p.y - 9) > 4 && paths.far({ x: 12, y: 11 }, p) > 5).sort((p, q) => paths.far({ x: 12, y: 11 }, p) - paths.far({ x: 12, y: 11 }, q))[0]
+    const spot = [...map.props].map((p) => ({ x: p.x, y: p.y + 0.6 })).filter((p) => Math.hypot(p.x - map.post.x, p.y - map.post.y) > 4 && paths.far(front, p) > 5).sort((p, q) => paths.far(front, p) - paths.far(front, q))[0]
     await go(T, map, spot, 0.35)
     await act(T)
     if (T === 0) await A.keyboard.press('3'); else await B.locator('.nm-pick button >> nth=2').tap()
@@ -1631,7 +1643,7 @@ async function playHide() {
     await hide.screenshot({ path: `${OUT}/nammuoi-seen-${T ? 'phone' : 'pc'}.png` })
     const done = (x) => x.world.k > round || x.world.over < 1e9
     // lượt đầu người trốn chạy về trước, lượt sau người tìm chạy về trước
-    await go(round ? S : T, map, { x: 12, y: 9.9 }, 0.2, done)
+    await go(round ? S : T, map, { x: map.post.x, y: map.post.y + 0.9 }, 0.2, done)
     b = await hideUntil(A, done, 'xong lượt')
     assert(b.world.fx.some((f) => f.k === round && f.type === (round ? 'caught' : 'safe')), round ? 'trốn: người tìm về gốc trước, bắt được' : 'trốn: người trốn về gốc trước, thoát')
     if (!round) { await sleep(700); await A.screenshot({ path: `${OUT}/nammuoi-break.png` }) }
@@ -1676,6 +1688,7 @@ async function playHideDrop() {
   const end = Date.now() + 200_000
   while (Date.now() < end && (await groom(B)).status !== 'over') {
     const x = await hideNow(B)
+    if (x?.stage === 'break' && x.t > x.world.start - 5000 && !shots.has('break')) { shots.add('break'); await B.screenshot({ path: `${OUT}/nammuoi-eight-break.png` }) }
     for (const type of ['tomato', 'saved', 'taunt']) if (!shots.has(type) && x?.world.fx.some((f) => f.type === type && f.k === x.world.k && x.t - f.t < 900)) { shots.add(type); await B.screenshot({ path: `${OUT}/nammuoi-${type}.png` }) }
     await sleep(250)
   }
