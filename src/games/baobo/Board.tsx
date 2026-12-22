@@ -50,7 +50,12 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
   const k = live ? s.t0 : s.last.k
   const el = now - s.t0
   const racing = live && el >= 0
-  const name = useCallback((p: number) => (p === me ? 'Bạn' : seats[p]?.name || `Người chơi ${p + 1}`), [me, seats])
+  // seats là mảng mới sau mỗi lần phòng vẽ lại (4 lần mỗi giây), nên chỉ theo dõi các tên bên trong
+  const namesKey = JSON.stringify(seats.map((q) => q?.name || ''))
+  const name = useMemo(() => {
+    const names: string[] = JSON.parse(namesKey)
+    return (p: number) => (p === me ? 'Bạn' : names[p] || `Người chơi ${p + 1}`)
+  }, [me, namesKey])
   const track = useMemo(() => makeTrack(s.seed), [s.seed])
   // giữ nguyên mảng khi danh sách không đổi, để phòng cập nhật giữa chặng không làm lại cú nhảy đang dở
   const playersKey = s.players.join()
@@ -253,6 +258,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
 
   // ---- vẽ
   const cv = useRef<HTMLCanvasElement>(null)
+  const camera = useRef(NaN) // mét ở mép trái khung hình
   const jumpBtn = useRef<HTMLButtonElement>(null)
   const prog = useRef<(HTMLElement | null)[]>([])
   useEffect(() => {
@@ -267,18 +273,22 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       W = r.width
       H = r.height
-      canvas.width = Math.round(W * dpr)
-      canvas.height = Math.round(H * dpr)
+      // gán lại kích thước là xoá trắng khung vẽ, nên chỉ gán khi đổi thật
+      const w = Math.round(W * dpr)
+      const h = Math.round(H * dpr)
+      const same = canvas.width === w && canvas.height === h
+      if (!same) {
+        canvas.width = w
+        canvas.height = h
+      }
       c.setTransform(dpr, 0, 0, dpr, 0, 0)
+      return !same
     }
     size()
-    const ro = new ResizeObserver(size)
-    ro.observe(canvas)
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
     // làn của mình nằm gần người xem nhất
     const lanes = [...players.filter((p) => p !== me), ...(me >= 0 ? [me] : [])]
     const seen: Record<number, number> = {} // cú đáp đã làm hiệu ứng của từng ghế
-    let cam = NaN
     let prev = performance.now()
 
     const land = (p: number, m: RunMsg) => {
@@ -299,7 +309,6 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
     }
 
     const draw = (pt: number) => {
-      raf = requestAnimationFrame(draw)
       const dt = Math.min(0.1, Math.max(0, (pt - prev) / 1000))
       prev = pt
       const e = clock()
@@ -333,7 +342,9 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       const lead = me >= 0 ? show.get(me)!.pose.x : Math.max(...[...show.values()].map((v) => v.pose.x))
       const view = W / m
       const want = Math.min(lead - view * 0.27, TRACK + 3.4 - view)
-      cam = Number.isNaN(cam) || Math.abs(want - cam) > 12 ? want : cam + (want - cam) * (1 - Math.exp(-dt * 6))
+      const old = camera.current
+      const cam = Number.isNaN(old) || Math.abs(want - old) > 12 ? want : old + (want - old) * (1 - Math.exp(-dt * 6))
+      camera.current = cam
       const X = (x: number) => (x - cam) * m
 
       const cheer = [...show.values()].some((v) => v.m.o === FINISH) ? 1 : 0
@@ -501,7 +512,7 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         }
         c.fillStyle = 'rgba(58,36,18,.24)'
         c.beginPath()
-        c.ellipse(px, y + 2, (27 - h * 0.12) * k2, 6.5 * k2, 0, 0, 7)
+        c.ellipse(px, y + 2, Math.max(4, 27 - h * 0.12) * k2, 6.5 * k2, 0, 0, 7)
         c.fill()
         c.save()
         c.globalAlpha = live && absent.includes(p) ? 0.4 : 1
@@ -613,7 +624,16 @@ export function BaoBoBoard({ state: s, seats, mySeat, now, getNow, driver, absen
       jumpBtn.current?.style.setProperty('--p', Math.min(1, Math.max(0, pw / OVER)).toFixed(3))
       jumpBtn.current?.setAttribute('data-zone', pw > 1 ? 'over' : pw > 0.8 ? 'good' : '')
     }
-    raf = requestAnimationFrame(draw)
+    const loop = (pt: number) => {
+      raf = requestAnimationFrame(loop)
+      draw(pt)
+    }
+    raf = requestAnimationFrame(loop)
+    // đổi cỡ thì vẽ lại ngay trong khung hình đó, không để lộ khung trắng
+    const ro = new ResizeObserver(() => {
+      if (size()) draw(performance.now())
+    })
+    ro.observe(canvas)
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()

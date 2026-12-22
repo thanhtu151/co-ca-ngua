@@ -464,6 +464,22 @@ async function playSacks(bots, rounds) {
   await until(A, (b) => b.x[0] > 3 && b.x[1] > 3 && b.x[2] > 3, 'cả ba nhảy được')
   assert(true, `${label}: nhảy được bằng phím cách, chuột và cảm ứng`)
   assert(!(await A.inputValue('.chat-form input')).trim(), `${label}: phím nhảy không lọt vào ô chat`)
+  // khung vẽ không được dựng lại giữa chặng (mỗi lần dựng là một khung hình trắng, mắt thấy nháy), kể cả khi màn hình trống trước lượt vẽ
+  const flash = await A.evaluate(() => new Promise((ok) => {
+    const cv = document.querySelector('.bb-field canvas'), c = cv.getContext('2d')
+    const d = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')
+    let resets = 0, blank = 0, frames = 0
+    Object.defineProperty(cv, 'width', { configurable: true, get: () => d.get.call(cv), set: (v) => (resets++, d.set.call(cv, v)) })
+    const t = performance.now()
+    const look = () => {
+      frames++
+      if (!c.getImageData(5, 5, 1, 1).data[3]) blank++
+      if (performance.now() - t < 2500) requestAnimationFrame(look)
+      else (delete cv.width, ok({ resets, blank, frames }))
+    }
+    requestAnimationFrame(look)
+  }))
+  assert(!flash.resets && !flash.blank, `${label}: màn hình không bị nháy ` + JSON.stringify(flash))
   const T = Date.now() + 25000
   let peel = null, shots = 0
   while (Date.now() < T && !(peel && shots > 2)) {
