@@ -98,3 +98,10 @@ export function summarize(sources: Source[]): Summary {
   const games = new Map([...perGame].map(([k, r]) => [k, tally(r, rooms.filter((x) => x.kind === k && active(x)).length)]))
   return { games, rooms, total: tally(all, rooms.filter(active).length), connections }
 }
+
+/** Luật database chỉ trả lời đúng hay sai, nên đoán lý do hay gặp từ mật khẩu vừa nhập */
+export function whyDenied(password: string): string {
+  if (password.length < 10) return 'Mật khẩu phải từ 10 ký tự. Nếu adminKey trên Firebase ngắn hơn, hãy đặt lại dài hơn.'
+  if (/^[\d.]+$/.test(password)) return 'Mật khẩu toàn số có thể bị Firebase lưu thành kiểu số nên không dùng được. Hãy đặt lại adminKey có cả chữ và số.'
+  return 'Mật khẩu chưa khớp. Kiểm tra trên Firebase: tên khoá đúng là adminKey, nằm ngang hàng với rooms, kiểu string, không có dấu ngoặc kép hay khoảng trắng thừa.'
+}
