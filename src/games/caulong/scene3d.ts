@@ -22,7 +22,7 @@ const STAND_Z = -3.05
 /** Bốn góc sân, lúc chơi luôn phải nằm trong khung hình */
 const CORNERS = [-1, 1].flatMap((s) => [-1, 1].map((q) => [s * (HALF + 0.15), q * (WIDE + 0.1)] as const))
 const TRAIL = 26
-/** Cỡ quả cầu so với mẫu: bằng nửa mặt vợt, màn hình nhỏ thì nhỉnh hơn một chút */
+/** Cỡ quả cầu so với mẫu, màn hình nhỏ thì nhỉnh hơn một chút cho dễ thấy */
 const BIRDIE = { wide: 0.66, small: 0.88 }
 const CONFETTI = 90
 /** Mỗi nấc giảm bớt độ nét và bóng đổ cho máy yếu */
@@ -723,8 +723,8 @@ export class Court3D {
       pos.setXYZ(i * 2, q.x + d.x, q.y + d.y, q.z + d.z)
       pos.setXYZ(i * 2 + 1, q.x - d.x, q.y - d.y, q.z - d.z)
       if (hot) c.setRGB(1, 0.12 + k * 0.45, 0.02)
-      else c.set('#fff0a0')
-      for (const o of [0, 1]) col.setXYZW(i * 2 + o, c.r, c.g, c.b, k * (smash ? 0.95 : 0.8))
+      else c.set('#ffffff')
+      for (const o of [0, 1]) col.setXYZW(i * 2 + o, c.r, c.g, c.b, k * (smash ? 0.95 : 0.9))
     })
     pos.needsUpdate = col.needsUpdate = true
     this.trail.geometry.setDrawRange(0, (n - 1) * 6)
