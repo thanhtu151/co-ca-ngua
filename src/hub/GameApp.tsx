@@ -14,6 +14,7 @@ import { botWait as oqWait, oanquan, type OQAction, type OQState } from '../game
 import { OanQuanBoard } from '../games/oanquan/Board'
 import { HoMot, HoMotBoard, botWait as hmWait, type HMAction, type HMState } from '../games/homot'
 import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
+import { ThemeButton } from '../ThemeButton'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
 import { HOMOT_CALL } from '../games/homot/name'
@@ -705,6 +706,7 @@ function GameHome(props: {
   return (
     <div className="home gh-home" style={{ ['--gc' as string]: info.color }}>
       <Bunting />
+      <ThemeButton corner />
       <div className="home-card">
         <div className="gh-hero" aria-hidden>
           <span>{info.emoji}</span>
@@ -1431,18 +1433,21 @@ function GameRoomView({
             Mã phòng <b>{code}</b>
           </span>
         </div>
-        <button
-          className="btn sm"
-          onClick={() => {
-            navigator.clipboard?.writeText(link).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-            setTimeout(() => setCopied(false), 1800)
-          }}
-        >
-          {copied ? 'Đã chép link' : 'Mời bạn'}
-        </button>
+        <div className="tools">
+          <ThemeButton />
+          <button
+            className="btn sm"
+            onClick={() => {
+              navigator.clipboard?.writeText(link).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              )
+              setTimeout(() => setCopied(false), 1800)
+            }}
+          >
+            {copied ? 'Đã chép link' : 'Mời bạn'}
+          </button>
+        </div>
       </header>
 
       {lobby ? (

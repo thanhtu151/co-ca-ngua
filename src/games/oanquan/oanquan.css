@@ -1,28 +1,31 @@
 /* ---------- Ô ăn quan ---------- */
-.oq-wrap { width: min(560px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; color: var(--ink, #3a2a14); }
+.oq-wrap { width: min(560px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; color: var(--ink, var(--ink)); }
 .oq-wrap.oq-2p { width: min(680px, 100%); }
 
 .oq-scores { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .oq-chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
-  padding: 5px 10px; border-radius: 999px; background: #fffaf0;
-  border: 2px solid var(--ink, #3a2a14); box-shadow: 0 2px 0 var(--ink, #3a2a14);
+  padding: 5px 10px; border-radius: 999px; background: var(--card);
+  border: 2px solid var(--edge); box-shadow: 0 2px 0 var(--drop);
   font-size: .9rem; max-width: 100%;
   transition: transform .15s, background .15s;
 }
-.oq-chip .oq-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 2px solid var(--ink, #3a2a14); flex: none; }
+.oq-chip .oq-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 2px solid var(--edge); flex: none; }
 .oq-chip .oq-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
 .oq-chip .oq-pts { font-size: 1.05rem; min-width: 1.4em; text-align: right; }
 .oq-chip .oq-q { font-size: .72rem; font-weight: 700; color: #23584a; background: #d7efe4; border-radius: 999px; padding: 1px 6px; }
 .oq-chip.oq-me .oq-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-.oq-chip.oq-active { background: color-mix(in srgb, var(--c) 22%, #fff); transform: translateY(-2px); box-shadow: 0 4px 0 var(--ink, #3a2a14); }
+.oq-chip.oq-active { background: color-mix(in srgb, var(--c) 22%, var(--surface)); transform: translateY(-2px); box-shadow: 0 4px 0 var(--drop); }
 
 .oq-status {
   text-align: center; font-weight: 700; padding: 8px 12px; border-radius: 14px;
   background: rgba(255, 255, 255, .6); border: 2px dashed rgba(58, 42, 20, .25);
 }
+:where([data-theme="dark"]) .oq-status { background: rgba(53, 44, 35, .6); }
 .oq-status.oq-mine { background: #fff1cf; border-color: #e2b65a; animation: oq-pulse 1.6s ease-in-out infinite; }
+:where([data-theme="dark"]) .oq-status.oq-mine { background: #41311a; }
 .oq-status.oq-over { background: #e3f5e7; border-color: #3ea65b; border-style: solid; }
+:where([data-theme="dark"]) .oq-status.oq-over { background: #223627; }
 
 .oq-board-box { width: 100%; }
 .oq-svg { display: block; width: 100%; height: auto; overflow: visible; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -60,10 +63,12 @@
 .oq-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .oq-dirbtn { min-height: 48px; font-size: 1rem; }
 .oq-dirbtn:not(:disabled) { background: #fff1cf; }
+:where([data-theme="dark"]) .oq-dirbtn:not(:disabled) { background: #41311a; }
 
-.oq-log { list-style: none; margin: 0; padding: 8px 12px; background: rgba(255, 250, 240, .8); border: 2px solid var(--line, #ecdcbc); border-radius: 14px; font-size: .88rem; line-height: 1.5; }
+.oq-log { list-style: none; margin: 0; padding: 8px 12px; background: rgba(255, 250, 240, .8); border: 2px solid var(--line, var(--line)); border-radius: 14px; font-size: .88rem; line-height: 1.5; }
+:where([data-theme="dark"]) .oq-log { background: rgba(42, 35, 28, .8); }
 .oq-log li:last-child { font-weight: 700; }
-.oq-help { margin: 0; text-align: center; font-size: .8rem; color: var(--muted, #8a7355); }
+.oq-help { margin: 0; text-align: center; font-size: .8rem; color: var(--muted); }
 
 @keyframes oq-glow { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: .35; } }
 @keyframes oq-flash { 0%, 100% { fill: #fff3d9; } 50% { fill: #ffd34d; } }
@@ -78,3 +83,6 @@
   .oq-status.oq-mine, .oq-pickable .oq-hole, .oq-hand-ring { animation: none; }
   .oq-hand { transition: none; }
 }
+
+/* Chế độ tối: bàn gỗ giữ màu thật */
+:where([data-theme="dark"]) .oq-svg { --ink: #3a2a14; --ink-soft: #5a4632; --muted: #8a7355; --cream: #fffaf0; --paper: #fffdf7; --card: #fffaf0; --surface: #fff; --edge: #3a2412; --drop: #3a2412; }

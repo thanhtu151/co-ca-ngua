@@ -1,3 +1,4 @@
+import { ThemeButton } from '../ThemeButton'
 import { useEffect, useState, type FormEvent } from 'react'
 import { GAMES, HUB_PATH } from '../hub/games'
 import { friendlyError, onlineEnabled } from '../net/store'
@@ -60,6 +61,7 @@ export function AdminPage() {
           </p>
         </div>
         <nav>
+          <ThemeButton />
           <a className="btn sm" href={HUB_PATH}>Về sảnh</a>
           <button className="btn sm" onClick={() => lock().then(() => setAttempt((a) => a + 1), () => {})}>Khoá máy này</button>
         </nav>

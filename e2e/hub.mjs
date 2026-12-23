@@ -15,6 +15,7 @@ const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome'
 async function player(name, vp = { width: 1280, height: 860 }, touch = false) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: Number(process.env.DSF) || 1, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   // máy chạy thử không có card hình: sân cầu lông 3D chỉ bật ở nơi cần thử
+  if (process.env.THEME) await ctx.addInitScript((t) => { try { localStorage.setItem('ccn_theme', t) } catch { /* trang trống */ } }, process.env.THEME)
   await ctx.addInitScript(() => { try { if (!localStorage.getItem('ccn_cau_view')) localStorage.setItem('ccn_cau_view', '2d') } catch { /* trang trống */ } })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`))

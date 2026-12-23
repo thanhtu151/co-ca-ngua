@@ -664,9 +664,9 @@ export function BanCungBoard({ state: s, seats, mySeat, now, getNow, onAction }:
           <ul className="bn-news" aria-hidden>
             {news.map((v) => (
               <li key={`${v.by}:${v.n}`}>
-                <b style={{ color: `color-mix(in srgb, ${SEAT_COLORS[v.kind === 'pop' ? v.by : v.to]} 62%, #2b1a0c)` }}>{name(v.kind === 'pop' ? v.by : v.to)}</b>
+                <b style={{ color: `color-mix(in srgb, ${SEAT_COLORS[v.kind === 'pop' ? v.by : v.to]} 62%, var(--ink))` }}>{name(v.kind === 'pop' ? v.by : v.to)}</b>
                 {v.kind === 'pop' ? ' 💥 ' : ' né tên của '}
-                <b style={{ color: `color-mix(in srgb, ${SEAT_COLORS[v.kind === 'pop' ? v.to : v.by]} 62%, #2b1a0c)` }}>{name(v.kind === 'pop' ? v.to : v.by)}</b>
+                <b style={{ color: `color-mix(in srgb, ${SEAT_COLORS[v.kind === 'pop' ? v.to : v.by]} 62%, var(--ink))` }}>{name(v.kind === 'pop' ? v.to : v.by)}</b>
               </li>
             ))}
           </ul>

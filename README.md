@@ -37,6 +37,13 @@ Web cờ cá ngựa kiểu Việt Nam, 2–6 người (bàn 4 người hoặc b�
 - Vercel: **Settings → Deployment Protection → Vercel Authentication / Password Protection** (Password Protection cần gói Pro), hoặc đặt sau VPN/SSO của công ty.
 - `apiKey` của Firebase web không phải bí mật; quyền đọc/ghi do `database.rules.json` quyết định (chỉ cho ghi đúng cấu trúc phòng, giới hạn độ dài).
 
+## Chế độ tối
+Nút 🌙 / ☀️ ở góc trang chủ và trên thanh phòng chờ, nhớ riêng từng máy (`ccn_theme`). Ai chưa bấm thì vẫn thấy màu sáng.
+
+- Màu chung là các biến ở đầu `src/index.css`: `--ink` chữ, `--card` khung, `--surface` nút và ô con, `--edge` viền, `--drop` bóng khối, `--solid` nền đậm chữ trắng, `--on-bright` chữ trên nền vàng. Làm game mới thì dùng các biến này là có sẵn chế độ tối.
+- Màu riêng thì thêm dòng `:where([data-theme="dark"]) .lớp { … }` ngay dưới dòng gốc. Bàn cờ, lá bài, giấy vẽ, canvas giữ màu thật.
+- Thử: `E2E_SCRIPT=e2e/dark.mjs npm run cloud` mở mọi game ở hai cỡ màn hình, chụp ảnh vào `e2e/shots/dark` và báo chữ khó đọc.
+
 ## Trang quản trị
 `/admin` cho biết đang có bao nhiêu người chơi từng game. Đặt mật khẩu một lần: Firebase Console → **Realtime Database → Data** → rê chuột vào dòng gốc, bấm **+**, khoá `adminKey`, kiểu **string**, giá trị là mật khẩu từ 10 ký tự. Mở `/admin`, nhập mật khẩu, máy đó được nhớ. Đổi hoặc xoá `adminKey` thì mọi máy mất quyền ngay. Game nào dùng Firebase riêng (`VITE_FB_<GAME>`) thì đặt cùng `adminKey` ở project đó.
 
