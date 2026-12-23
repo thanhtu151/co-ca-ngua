@@ -2,13 +2,11 @@
 // nên cả sân chỉ tốn vài chục lần vẽ và không phải tải ảnh nào.
 import * as THREE from 'three'
 import { TEAM_COLORS, TEAM_DEEP } from './look'
-import { HALF, NET } from './world'
+import { HALF, LONG2, NET, SHORT, WIDE, WIDE1 } from './world'
 
 const INK = new THREE.Color('#3a2412')
 const SKIN = '#ffd9b3'
 const HAIR = ['#40291a', '#2c1c12', '#6b4226', '#2c1c12']
-/** Nửa bề ngang sân */
-export const WIDE = 2.2
 
 type V3 = [number, number, number]
 interface Put {
@@ -205,9 +203,11 @@ export const makeSplat = () => {
 
 /** Khối sân bãi đứng yên. glow là phần tự sáng: cửa sổ, bóng đèn. */
 export function makeTown() {
-  const k = new Kit()
-  const glow = new Kit()
+  const town = new Kit()
+  const lights = new Kit()
+  let glow = lights
 
+  let k = town
   const house = (x: number, z: number, turn: number, w: number, h: number, wall: string, trim: string, kind: number) => {
     const m = new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, z)
     k.base = glow.base = m
@@ -315,7 +315,18 @@ export function makeTown() {
     k.add(new THREE.CylinderGeometry(0.035, 0.035, NET + 0.05, 8), '#f4efe2', { at: [0, NET / 2, s * (WIDE + 0.1)], ink: 0.02 })
     k.box('#59617a', [0, 0.05, s * (WIDE + 0.16)], [0.42, 0.1, 0.24], { ink: 0.02 })
   }
-  return { town: k.build(), glow: glow.build() }
+  // dãy nhà và tường phía bên kia sân, chỉ thấy khi đứng trong sân nhìn ra
+  k = new Kit()
+  glow = new Kit()
+  x = -13
+  for (let i = 0; x < 12.6; i++) {
+    const w = 2 + ((i * 3) % 5) * 0.15
+    house(x + w / 2, 7.2, Math.PI, w, hs[(i + 3) % 8], ...walls[(i + 4) % 8], i)
+    x += w + 0.12
+  }
+  for (const s of [-1, 1]) house(s * 11.6, 5.6, -s * (Math.PI / 2), 2.4, 3.1, ...walls[s > 0 ? 6 : 3], 1)
+  wall(0, 5.3, 18.4, Math.PI)
+  return { town: town.build(), front: k.build(), glow: lights.build(), frontGlow: glow.build() }
 }
 
 /** Khán giả xóm, chia hai nhóm để nhún xen kẽ */
@@ -371,10 +382,10 @@ export function courtTexture(scale: number) {
   }
   g.strokeRect(-HALF, -WIDE, HALF * 2, WIDE * 2)
   for (const s of [-1, 1]) {
-    line(-HALF, s * (WIDE - 0.36), HALF, s * (WIDE - 0.36))
-    line(s * 1.55, -WIDE, s * 1.55, WIDE)
-    line(s * (HALF - 0.6), -WIDE, s * (HALF - 0.6), WIDE)
-    line(s * 1.55, 0, s * HALF, 0)
+    line(-HALF, s * WIDE1, HALF, s * WIDE1)
+    line(s * SHORT, -WIDE, s * SHORT, WIDE)
+    line(s * LONG2, -WIDE, s * LONG2, WIDE)
+    line(s * SHORT, 0, s * HALF, 0)
   }
   g.strokeStyle = '#3a2412'
   g.lineWidth = 0.08

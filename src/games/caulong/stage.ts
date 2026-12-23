@@ -4,7 +4,8 @@ export interface Actor {
   team: number // 2 = người chờ sân chưa chọn đội
   x: number
   up: number // đang nhảy cao bao nhiêu
-  lane: number // đánh đôi: đứng lệch trước, sau
+  lane: number // sân vẽ phẳng: đứng lệch trước, sau
+  z: number // luật sân thật: chỗ đứng theo bề ngang
   face: number // 1 nhìn sang phải, -1 sang trái
   run: number // pha chân, 0 = đứng
   swing: number // vung vợt 0..1, -1 = không vung
@@ -23,6 +24,7 @@ export interface Ball {
   by: number // ghế đánh
   x: number
   y: number
+  z: number
   ang: number
   q: number // bay được mấy phần đường, 0..1
   moving: boolean
@@ -30,9 +32,11 @@ export interface Ball {
   smash: boolean
   x0: number // chỗ vợt chạm cầu
   y0: number
+  z0: number
   age: number
   text: string
   land: number
+  side: number // z chỗ rơi
 }
 export interface FunView {
   id: string
@@ -55,8 +59,13 @@ export interface Stage {
   actors: Actor[]
   fans: Actor[]
   ball: Ball | null
-  trail: { x: number; y: number }[]
-  mark: { x: number; color: string } | null
+  trail: { x: number; y: number; z: number }[]
+  mark: { x: number; z: number; color: string } | null
+  real: boolean // luật sân thật: z trong khung hình là thật, không phải trang trí
+  wide: number // biên dọc đang dùng
+  box: { x: [number, number]; z: [number, number] } | null // ô phải giao cầu vào
+  /** Chỉ đường cho người chơi: x sang phải, y lên trên theo màn hình; hit = cầu đã vào tầm vợt, at = chỗ treo mũi tên */
+  guide: { x: number; y: number; hit: boolean; at: number } | null
   funs: FunView[]
   joy: number // vừa ghi điểm: 1 giảm về 0
   winner: number // đội thắng trận, -1 = chưa xong
@@ -68,3 +77,6 @@ export interface Spot {
   y: number
   s: number
 }
+
+/** Sân vẽ phẳng: bề ngang sân thật ép lại thành một dải mỏng */
+export const flatLane = (z: number) => 0.06 + z * 0.165
