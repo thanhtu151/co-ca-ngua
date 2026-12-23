@@ -2,7 +2,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { dayOf } from '../src/net/day'
 import type { Node } from '../src/net/tree'
-import { HOUR_SLOTS, SLOT_MS, type HourUse } from '../src/net/usage'
+import { HOUR_SLOTS, SLOT_MS, billSoFar, cycleStart, type HourUse } from '../src/net/usage'
 import type { Env } from './index'
 
 export interface RoomInfo {
@@ -40,6 +40,7 @@ export class Registry extends DurableObject<Env> {
     this.put('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
     this.put('CREATE TABLE IF NOT EXISTS plays (day INTEGER, kind TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, kind)) WITHOUT ROWID')
     this.put('CREATE TABLE IF NOT EXISTS usage (slot INTEGER, kind TEXT, msgs INTEGER NOT NULL, ms INTEGER NOT NULL, peak INTEGER NOT NULL, PRIMARY KEY (slot, kind)) WITHOUT ROWID')
+    this.put('CREATE TABLE IF NOT EXISTS spend (cycle INTEGER, kind TEXT, msgs INTEGER NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (cycle, kind)) WITHOUT ROWID')
     this.put('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID')
   }
 
@@ -69,6 +70,42 @@ export class Registry extends DurableObject<Env> {
       'INSERT INTO usage VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET msgs = msgs + excluded.msgs, ms = ms + excluded.ms, peak = MAX(peak, excluded.peak)',
       slot, kind, msgs, Math.round(ms), Math.max(peak, most),
     )
+    this.spend(kind, msgs, Math.round(ms))
+  }
+
+  /** Cộng dồn theo kỳ hoá đơn, rồi xem đã chạm ngưỡng tự tắt chưa */
+  private spend(kind: string, msgs: number, ms: number) {
+    const cycle = cycleStart(Date.now())
+    const sql = this.ctx.storage.sql
+    // lần đầu trong kỳ: lấy cả số đã đo từ trước (gồm luôn lần báo này)
+    if (!sql.exec('SELECT 1 FROM spend WHERE cycle = ? LIMIT 1', cycle).toArray().length)
+      this.put('INSERT INTO spend SELECT ?, kind, SUM(msgs), SUM(ms) FROM usage WHERE slot >= ? GROUP BY kind', cycle, Math.floor(cycle / SLOT_MS))
+    else this.put('INSERT INTO spend VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET msgs = msgs + excluded.msgs, ms = ms + excluded.ms', cycle, kind, msgs, ms)
+    if (kind === this.env.AUTO_OFF_GAME) this.autoOff(kind)
+  }
+
+  /** Hoá đơn ước tính của kỳ này, tính mọi game */
+  private bill(): number {
+    const now = Date.now()
+    const r = this.ctx.storage.sql.exec<{ msgs: number | null; ms: number | null }>('SELECT SUM(msgs) AS msgs, SUM(ms) AS ms FROM spend WHERE cycle = ?', cycleStart(now)).toArray()[0]
+    return billSoFar(r?.msgs || 0, r?.ms || 0, now)
+  }
+
+  /** Hoá đơn chạm ngưỡng thì tắt game đang đo bằng đúng công tắc riêng của game đó ở trang quản trị */
+  private autoOff(kind: string) {
+    const limit = Number(this.env.AUTO_OFF_USD)
+    const bill = this.bill()
+    if (!(limit > 0) || bill < limit || this.switches().off.includes(kind)) return
+    this.flag('off:' + kind, true)
+    const at = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 19).replace('T', ' ')
+    const line = `TỰ TẮT | ${at} giờ VN | hoá đơn ước tính ${bill.toFixed(4)} USD, chạm ngưỡng ${limit} USD | game ${kind} | phòng mới về Firebase, phòng đang chơi chạy nốt`
+    console.log(line)
+    this.put("INSERT OR REPLACE INTO flags VALUES ('autolog', ?)", line)
+    this.tell(JSON.stringify({ t: 'net', ...this.switches(), auto: this.auto() }))
+  }
+  private auto() {
+    const log = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM flags WHERE k = 'autolog'").toArray()[0]?.v || ''
+    return { usd: Number(this.env.AUTO_OFF_USD) || 0, kind: this.env.AUTO_OFF_GAME || '', bill: this.bill(), log }
   }
 
   private usage(): HourUse[] {
@@ -157,7 +194,7 @@ export class Registry extends DurableObject<Env> {
     for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) rooms[r.code] = JSON.parse(r.info)
     const plays: Record<string, Record<string, number>> = {}
     for (const r of this.ctx.storage.sql.exec<{ day: number; kind: string; n: number }>('SELECT day, kind, n FROM plays')) (plays[r.kind] ||= {})[r.day] = r.n
-    ws.send(JSON.stringify({ t: 'in', token, rooms, plays, ...this.switches(), usage: this.usage() }))
+    ws.send(JSON.stringify({ t: 'in', token, rooms, plays, ...this.switches(), usage: this.usage(), auto: this.auto() }))
   }
 
   /** Người ở ngoài cửa gửi mật khẩu; đúng thì nhận mã nhớ máy rồi nối lại bằng mã đó */
@@ -181,7 +218,7 @@ export class Registry extends DurableObject<Env> {
     } catch {
       return
     }
-    if (m.t === 'usage') return ws.send(JSON.stringify({ t: 'usage', usage: this.usage() }))
+    if (m.t === 'usage') return ws.send(JSON.stringify({ t: 'usage', usage: this.usage(), auto: this.auto() }))
     if (m.t === 'net' && typeof m.fb === 'boolean') this.flag('fb', m.fb)
     else if (m.t === 'off' && typeof m.kind === 'string' && KIND.test(m.kind) && typeof m.off === 'boolean') this.flag('off:' + m.kind, m.off)
     else return

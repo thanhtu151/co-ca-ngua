@@ -458,6 +458,8 @@ export interface CloudAdmin {
   /** các game bị tắt riêng */
   off: string[]
   usage: HourUse[]
+  /** tự tắt theo chi phí: ngưỡng, game, hoá đơn ước tính tới giờ, dòng log lần tắt gần nhất */
+  auto: { usd: number; kind: string; bill: number; log: string } | null
 }
 const TOKEN = 'xg_admin'
 
@@ -501,7 +503,7 @@ function command(x: object) {
 }
 
 export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
-  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {}, plays: {}, fb: false, off: [], usage: [] }
+  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {}, plays: {}, fb: false, off: [], usage: [], auto: null }
   let ws: WebSocket | null = null
   let closed = false
   let tries = 0
@@ -524,12 +526,15 @@ export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
         s.fb = m.fb === true
         s.off = m.off || []
         s.usage = m.usage || []
+        s.auto = m.auto || null
         adminWs = w
       } else if (m.t === 'net') {
         s.fb = m.fb === true
         s.off = m.off || []
+        s.auto = m.auto || s.auto
       } else if (m.t === 'usage') {
         s.usage = m.usage
+        s.auto = m.auto || null
       } else if (m.t === 'play') {
         s.plays = { ...s.plays, [m.kind]: { ...s.plays[m.kind], [m.day]: m.n } }
       } else if (m.t === 'room') {

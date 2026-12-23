@@ -98,7 +98,7 @@ export function AdminPage() {
 
       <PlaysCard plays={live.plays} now={now} partial={live.projects.some((p) => p.name === CLOUD_NAME && p.locked)} />
 
-      {live.fallback !== null && <UsageCard usage={live.usage} now={now} />}
+      {live.fallback !== null && <UsageCard usage={live.usage} now={now} auto={live.auto} />}
 
       <section className="ad-card">
         <h2>Phòng đang có người</h2>
