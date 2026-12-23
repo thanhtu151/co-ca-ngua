@@ -7,10 +7,10 @@ import type { BoardProps } from '../types'
 import { Avatar, Landmark, SEAT_COLORS } from './Art'
 import { BoardMap } from './BoardMap'
 import {
-  BAIL, CARD_MS, DICE_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, rentWhy, result, sellPrice, setsOf, STALL_RENT, stepMs,
+  BAIL, CARD_MS, DICE_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, rentWhy, result, sellPrice, setsOf, STALL_RENT, stepMs, tilesOf,
   takePrice, waiting, worth, type TPAction, type TPState,
 } from './logic'
-import { CARDS, GROUPS, LEVEL_NAMES, TILES, groupTiles, zoneOf } from './map'
+import { CARDS, LEVEL_NAMES, N, groupTiles, zoneOf } from './map'
 import './tiphu.css'
 
 type Act = TPAction extends infer A ? (A extends { now: number } ? Omit<A, 'now'> : never) : never
@@ -85,21 +85,21 @@ const NEWS_MS = 6000
 
 /** Giấy tờ của một ô */
 function Deed({ s, tile, names, onClose }: { s: TPState; tile: number; names: string[]; onClose?: () => void }) {
-  const t = TILES[tile]
+  const tiles = tilesOf(s)
+  const t = tiles[tile]
   const o = s.own[tile]
-  const g = GROUPS[t.g]
-  const zone = zoneOf(tile)
-  const mate = groupTiles(t.g).find((i) => i !== tile)
+  const zone = zoneOf(s.map, tile)
+  const mate = groupTiles(s.map, t.g).find((i) => i !== tile)
   const full = o >= 0 && fullGroup(s, o, t.g)
   return (
     <div className="tp-deed" style={{ '--g': SEAT_COLORS[o] ?? '#C9A46A' } as CSSProperties}>
       <header>
         <svg viewBox="-24 -44 48 50" width={44} height={46} aria-hidden>
-          <Landmark tile={tile} />
+          <Landmark map={s.map} tile={tile} />
         </svg>
         <span>
           <b>{t.name}</b>
-          <small>{zone ? zone.icon + (g ? ' Vùng ' : ' ') + zone.name : 'Ô đặc biệt'}</small>
+          <small>{zone ? zone.icon + (t.k === 'land' ? ' Vùng ' : ' ') + zone.name : 'Ô đặc biệt'}</small>
         </span>
         {onClose && (
           <button className="tp-x" onClick={onClose} aria-label="Đóng">
@@ -118,8 +118,8 @@ function Deed({ s, tile, names, onClose }: { s: TPState; tile: number; names: st
         </ul>
       )}
       <p>
-        {t.k === 'land' && <>Tiền thuê ở trên{full ? ' đã tính đủ vùng' : ''}{isRush(s) ? ' và nhân đôi cao điểm' : ''}. Giá {xu(t.price)}, xây mỗi cấp {xu(buildCost(tile))}. Có thêm {TILES[mate!].name} thì thuê tăng 1,5 lần.</>}
-        {t.k === 'stall' && <>Giá {xu(t.price)}. Thuê {STALL_RENT.slice(1).join(', ')} xu khi chủ có 1, 2 hoặc 3 hàng rong.</>}
+        {t.k === 'land' && <>Tiền thuê ở trên{full ? ' đã tính đủ vùng' : ''}{isRush(s) ? ' và nhân đôi cao điểm' : ''}. Giá {xu(t.price)}, xây mỗi cấp {xu(buildCost(s, tile))}. Có thêm {tiles[mate!].name} thì thuê tăng 1,5 lần.</>}
+        {t.k === 'stall' && <>Giá {xu(t.price)}. Thuê {STALL_RENT.slice(1).join(', ')} xu khi chủ có 1, 2 hoặc 3 {zone?.name.toLowerCase()}.</>}
         {t.k === 'start' && 'Đi qua hoặc dừng ở đây nhận 200 xu lương.'}
         {t.k === 'card' && 'Lật 1 trong 3 thẻ úp.'}
         {t.k === 'tax' && 'Nộp một phần mười số xu đang có vào Hũ Lì Xì.'}
@@ -200,7 +200,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   useEffect(() => {
     const m = s.mv
     if (m.seat < 0 || !m.dir) return
-    const n = m.dir > 0 ? (m.to - m.from + TILES.length) % TILES.length : 2
+    const n = m.dir > 0 ? (m.to - m.from + N) % N : 2
     const ts = Array.from({ length: n }, (_, k) => m.at + (k + 1) * stepMs(n) - getNow()).filter((d) => d > 0).map((d) => setTimeout(() => sfx.step(), d))
     return () => ts.forEach(clearTimeout)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,7 +210,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   const picks = useMemo(() => {
     const out = new Set<number>()
     if (!settled || !myTurn) return out
-    TILES.forEach((_, i) => {
+    tilesOf(s).forEach((_, i) => {
       if (building && canBuild(s, me, i)) out.add(i)
       if (s.phase === 'bus' && i !== s.pos[me]) out.add(i)
       if (s.phase === 'debt' && s.own[i] === me) out.add(i)
@@ -231,19 +231,19 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   })
   const onTap = useCallback((i: number) => tapRef.current(i), [])
 
-  const t = s.tile >= 0 ? TILES[s.tile] : null
+  const t = s.tile >= 0 ? tilesOf(s)[s.tile] : null
   const left = Math.max(0, s.until - now)
   const limit = Math.max(LIMIT[s.phase], 1)
   const duelOn = s.duel.at > 0 && getNow() < s.duel.at + DUEL_MS - 200
   const cardOn = s.card >= 0 && getNow() < s.cardAt + CARD_MS - 200
-  const canAnyBuild = settled && myTurn && s.phase === 'roll' && !s.built && TILES.some((_, i) => canBuild(s, me, i))
+  const canAnyBuild = settled && myTurn && s.phase === 'roll' && !s.built && tilesOf(s).some((_, i) => canBuild(s, me, i))
   const focus = settled && ['buy', 'up', 'auction', 'duel', 'take'].includes(s.phase) ? s.tile : -1
   const tag = (p: number) => <b style={{ color: SEAT_COLORS[p] }}>{names[p]}</b>
   const chips = (list: number[], label: (i: number) => string) => (
     <div className="tp-chips">
       {list.map((i) => (
         <button key={i} onClick={() => onTap(i)} style={{ '--g': SEAT_COLORS[s.own[i]] ?? '#C9A46A' } as CSSProperties}>
-          <b>{zoneOf(i)?.icon} {TILES[i].name}</b>
+          <b>{zoneOf(s.map, i)?.icon} {tilesOf(s)[i].name}</b>
           <small>{label(i)}</small>
         </button>
       ))}
@@ -260,7 +260,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       title = building ? 'Chạm vào ô đất muốn xây' : s.stuck[me] ? 'Bạn đang kẹt xe: đổ đôi mới thoát' : 'Tới lượt bạn. Giữ nút để lắc, thả tay để đổ!'
       body = building ? (
         <>
-          {chips([...picks], (i) => `${LEVEL_NAMES[s.lvl[i] + 1]} · ${xu(buildCost(i))}`)}
+          {chips([...picks], (i) => `${LEVEL_NAMES[s.lvl[i] + 1]} · ${xu(buildCost(s, i))}`)}
           <button className="btn sm" onClick={() => setMode({ build: false, seq: s.seq })}>
             Thôi
           </button>
@@ -300,7 +300,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       body = (
         <>
           <button className="btn primary tp-big" onClick={() => act({ t: 'yes' })}>
-            Xây {LEVEL_NAMES[s.lvl[s.tile] + 1]} · {xu(buildCost(s.tile))} xu
+            Xây {LEVEL_NAMES[s.lvl[s.tile] + 1]} · {xu(buildCost(s, s.tile))} xu
           </button>
           <button className="btn" onClick={() => act({ t: 'no' })}>
             Để sau
@@ -410,7 +410,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
         ))}
       </div>
 
-      <div className={'tp-stage' + (isRush(v) ? ' night' : v.round > v.rounds / 2 ? ' dusk' : '')}>
+      <div className={'tp-stage' + (isRush(v) ? ' night' : v.round > v.rounds / 2 ? ' dusk' : '') + ' m' + s.map}>
         <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} onTap={onTap} follow={narrow && zoom && !picks.size && !over} narrow={narrow} active={s.cur} />
         <div className="tp-round">
           Vòng <b>{v.round}</b>/{v.rounds} · Hũ <b>{xu(v.pot)}</b>

@@ -1,6 +1,7 @@
 // Tranh vẽ riêng của "Tỉ Phú Xuyên Việt": địa danh, nhà cửa, quân cờ. Gốc toạ độ là chân vật, y âm là lên cao.
 import { memo, type ReactNode } from 'react'
 import type { Pt } from './geo'
+import { worldOf } from './map'
 
 /** Độ chéo khi vẽ nhà */
 const CX = 50
@@ -117,6 +118,8 @@ const lantern = (x: number, y: number, c: string) => (
 )
 
 /** Hình địa danh của từng ô, rộng chừng 40, cao chừng 36 */
+/** Ô đặc biệt ở bản đồ nào cũng dùng chung tranh */
+const SPOT_ART: Record<string, number> = { start: 0, jam: 7, pot: 14, bus: 21, tax: 25, card: -1 }
 const LANDMARKS: Record<number, ReactNode> = {
   0: (<><path d="M-16 0V-30M16 0V-30" stroke="#8A5A2B" strokeWidth={4} /><path d="M-22 -26H22L18 -40H-18Z" fill="#E2483D" {...S} /><path d="M-24 -26Q0 -20 24 -26L20 -31Q0 -26 -20 -31Z" fill="#FFD54A" {...S} /><circle cy={-34} r={4} fill="#FFD54A" /></>),
   // Cà Mau: ngọn hải đăng rừng đước
@@ -169,11 +172,18 @@ const CARD_ART = (
   </>
 )
 
-export const Landmark = memo(function Landmark({ tile }: { tile: number }) {
+export const Landmark = memo(function Landmark({ map, tile }: { map: number; tile: number }) {
+  const t = worldOf(map).tiles[tile]
   return (
     <g>
       <ellipse cx={2} cy={1} rx={19} ry={6} fill="rgba(40,25,5,.16)" />
-      {LANDMARKS[tile] ?? CARD_ART}
+      {t.icon ? (
+        <text y={-3} fontSize={33} textAnchor="middle">
+          {t.icon}
+        </text>
+      ) : (
+        LANDMARKS[map ? SPOT_ART[t.k] : tile] ?? CARD_ART
+      )}
     </g>
   )
 })

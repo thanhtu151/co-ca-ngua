@@ -43,7 +43,7 @@ import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
 import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, type BBAction, type BBState } from '../games/baobo'
 import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, allKnow as clAllKnow, knowsKey as clKnowsKey, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
-import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
+import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
@@ -387,7 +387,7 @@ const KINDS: Record<GameKind, KindCfg> = {
     timed: (s) => tpDeadline(s as TPState),
     botEveryMs: 700,
     botDelayMs: 250,
-    defaults: { rounds: DEFAULT_ROUNDS },
+    defaults: { rounds: DEFAULT_ROUNDS, map: 0 },
     rules: (
       <ul>
         <li>Chơi bằng xu ảo, mỗi người có 2.000 xu. Giữ nút để lắc xúc xắc, thả tay để đổ, kết quả hoàn toàn ngẫu nhiên. Đổ đôi được đi tiếp, đổ đôi 3 lần liền thì vào Kẹt Xe.</li>
@@ -1861,6 +1861,25 @@ function GameRoomView({
             )}
             {kind === 'tiphu' && (
               <div className="gh-opts">
+                <label>
+                  Bản đồ
+                  <select
+                    value={Number(room.opts.map || 0)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, map: Number(e.target.value) }
+                        return r
+                      })
+                    }
+                  >
+                    {WORLDS.map((w, i) => (
+                      <option key={w.name} value={i}>
+                        {w.name}: {w.desc}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label>
                   Độ dài ván
                   <select

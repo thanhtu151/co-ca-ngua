@@ -3,8 +3,8 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from '
 import { Countryside, House, Landmark, SEAT_COLORS, Token } from './Art'
 import { CH, COLS, CW, MID, ROWS, VIEW, cell, flat, inTile, standAt, stepTile, type Pt } from './geo'
 import { EMOTES, JUMP_MS, fullGroup, rentOf, stepMs, type Move, type TPState } from './logic'
-import { N, TILES, zoneOf } from './map'
-import { Life, Sky } from './Scenery'
+import { N, worldOf, zoneOf } from './map'
+import { City, Life, Sky, Space } from './Scenery'
 import './life.css'
 
 const BUYABLE = '#FFF6E0'
@@ -13,9 +13,9 @@ const mixDark = (c: string) => `color-mix(in srgb, ${c} 68%, #3a2412)`
 const tint = (c: string) => `color-mix(in srgb, ${c} 58%, #fffaf0)`
 
 /** Một ô: đất chưa ai mua cùng một màu, có chủ thì cả ô mang màu chủ. Vùng nhận ra bằng biểu tượng và tên ở dải trên */
-const TileFace = memo(function TileFace({ i, owner, rent, pick, focus, set, onTap }: { i: number; owner: number; rent: number; set: boolean; pick: boolean; focus: boolean; onTap: (i: number) => void }) {
-  const t = TILES[i]
-  const zone = zoneOf(i)
+const TileFace = memo(function TileFace({ map, i, owner, rent, pick, focus, set, onTap }: { map: number; i: number; owner: number; rent: number; set: boolean; pick: boolean; focus: boolean; onTap: (i: number) => void }) {
+  const t = worldOf(map).tiles[i]
+  const zone = zoneOf(map, i)
   const [x, y] = flat(...cell(i))
   const mid = x + CW / 2
   const c = owner >= 0 ? SEAT_COLORS[owner] : t.price ? '#D9BE8C' : '#A9B4C0'
@@ -266,6 +266,7 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
     return () => cancelAnimationFrame(raf)
   }, [getNow])
 
+  const map = s.map
   const ground = useMemo(() => {
     const [x, y] = flat(0, 0)
     const [w, h] = [COLS * CW, ROWS * CH]
@@ -278,23 +279,30 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
           <rect x={MID.x + 3} y={MID.y + 3} width={MID.w - 6} height={MID.h - 6} rx={14} />
         </clipPath>
         <g clipPath="url(#tp-mid)">
-          <rect x={MID.x} y={MID.y} width={MID.w} height={MID.h} fill="#A9D66B" />
-          <Countryside />
-          <Life calm={calm} />
+          {map === 2 ? (
+            <Space />
+          ) : (
+            <>
+              <rect x={MID.x} y={MID.y} width={MID.w} height={MID.h} fill={map ? '#C5D3A4' : '#A9D66B'} />
+              {map ? <City /> : <Countryside />}
+              <Life calm={calm} rural={!map} />
+            </>
+          )}
           <rect className="tl-shade" x={MID.x} y={MID.y} width={MID.w} height={MID.h} />
-          <Sky />
+          {map !== 2 && <Sky />}
         </g>
       </g>
     )
-  }, [calm])
+  }, [calm, map])
 
-  const order = useMemo(() => TILES.map((_, i) => i).sort((a, b) => cell(a)[1] - cell(b)[1]), [])
+  const tiles = worldOf(s.map).tiles
+  const order = useMemo(() => Array.from({ length: N }, (_, i) => i).sort((a, b) => cell(a)[1] - cell(b)[1]), [])
 
   return (
     <svg ref={svg} className="tp-map" viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} role="img" aria-label="Bàn cờ Tỉ Phú Xuyên Việt">
       {ground}
-      {TILES.map((_, i) => (
-        <TileFace key={i} i={i} owner={s.own[i]} rent={rentOf(s, i)} set={s.own[i] >= 0 && fullGroup(s, s.own[i], TILES[i].g)} pick={picks.has(i)} focus={focus === i} onTap={onTap} />
+      {tiles.map((_, i) => (
+        <TileFace key={i} map={s.map} i={i} owner={s.own[i]} rent={rentOf(s, i)} set={s.own[i] >= 0 && fullGroup(s, s.own[i], tiles[i].g)} pick={picks.has(i)} focus={focus === i} onTap={onTap} />
       ))}
       <g pointerEvents="none">
         {order.map((i) => {
@@ -304,14 +312,14 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
           return (
             <g key={i}>
               <g transform={`translate(${ax} ${ay}) scale(${mine ? 0.66 : 0.8})`}>
-                <g className={MOTION[i]}>
-                  <Landmark tile={i} />
+                <g className={s.map ? 'tl-bob' : MOTION[i]}>
+                  <Landmark map={s.map} tile={i} />
                 </g>
               </g>
               {mine && (
                 <g transform={`translate(${hx} ${hy}) scale(.56)`}>
                   <g key={s.own[i] + '-' + s.lvl[i]} className="tp-rise">
-                    <House lvl={TILES[i].k === 'land' ? s.lvl[i] : 0} seat={s.own[i]} />
+                    <House lvl={tiles[i].k === 'land' ? s.lvl[i] : 0} seat={s.own[i]} />
                   </g>
                 </g>
               )}

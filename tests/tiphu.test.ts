@@ -3,7 +3,7 @@ import {
   BUS_FARE, LIMIT, REVIVE_CASH, SALARY, SETS_TO_WIN, START_CASH, TiPhu, alive, bot, deadline, duelWinner, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
   type TPAction, type TPState,
 } from '../src/games/tiphu/logic'
-import { BUS, N, TILES, groupTiles } from '../src/games/tiphu/map'
+import { N, WORLDS, groupTiles, worldOf } from '../src/games/tiphu/map'
 
 function rng(seed: number) {
   let a = seed >>> 0
@@ -14,6 +14,8 @@ function rng(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+const TILES = worldOf(0).tiles
+const BUS = 21
 const T = 1_000_000
 const fresh = (n = 3, rounds = 12) => TiPhu.newState(Array.from({ length: n }, (_, i) => i), rng(1), { now: T, rounds })
 /** Đi qua Firebase: bỏ mảng rỗng, mảng thành object */
@@ -36,14 +38,14 @@ function check(s: TPState) {
     if (!(s.pos[p] >= 0 && s.pos[p] < N)) bad('vị trí sai')
   }
   s.own.forEach((o, i) => {
-    if (o >= 0 ? s.out[o] || !TILES[i].price : s.lvl[i] !== 0) bad('đất sai ' + i)
+    if (o >= 0 ? s.out[o] || !worldOf(s.map).tiles[i].price : s.lvl[i] !== 0) bad('đất sai ' + i)
   })
   if (s.phase !== 'over' && (!waiting(s).length || s.out[s.cur] || s.until <= 0)) bad('ván kẹt')
 }
 /** Máy chơi trọn ván theo nhịp 500ms như trên phòng thật */
-export function playOut(n: number, seed: number, rounds = 12, lazy: number[] = []) {
+export function playOut(n: number, seed: number, rounds = 12, lazy: number[] = [], map = 0) {
   const r = rng(seed)
-  let s = TiPhu.newState(Array.from({ length: n }, (_, i) => i), r, { now: T, rounds })
+  let s = TiPhu.newState(Array.from({ length: n }, (_, i) => i), r, { now: T, rounds, map })
   let now = T
   let acts = 0
   while (s.phase !== 'over') {
@@ -69,15 +71,23 @@ export function playOut(n: number, seed: number, rounds = 12, lazy: number[] = [
 }
 
 describe('Tỉ Phú Xuyên Việt', () => {
-  it('bàn cờ: 28 ô, 8 vùng mỗi vùng 2 ô', () => {
-    expect(N).toBe(28)
-    for (let g = 0; g < 8; g++) expect(groupTiles(g)).toHaveLength(2)
+  it('bản đồ nào cũng 28 ô, 8 vùng mỗi vùng 2 ô, 3 hàng rong, đủ ô đặc biệt', () => {
+    WORLDS.forEach((w, m) => {
+      expect(w.tiles).toHaveLength(N)
+      expect(w.zones).toHaveLength(8)
+      for (let g = 0; g < 8; g++) expect(groupTiles(m, g)).toHaveLength(2)
+      expect(new Set(w.tiles.filter((t) => t.price).map((t) => t.name)).size).toBe(19)
+      expect(w.tiles[0].k).toBe('start')
+      for (const k of ['jam', 'pot', 'bus', 'tax']) expect(w.tiles.filter((t) => t.k === k)).toHaveLength(1)
+    })
+    expect(TiPhu.newState([0, 1], rng(1), { map: 2 }).map).toBe(2)
+    expect(TiPhu.newState([0, 1], rng(1), { map: 9 }).map).toBe(0)
   })
 
   it('hàng trăm ván máy chơi đều kết thúc, trạng thái luôn hợp lệ', () => {
     for (let seed = 0; seed < 150; seed++) {
       const n = 2 + (seed % 5)
-      const { s } = playOut(n, seed)
+      const { s } = playOut(n, seed, 12, [], seed % WORLDS.length)
       const rank = result(s)!
       expect([...rank].sort()).toEqual([...s.order].sort())
       expect(s.round).toBeLessThanOrEqual(12)

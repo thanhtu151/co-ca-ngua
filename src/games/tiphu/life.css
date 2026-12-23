@@ -28,6 +28,13 @@
 .tl-river { stroke-dasharray: 26 34; animation: tlRiver 3s linear infinite; }
 @keyframes tlRiver { to { stroke-dashoffset: -60; } }
 
+.tl-lamp { animation: tlLamp 4s ease-in-out infinite; }
+@keyframes tlLamp { 50% { opacity: .25; } }
+.tl-star { animation: tlLamp 2.6s ease-in-out infinite; }
+.tl-orbit { animation: tlOrbit 20s linear infinite; }
+.tl-orbit.back { animation-direction: reverse; }
+@keyframes tlOrbit { to { transform: rotate(360deg); } }
+
 /* địa danh: thuyền bè nhấp nhô, đèn lồng đung đưa, hũ lì xì lúc lắc */
 .tl-bob { animation: tlBob 2.8s ease-in-out infinite; }
 @keyframes tlBob { 50% { transform: translateY(-3px) rotate(2deg); } }
@@ -37,6 +44,11 @@
 /* vùng đã gom đủ thì dải màu lấp lánh */
 .tp-set .tp-band { animation: tlSet 1.4s ease-in-out infinite; }
 @keyframes tlSet { 50% { fill: #FFF3B0; } }
+
+/* bản đồ Vũ Trụ */
+.tp-stage.m2 { background: radial-gradient(ellipse at 50% 45%, #4A3C97 0, #231C54 70%); }
+.tp-stage.m2.dusk::before { opacity: 0; }
+.m2 .tl-shade { display: none; }
 
 /* trời đổi theo vòng: ngày, hoàng hôn, đêm cao điểm */
 .tp-stage::before, .tp-stage::after { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 2.5s; pointer-events: none; }

@@ -2323,7 +2323,7 @@ async function playRich() {
   const pages = [A, B, C]
   assert((await groom(A)).seats.filter(Boolean).length === 3, 'tỉ phú: 3 người vào phòng ' + code)
   for (const k of [3, 4, 5]) { await A.locator(`.gh-seat >> nth=${k} >> text=Thêm máy`).click(); await sleep(400) }
-  await A.selectOption('.gh-opts select >> nth=0', '8')
+  await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await A.waitForSelector('.tp-map', { timeout: 10000 })
   await sleep(1800)
@@ -2410,7 +2410,9 @@ async function playRichFull() {
   const [B, C] = others
   const pages = [A, B, C]
   await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
-  await A.selectOption('.gh-opts select >> nth=0', '8')
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(300)
+  await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await A.waitForSelector('.tp-map', { timeout: 10000 })
   const end = Date.now() + 10 * 60000
