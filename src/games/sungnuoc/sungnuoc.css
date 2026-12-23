@@ -91,3 +91,13 @@
   .sn-final li em { order: 1; flex-basis: 100%; text-align: left; font-size: .82rem; }
 }
 @media (prefers-reduced-motion: reduce) { .sn-title, .sn-feed li, .sn-who strong, .sn-low .sn-tank, .sn-pop { animation: none; } }
+
+/* chọn bản đồ ở phòng chờ */
+.sn-maps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.sn-maps button { display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 4px 4px 5px; border-radius: 12px; border: 2.5px solid #ead9b8; background: #fff; color: #2b1a0c; font: inherit; font-weight: 700; font-size: .84rem; line-height: 1.2; cursor: pointer; }
+.sn-maps button:disabled { cursor: default; color: #2b1a0c; opacity: 1; }
+.sn-maps button[aria-checked='true'] { border-color: #2a94c9; background: #e1f3fc; box-shadow: 0 0 0 1.5px #2a94c9; }
+.sn-maps canvas, .sn-mix { display: block; width: 100%; height: auto; aspect-ratio: 148 / 105; border-radius: 8px; }
+.sn-mix { display: grid; place-items: center; font-size: 1.9rem; background: #f0e2c6; }
+.sn-maps p { grid-column: 1 / -1; margin: 0; font-size: .9rem; color: #5a4632; }
+@media (max-width: 700px) { .sn-maps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

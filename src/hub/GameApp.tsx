@@ -32,7 +32,7 @@ import { DEFAULT_MINUTES, MINUTES, TatLon, TatLonBoard, type TLAction, type TLSt
 import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
 import { DEFAULT_ROUNDS as NM_ROUNDS, NamMuoi, NamMuoiBoard, ROUNDS as NM_ROUND_CHOICES, allNewMaps, mapMark, markMaps, type NMAction, type NMState } from '../games/nammuoi'
 import type { MoveMsg as HideMove, NewEv as HideEv } from '../games/nammuoi/sim'
-import { DEFAULT_MINUTES as SN_MINUTES, MINUTES as SN_CHOICES, SungNuoc, SungNuocBoard, type SNAction, type SNState } from '../games/sungnuoc'
+import { DEFAULT_MINUTES as SN_MINUTES, MINUTES as SN_CHOICES, MapPick, SungNuoc, SungNuocBoard, allKnow as snAllKnow, knowsKey as snKnowsKey, type SNAction, type SNState } from '../games/sungnuoc'
 import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungnuoc/look'
 import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/sim'
 import { CO_DEFAULT_NEED, CO_NEEDS, CuopCo, CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
@@ -342,6 +342,7 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Súng bắn liên tục khoảng 6 giây là cạn. Đứng cạnh lu nước và thả cò để múc đầy lại.</li>
         <li>Không bị bắn trúng vài giây thì áo khô dần. Núp trong bụi cây thì ở xa không ai thấy, trừ khi bạn bắn.</li>
         <li>Nhặt bóng nước để ném qua tường, nhặt áo mưa thì chỉ ướt một nửa.</li>
+        <li>Có 5 bản đồ: Xóm Nhỏ, Chợ Quê, Bờ Ao, Sân Trường, Đồng Rơm. Tia nước bay qua được vật thấp như mặt ao, ghế đá, sọt rau. Ở Bờ Ao thì đứng cạnh ao cũng múc được nước.</li>
         <li>Máy tính: W A S D hoặc phím mũi tên để chạy, chuột để ngắm, giữ chuột trái để bắn, chuột phải hoặc E để ném bóng. Không có chuột thì giữ phím cách để bắn.</li>
         <li>Điện thoại: cần trái để chạy, cần phải để ngắm và bắn, nút giữa để ném bóng.</li>
         <li>Chơi theo đội: Đội Đỏ và Đội Xanh cộng điểm chung. Bắn vào đồng đội đang cạn nước là tiếp nước cho họ.</li>
@@ -870,14 +871,15 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
+      if (kind === 'sungnuoc') r.opts = { ...r.opts, last: (r.g as SNState).map }
       r.status = 'playing'
       return r
     })
-  // nhảy bao bố, bắn cung, cầu lông: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
-  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : ''
+  // nhảy bao bố, bắn cung, cầu lông, súng nước: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
+  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : ''
   const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && room.opts[mark] !== true
   useEffect(() => {
     if (!unknown) return
@@ -1962,6 +1964,19 @@ function GameRoomView({
                   </select>
                 </label>
               </div>
+            )}
+            {kind === 'sungnuoc' && (
+              <MapPick
+                value={room.opts.map}
+                disabled={!isHost}
+                stale={!unknown && !snAllKnow(room.seats, room.opts)}
+                onPick={(map) =>
+                  mutateLobby((r) => {
+                    r.opts = { ...r.opts, map }
+                    return r
+                  })
+                }
+              />
             )}
             {kind === 'tatlon' && (
               <div className="gh-opts">

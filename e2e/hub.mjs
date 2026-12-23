@@ -1407,11 +1407,16 @@ async function playWater() {
   const [B, C] = others // B: điện thoại nhỏ cảm ứng
   await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
   await A.selectOption('.gh-opts select >> nth=1', '2')
+  await A.click('.sn-maps >> text=Bờ Ao')
   await sleep(500)
+  assert((await B.getAttribute('.sn-maps button >> nth=3', 'aria-checked')) === 'true' && (await B.textContent('.sn-maps p')).includes('mặt ao'), 'nước: chủ phòng chọn bản đồ, máy khác thấy theo')
   await A.screenshot({ path: `${OUT}/sungnuoc-lobby.png` })
+  await B.locator('.sn-maps').scrollIntoViewIfNeeded()
+  await B.screenshot({ path: `${OUT}/sungnuoc-lobby-phone.png` })
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
-  await waterUntil(A, (b) => b.t > -2500, 'đếm ngược')
+  await waterUntil(A, (b) => b.t > -3700, 'đếm ngược')
   await A.screenshot({ path: `${OUT}/sungnuoc-ready.png` })
+  assert((await waterNow(A)).map === 2, 'nước: vào đúng bản đồ đã chọn')
   await A.focus('.chat-form input') // đang gõ chat lúc vào giờ chơi thì phím vẫn chạy được
   await waterUntil(A, (b) => b.t > 200, 'vào trận')
   const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.sn-pad', '.sn-throw', '.sn-shoot', '.sn-moods', '.sn-field canvas'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
@@ -1465,7 +1470,7 @@ async function playWater() {
     n++
     const me = b.pos[0]
     const foe = [1, 2, 3].filter((i) => b.t > b.world.bornAt[i]).map((i) => ({ i, d: Math.hypot(b.pos[i].x - me.x, b.pos[i].y - me.y) })).sort((x, y) => x.d - y.d)[0]
-    const jar = [[13, 9], [1.6, 1.6], [24.4, 16.4], [24.4, 1.6], [1.6, 16.4]].map(([x, y]) => ({ x, y, d: Math.hypot(x - me.x, y - me.y) })).sort((x, y) => x.d - y.d)[0]
+    const jar = b.taps.map(({ x, y }) => ({ x, y, d: Math.hypot(x - me.x, y - me.y) })).sort((x, y) => x.d - y.d)[0]
     const dry = b.look[0].water < 20 || (seen.has('refilling') && b.look[0].water < 80)
     if (dry) seen.add('refilling'); else seen.delete('refilling')
     const to = dry ? jar : foe && b.pos[foe.i]
@@ -1522,6 +1527,7 @@ async function playWaterDrop() {
   for (let i = 2; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
   await A.selectOption('.gh-opts select >> nth=0', 'team')
   await A.selectOption('.gh-opts select >> nth=1', '2')
+  await A.click('.sn-maps >> text=Chợ Quê')
   await sleep(400)
   assert((await A.textContent('.gh-seat >> nth=1')).includes('Đội Xanh'), 'nước: phòng chờ ghi rõ đội')
   await A.screenshot({ path: `${OUT}/sungnuoc-team-lobby.png` })
