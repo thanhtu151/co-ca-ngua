@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { ARROWS, FLY_MS, SHOOT_MS, STAGES, impact, perfectAim, ringOf, shootMs, stageOf, sway, windAt, type BNState } from '../src/games/bancung/range'
+import { DODGE, POP, POP_LOSS, REFILL_MS, REVENGE, STEP_GAP, aimAt, balloonsAt, battlePoints, canStep, laneAt, replay } from '../src/games/bancung/battle'
 import {
-  ARROWS, BanCung, DUEL_STAKE, HEN_MAX, HEN_MS, READY_MS, SHOOT_MS, SHOW_MS, SPLIT_BONUS, STAGES, TOY_MS,
-  apply, bot, deadline, henOn, impact, newState, normalize, perfectAim, result, ringOf, stageOf, standings, sway, windAt,
-  type BNState,
-  allKnow, knowsKey, shootMs,
+  BanCung, DUEL_STAKE, HEN_MAX, HEN_MS, READY_MS, SHOW_MS, SPLIT_BONUS, TOY_MS, allKnow, apply, bot, deadline, henOn, knowsKey, newState, normalize,
+  result, standings,
 } from '../src/games/bancung/logic'
-import { DODGE, FLY_MS, POP, POP_LOSS, REFILL_MS, REVENGE, STEP_GAP, aimAt, balloonsAt, battlePoints, canStep, laneAt, replay } from '../src/games/bancung/battle'
 
 const T = 1_700_000_000_000
 const rng = (seed: number) => () => {

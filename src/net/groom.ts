@@ -29,7 +29,6 @@ import {
   type DataSnapshot,
 } from './rtdb'
 import { countPlay } from './plays'
-import { normalizeMsg, type RunMsg } from '../games/baobo/logic'
 import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyError, type ChatMsg } from './store'
 import { checkNet, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { keepPresence, leaveRoom, watchPresent } from './life'
@@ -222,9 +221,6 @@ export interface GPull {
   f: number
 }
 
-/** Nhảy bao bố: cú nhảy mới nhất của một ghế (xem games/baobo) */
-export type GRun = RunMsg
-
 /** Đặt bom, tạt lon, cầu lông: tin di chuyển và sự kiện của một hiệp, mỗi thứ là một object phẳng nhỏ (xem games/datbom, games/tatlon, games/caulong) */
 export interface GArena<M, E> {
   onMoves(cb: (seat: number, m: M) => void): () => void
@@ -291,8 +287,8 @@ export interface GameConn {
   onPulls(cb: (pulls: Record<number, GPull>) => void): () => void
   sendPull(seat: number, p: GPull): void
   // cú nhảy của từng ghế (chỉ game nhảy bao bố)
-  onRuns(cb: (runs: Record<number, GRun>) => void): () => void
-  sendRun(seat: number, m: GRun): void
+  onRuns<M>(read: (raw: unknown) => M | null, cb: (runs: Record<number, M>) => void): () => void
+  sendRun(seat: number, m: object): void
   // hướng ngắm và cảm xúc (chỉ game bắn bi)
   onSignals(cb: (all: Record<number, GSignal>) => void): () => void
   sendSignal(seat: number, m: GSignal): void
@@ -461,13 +457,13 @@ export function connectGame(kind: GameKind, code: string, myId: string, renewed:
       // gói tới sau khi hiệp đã chốt bị luật từ chối, bỏ qua được
       set(ref(d, `gpull/${code}/${seat}`), p).catch(() => {})
     },
-    onRuns(cb) {
+    onRuns<M>(read: (raw: unknown) => M | null, cb: (runs: Record<number, M>) => void) {
       return onValue(
         ref(d, 'gsack/' + code),
         (s) => {
-          const out: Record<number, GRun> = {}
+          const out: Record<number, M> = {}
           s.forEach((c) => {
-            const m = normalizeMsg(c.val())
+            const m = read(c.val())
             if (m) out[Number(c.key)] = m
           })
           cb(out)

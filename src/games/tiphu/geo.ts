@@ -67,5 +67,4 @@ export function standAt(i: number, k = 0, n = 1): Pt {
   return inTile(i, (c + 0.5) / cols * 0.84 + 0.08, 0.42 + ((r + 0.5) / rows) * 0.5)
 }
 
-export const tileCenter = (i: number): Pt => inTile(i, 0.5, 0.5)
 export const stepTile = (from: number, dir: number, k: number) => (((from + dir * k) % N) + N) % N

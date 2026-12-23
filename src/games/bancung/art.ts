@@ -1,5 +1,5 @@
 // Hình vẽ canvas cho Bắn Cung: bãi bắn ngoài đồng, tấm bia, cây cung, mũi tên, con gà quấy rối
-import type { StageId } from './logic'
+import type { StageId } from './range'
 
 export const INK = '#3a2412'
 /** Trùng màu ghế ở phòng chờ */

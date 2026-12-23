@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Brain } from '../src/games/sungnuoc/brain'
-import { BODY, H, MAPS, W, dist } from '../src/games/sungnuoc/map'
+import { dist } from '../src/lib/motion'
+import { BODY, H, MAPS, W } from '../src/games/sungnuoc/map'
 import { SungNuoc, allKnow, knowsKey, matchOf, normalize, ranking, splitTeams, winTeam, winners, type SNState } from '../src/games/sungnuoc/logic'
 import { Pilot, RANGE, Spray, assist, hiddenFrom, predict, spraying, type Ctx, type MoveMsg, type NewEv } from '../src/games/sungnuoc/sim'
 import { DOWN_MS, ITEM_MS, SAFE_MS, SEATS, Sim, isUp, itemAt, type Ev, type Match } from '../src/games/sungnuoc/world'

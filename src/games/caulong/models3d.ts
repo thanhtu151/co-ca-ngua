@@ -18,11 +18,19 @@ interface Put {
 
 /** Gom nhiều khối thành một lưới. Viền mực là vỏ phồng ra, lật mặt, nằm chung lưới nên không tốn thêm lần vẽ. */
 export class Kit {
-  base = new THREE.Matrix4()
+  private base = new THREE.Matrix4()
   private pos: number[] = []
   private nor: number[] = []
   private col: number[] = []
   private idx: number[] = []
+
+  /** Mọi khối thêm trong build() được đặt theo chỗ này */
+  at(place: THREE.Matrix4, build: () => void) {
+    const old = this.base
+    this.base = place
+    build()
+    this.base = old
+  }
 
   add(geo: THREE.BufferGeometry, color: string, { at = [0, 0, 0], rot = [0, 0, 0], size = 1, ink = 0.022 }: Put = {}) {
     const s: V3 = typeof size === 'number' ? [size, size, size] : size
@@ -208,9 +216,12 @@ export function makeTown() {
   let glow = lights
 
   let k = town
-  const house = (x: number, z: number, turn: number, w: number, h: number, wall: string, trim: string, kind: number) => {
+  /** Xây một món quay mặt theo turn, chân đặt ở (x, z) */
+  const place = (turn: number, x: number, z: number, build: () => void) => {
     const m = new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, z)
-    k.base = glow.base = m
+    k.at(m, () => glow.at(m, build))
+  }
+  const house = (x: number, z: number, turn: number, w: number, h: number, wall: string, trim: string, kind: number) => place(turn, x, z, () => {
     const d = 2.4
     k.box(wall, [0, h / 2, -d / 2], [w, h, d], { ink: 0.045 })
     if (kind % 2) k.add(new THREE.CylinderGeometry(0.2, 1, 0.55, 4, 1), '#c9553d', { at: [0, h + 0.27, -d / 2], rot: [0, Math.PI / 4, 0], size: [w * 0.78, 1, d * 0.74], ink: 0.045 })
@@ -232,7 +243,7 @@ export function makeTown() {
         for (const s of [-0.28, 0, 0.28]) k.ball('#5fae4a', [w * s, y - 0.3, 0.2], [0.17, 0.13, 0.13], { ink: 0.018 })
       }
     }
-  }
+  })
   const walls: [string, string][] = [['#f6d9a0', '#e8b765'], ['#f3b8a6', '#d98873'], ['#bfe0c5', '#84b893'], ['#fbe8b5', '#e0bd6b'], ['#c9dcf2', '#8daed3'], ['#f8cfb2', '#dd9c6e'], ['#d9e7b4', '#a5bf70'], ['#f0c4d2', '#c98aa0']]
   const hs = [3.3, 2.5, 3.9, 2.8, 3.4, 2.4, 3.7, 2.7]
   let x = -13.6
@@ -243,8 +254,6 @@ export function makeTown() {
   }
   for (const s of [-1, 1])
     for (let i = 0; i < 4; i++) house(s * 11.6, -4.6 + i * 2.55, -s * (Math.PI / 2), 2.4, hs[(i * 3 + (s > 0 ? 1 : 4)) % 8], ...walls[(i * 3 + (s > 0 ? 2 : 5)) % 8], i + (s > 0 ? 1 : 0))
-  k.base = new THREE.Matrix4()
-  glow.base = new THREE.Matrix4()
 
   const banana = (bx: number, bz: number, s: number) => {
     k.add(new THREE.CylinderGeometry(0.07, 0.12, 2.1, 8), '#a9c763', { at: [bx, 1.05 * s, bz], size: s, ink: 0.03 })
@@ -261,13 +270,11 @@ export function makeTown() {
   for (let i = 0; i < 13; i++) k.box(i % 2 ? '#8d6f9e' : '#a37fa6', [-21 + i * 3.5, 1.6 + ((i * 5) % 4) * 0.3, -13], [3.4, 3.2 + ((i * 5) % 4) * 0.6, 1], { ink: 0 })
 
   // tường gạch thấp quanh sân
-  const wall = (cx: number, cz: number, w: number, turn: number) => {
-    k.base = new THREE.Matrix4().makeRotationY(turn).setPosition(cx, 0, cz)
+  const wall = (cx: number, cz: number, w: number, turn: number) => place(turn, cx, cz, () => {
     k.box('#e9c98f', [0, 0.4, 0], [w, 0.8, 0.2], { ink: 0.03 })
     k.box('#c9553d', [0, 0.85, 0], [w + 0.1, 0.12, 0.32], { ink: 0.03 })
     for (let q = -w / 2 + 0.5; q < w / 2 - 0.4; q += 1.1) k.box('#d3ac6c', [q, 0.28 + (Math.round(q * 3) % 2) * 0.2, 0.11], [0.5, 0.05, 0.02], { ink: 0 })
-    k.base = new THREE.Matrix4()
-  }
+  })
   wall(0, -4.75, 18.4, 0)
   wall(-9.2, 0.2, 10, Math.PI / 2)
   wall(9.2, 0.2, 10, -Math.PI / 2)

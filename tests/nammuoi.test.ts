@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { NamMuoi, VIEWERS_UNTIL, allNewMaps, mapMark, markMaps, matchOf, normalize, winnerOf, type NMState } from '../src/games/nammuoi/logic'
-import { BODY, H, KINDS, NEAR, Paths, SCENES, THINGS, W, blocked, dist, makeMap, newMap, oldMap, sees, settle } from '../src/games/nammuoi/map'
+import { dist } from '../src/lib/motion'
+import { BODY, H, KINDS, NEAR, Paths, SCENES, THINGS, W, blocked, makeMap, newMap, oldMap, sees, settle } from '../src/games/nammuoi/map'
 import { Brain, EYES, Pilot, predict, spawnOf, type Ctx, type MoveMsg, type NewEv } from '../src/games/nammuoi/sim'
 import { BREAK_MS, COUNT_MS, PTS, SEATS, SEEK_MS, STUN_MS, TAUNTS, Sim, giggleAt, limitOf, openAt, type Ev, type Match } from '../src/games/nammuoi/world'
 

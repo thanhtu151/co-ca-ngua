@@ -20,7 +20,7 @@
 // - 3 người: dùng bàn 4 cạnh, cạnh của ghế trống vẫn có sỏi, vẫn được rải qua và bị ăn, nhưng không ai bốc.
 // - Mỗi lượt bốc tiếp tối đa MAX_PICKS lần để chuỗi rải luôn dừng.
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 
 export type Dir = 1 | -1
 export interface OQAction { cell: number; dir: Dir }
@@ -89,7 +89,6 @@ const MAX_PATH = 800
 const LOG_MAX = 30
 export const SEAT_NAMES = ['Cam', 'Đỏ', 'Xanh', 'Tím']
 
-export const sideCount = (s: { sides: number[] }) => s.sides.length
 export const cellCount = (s: { sides: number[] }) => s.sides.length * 6
 export const isQuanCell = (i: number) => i % 6 === 0
 export const sideOf = (i: number) => (isQuanCell(i) ? -1 : Math.floor(i / 6))

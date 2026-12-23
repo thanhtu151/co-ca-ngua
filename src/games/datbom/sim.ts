@@ -1,6 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm các ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
-import { BOT_RUN } from '../pace'
+import { BOT_RUN } from '../../lib/pace'
 import {
   CLOSE_AT, DX, DY, FLAME_MS, GHOST_COOLDOWN, GHOST_RANGE, H, W,
   bombOn, bombPos, bombsOut, cellAt, derive, dropOn, flameOn, inside, isPillar, speedOf, walled, xOf, yOf,
@@ -123,8 +123,6 @@ export interface Ctx {
 /** Một nhân vật do máy này điều khiển */
 export class Pilot {
   seat: number
-  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
-  pace = 1
   mv: Mv
   ghost = false
   /** Máy tự nghĩ ở mỗi giữa ô, nên không được trôi quá giữa ô theo hướng cũ */
@@ -139,7 +137,13 @@ export class Pilot {
     this.sent = { ...mv, t: -SEND_GAP, n: 0, v: 0 }
   }
 
-  step(ctx: Ctx, t: number, dt: number, want: number[]) {
+  /** Đang ở giữa ô, chỗ duy nhất rẽ được */
+  get centred(): boolean {
+    return this.mv.d < 0 || this.mv.q <= EPS
+  }
+
+  /** pace = hệ số tốc độ; máy chơi chạy chậm hơn người một chút */
+  step(ctx: Ctx, t: number, dt: number, want: number[], pace = 1) {
     let w = ctx.world()
     const st = w.stats[this.seat]
     const m = this.mv
@@ -154,7 +158,7 @@ export class Pilot {
       this.report(ctx, t, want, 7, ringPass)
       return
     }
-    const v = speedOf(st) * this.pace
+    const v = speedOf(st) * pace
     // đá bom: đi thẳng vào quả bom đang nằm yên
     if (st.kick && want.length && m.q <= EPS) {
       const d = want[0]
@@ -384,9 +388,8 @@ export class Brain {
   }
   step(ctx: Ctx, p: Pilot, seed: number, evs: Ev[], t: number, dt: number, foes: Set<number>) {
     const w = ctx.world()
-    p.pace = BOT_RUN
     if (w.stats[p.seat].dead > t) {
-      if ((p.mv.d < 0 || p.mv.q <= EPS) && t >= this.idleTo) {
+      if (p.centred && t >= this.idleTo) {
         const a = think(seed, evs, w, p.seat, p.mv, t, foes, this.rnd)
         this.want = a.want
         const turning = a.want.length > 0 && a.want[0] !== this.dir
@@ -414,11 +417,11 @@ export class Brain {
           this.paused = false
         }
       }
-    } else if (p.ghost && (p.mv.d < 0 || p.mv.q <= EPS)) {
+    } else if (p.ghost && p.centred) {
       const a = haunt(w, p.mv, t, foes, this.rnd)
       this.want = a.want
       if (a.bomb) p.bomb(ctx, t)
     }
-    p.step(ctx, t, dt, this.want)
+    p.step(ctx, t, dt, this.want, BOT_RUN)
   }
 }

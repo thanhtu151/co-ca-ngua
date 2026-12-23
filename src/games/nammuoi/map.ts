@@ -1,6 +1,8 @@
 // Bản đồ của một lượt tìm: sinh ra từ tên trận và số lượt, nên mọi máy tự dựng ra cùng một nơi mà không phải gửi cho nhau.
 // Mỗi lượt đổi bối cảnh và xếp lại hết gốc cây, đường, nhà, rào, đồ vật, để chơi nhiều cũng không thuộc được chỗ trốn.
 // Có thêm tầm nhìn (nhà và hàng rào che mắt) và tìm đường cho máy chơi.
+// Đuôi .ts: e2e/hub.mjs nạp thẳng file này bằng Node
+import { dist, type Pt } from '../../lib/motion.ts'
 
 export const W = 24
 export const H = 18
@@ -8,10 +10,6 @@ export const TRUNK = 0.55
 /** Bán kính thân người khi va vào nhà, rào */
 export const BODY = 0.3
 
-export interface Pt {
-  x: number
-  y: number
-}
 export interface Block extends Pt {
   w: number
   h: number
@@ -50,7 +48,6 @@ export const SCENES = [
 /** Số dáng để giả làm mỗi lượt: 1..KINDS (0 là người) */
 export const KINDS = 5
 
-export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
 /** Dãy ngẫu nhiên lặp lại được từ một chuỗi */

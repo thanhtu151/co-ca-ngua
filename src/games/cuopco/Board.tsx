@@ -7,8 +7,9 @@ import { burst, floatText, puff, tag } from '../tatlon/art'
 import { CALLER, PAD, TOP, VIEW_H, VIEW_W, bag, caller, dust, flag, ground, hooray, mark, runner, speech, spot } from './art'
 import { COLORS } from './look'
 import { SETTLE_MS, TEAM_NAMES, matchOf, ranking, winnerOf, type CCAction, type CCState } from './logic'
-import { Brain, DASH_WAIT, DUST_MS, Pilot, angleOf, predict, type Ctx, type MoveMsg, type NewEv, type Pt } from './sim'
-import { FLAG, LINE, LOB_MS, POWER, SAYS, SEATS, Sim, W, dist, mates, numbersOf, spawnOf, type Ev, type World } from './world'
+import { angleOf, dist, type Pt } from '../../lib/motion'
+import { Brain, DASH_WAIT, DUST_MS, Pilot, predict, type Ctx, type MoveMsg, type NewEv } from './sim'
+import { FLAG, LINE, LOB_MS, POWER, SAYS, SEATS, Sim, W, mates, numbersOf, spawnOf, type Ev, type World } from './world'
 import { shout } from './voice'
 import './cuopco.css'
 
@@ -399,7 +400,7 @@ export function CuopCoBoard({ state: s, seats, mySeat, now, getNow, driver, abse
           v.back = true
         }
         const on = hot && w.on.includes(p)
-        const far = dist(goal.x, goal.y, v.x, v.y)
+        const far = dist(goal, v)
         let moving = on && playing && (own ? own.a : msg && msg.k === w.k ? msg.a : -1) >= 0
         if (moving) v.dir = angleOf(own ? own.a : msg!.a)
         else v.dir = Math.atan2(FLAG.y - v.y, FLAG.x - v.x)

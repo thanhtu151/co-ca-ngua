@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CTState } from './logic'
 import { plies } from './logic'
-import { unpackMoves, type Move, type Side } from './rules'
+import { type Move, type Side } from './rules'
 
 export interface Fan {
   id: string
@@ -113,6 +113,3 @@ export function useStands(o: {
   const all = useMemo(() => fans.filter((x) => present.has(x.id)), [fans, present])
   return { all, me, put }
 }
-
-/** Nước cuối của ván, nếu có */
-export const lastMove = (s: CTState): Move | null => unpackMoves(s.moves.slice(-4))[0] || null

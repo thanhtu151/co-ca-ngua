@@ -4,7 +4,8 @@
 // tự dựng từ tin di chuyển (sim.ts); máy của người bị bắn quyết định mình ướt bao nhiêu.
 // Sự kiện tới trễ hay sai thứ tự thì mọi máy vẫn ra cùng một điểm số.
 // Mọi mốc thời gian là ms tính từ lúc trận bắt đầu.
-import { H, W, type Field, type Pt } from './map'
+import type { Pt } from '../../lib/motion'
+import { H, W, type Field } from './map'
 
 export const SEATS = 8
 export const DOWN_MS = 3_000 // ướt sũng thì về thay áo chừng này

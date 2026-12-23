@@ -11,7 +11,6 @@ export const DEFAULT_TARGET = 11
 export const LEVELS = ['Dễ', 'Vừa', 'Khó']
 export const DEFAULT_LEVEL = 1
 
-export const MODES = ['double', 'single'] as const
 /** Có người chờ sân thì thắng đủ chừng này trận là Vua sân, hết buổi */
 export const KING = 3
 export const REST_MS = 9_000

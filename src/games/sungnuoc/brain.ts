@@ -1,8 +1,12 @@
 // Máy chơi: nghĩ cách quãng cho giống phản xạ người, ngắm có sai số.
-import { BODY, dist, type Pt } from './map'
-import { BOT_RUN } from '../pace'
+import { bearing, dist, toward, type Pt } from '../../lib/motion'
+import { BOT_RUN } from '../../lib/pace'
+import { BODY } from './map'
 import { RANGE, hiddenFrom, turnTo, type Ctx, type Pilot } from './sim'
 import { MAX_BALLOONS, foes, isSafe, isUp, itemAt, type World } from './world'
+
+/** Chỗ cách `to` một khoảng far, về phía `from`; d = khoảng cách giữa hai điểm */
+const beside = (to: Pt, from: Pt, d: number, far: number): Pt => ({ x: to.x + ((from.x - to.x) / d) * far, y: to.y + ((from.y - to.y) / d) * far })
 
 export class Brain {
   private rnd: () => number
@@ -30,14 +34,13 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number, firing: (seat: number) => boolean) {
-    me.pace = BOT_RUN
     const w = ctx.world()
     this.banter(ctx, w, me, t)
     if (!isUp(w, me.seat, t) || w.downs[me.seat] !== me.k) {
       this.prey = -1
       this.goal = this.roam = null
       this.fire = this.jar = false
-      me.step(ctx, t, dt, { go: null, aim: null, fire: false })
+      me.step(ctx, t, dt, { go: null, aim: null, fire: false }, BOT_RUN)
       return
     }
     if (t >= this.nextThink) {
@@ -47,19 +50,18 @@ export class Brain {
     const q = this.prey >= 0 ? ctx.pos(this.prey) : null
     if (q) {
       // xoay súng theo người, tay run nhẹ
-      const to = Math.atan2(q.y - me.p.y, q.x - me.p.x) + 0.17 * Math.sin(t / 370 + this.phase) + 0.09 * Math.sin(t / 139 + this.phase * 2)
+      const to = bearing(me.p, q) + 0.17 * Math.sin(t / 370 + this.phase) + 0.09 * Math.sin(t / 139 + this.phase * 2)
       const turn = turnTo(this.aim, to)
       const max = (3 * dt) / 1000
       this.aim += Math.max(-max, Math.min(max, turn))
     }
     let go: Pt | null = null
     if (this.goal && dist(this.goal, me.p) > 0.25) {
-      const s = ctx.match.map.nextStep(me.p, this.goal)
-      go = { x: s.x - me.p.x, y: s.y - me.p.y }
+      go = toward(me.p, ctx.match.map.nextStep(me.p, this.goal))
       if (Math.hypot(go.x, go.y) < 0.05) go = null
     }
     if (!q && go) this.aim = Math.atan2(go.y, go.x)
-    me.step(ctx, t, dt, { go, aim: this.aim, fire: this.fire })
+    me.step(ctx, t, dt, { go, aim: this.aim, fire: this.fire }, BOT_RUN)
   }
 
   /** Trêu lại người ta: hạ được ai, bị hạ, hay có người đứng gần thả cảm xúc */
@@ -113,7 +115,7 @@ export class Brain {
       const j = near[0]
       const d = Math.max(0.01, dist(j, me.p))
       const stand = j.r + BODY + 0.25
-      this.goal = d < stand + 0.2 ? null : d < 3 ? { x: j.x + ((me.p.x - j.x) / d) * stand, y: j.y + ((me.p.y - j.y) / d) * stand } : j
+      this.goal = d < stand + 0.2 ? null : d < 3 ? beside(j, me.p, d, stand) : j
       return
     }
     // ném bóng khi có người trong tầm, kể cả sau tường
@@ -136,13 +138,13 @@ export class Brain {
       })
       .sort((a, b) => a.d - b.d)[0]
     if (q && sees && far < RANGE + 0.3) {
-      this.fire = !isSafe(w, this.prey, t) && Math.abs(turnTo(this.aim, Math.atan2(q.y - me.p.y, q.x - me.p.x))) < 0.45
+      this.fire = !isSafe(w, this.prey, t) && Math.abs(turnTo(this.aim, bearing(me.p, q))) < 0.45
       // vừa bắn vừa lượn quanh
       if (t > this.flip) {
         this.flip = t + 700 + this.rnd() * 1_300
         this.side = this.rnd() < 0.5 ? -1 : 1
       }
-      const a = Math.atan2(me.p.y - q.y, me.p.x - q.x) + this.side * 0.55
+      const a = bearing(q, me.p) + this.side * 0.55
       this.goal = item ? item.p : { x: q.x + Math.cos(a) * 3.3, y: q.y + Math.sin(a) * 3.3 }
       return
     }

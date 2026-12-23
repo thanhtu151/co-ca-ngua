@@ -1,6 +1,6 @@
 // Luật "Bắn Bi": 2–6 người, bi cái mỗi người một viên, bắn văng bi khỏi vòng tròn để lấy.
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 import { CAT, HZ, LINE, H, LINE_MAX, LINE_MIN, RING, ROCK_R, SHOOTER_R, W, isBoss, isRock, STEEL, Sim, VALUE, VMAX, VMIN, inRing, makeBalls, radiusOf, shooterId } from './sim'
 
 export const SEATS = 6

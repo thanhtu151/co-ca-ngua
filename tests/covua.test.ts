@@ -190,12 +190,12 @@ describe('cờ vua: máy', () => {
   it('máy đấu máy luôn đi đúng luật và ván luôn kết thúc', () => {
     for (let g = 0; g < 6; g++) {
       const rnd = rng(g + 1)
-      let s = newState([0, 1], rnd, { level: g % 2 ? 'normal' : 'easy', now: Date.now() - 3000 })
+      let s = newState([0, 1], rnd, { level: g % 2 ? 'normal' : 'easy', now: T - 3000 })
       let n = 0
       while (!s.end) {
         const next = CoVua.apply(s, turn(s), bot(s, turn(s), rnd, s.t0 + 5000), rnd)
         if (!next) throw new Error('máy đi sai ở ' + s.fen)
-        s = firebase({ ...next, t0: Date.now() })
+        s = firebase({ ...next, t0: T })
         if (++n > 1200) throw new Error('ván quá dài')
       }
       expect(n).toBeGreaterThan(8)
@@ -204,11 +204,11 @@ describe('cờ vua: máy', () => {
   }, 120_000)
   it('mức khó thắng mức dễ', () => {
     const rnd = rng(9)
-    let s = newState([0, 1], rnd, { side: 'host', host: 0, now: Date.now() - 3000 })
+    let s = newState([0, 1], rnd, { side: 'host', host: 0, now: T - 3000 })
     while (!s.end && moveList(s).length < 300) {
       const me = turn(s)
       const a = bot({ ...s, level: me === 1 ? 'hard' : 'easy' }, me, rnd, s.t0 + 5000)
-      s = { ...CoVua.apply(s, me, a, rnd)!, t0: Date.now() }
+      s = { ...CoVua.apply(s, me, a, rnd)!, t0: T }
     }
     expect([s.end, s.win]).toEqual(['mate', 1])
   }, 120_000)
