@@ -47,6 +47,7 @@ import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, allKnow as tpAllKnow, allVisit as tpAllVisit, knowsKey as tpKnowsKey, visitKey as tpVisitKey, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
+import { BLOCKS as CR_BLOCKS, CaRo, CaRoBoard, DEFAULTS as CR_DEFAULTS, LEVELS as CR_LEVELS, NEEDS as CR_NEEDS, RUBS as CR_RUBS, SECONDS as CR_SECONDS, SIDE_COLORS as CR_COLORS, SIDE_NAMES as CR_SIDES, deadline as crDeadline, type CRAction, type CRState } from '../games/caro'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import { BanBi, BanBiBoard, DEFAULT_TURNS, TURN_CHOICES, deadline as biDeadline, type BBiAction, type BBiState } from '../games/banbi'
 import { DEFAULT_ROUNDS as XD_ROUNDS, ROUND_CHOICES as XD_ROUND_CHOICES, XiDach, XiDachBoard, type XDAction, type XDState } from '../games/xidach'
@@ -94,7 +95,7 @@ interface KindCfg {
 }
 
 /** game cần giờ thật: máy chỉ gửi nhịp đồng hồ thay vì tự đi */
-const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong', 'banbi'])
+const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong', 'banbi', 'caro'])
 
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
@@ -232,6 +233,15 @@ const KINDS: Record<GameKind, KindCfg> = {
     botTickMs: 500,
     defaults: { time: DEFAULT_TIME, side: 'random', level: 'normal' },
   },
+  caro: {
+    def: CaRo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => crDeadline(s as CRState),
+    botTickMs: 500,
+    defaults: CR_DEFAULTS,
+  },
   bancung: {
     def: BanCung,
     seats: 8,
@@ -300,7 +310,7 @@ function seatCount(kind: GameKind, opts: GRoom['opts']) {
 }
 
 /** Ghép ngẫu nhiên mà thiếu người thì cho máy vào tới chừng này chỗ */
-const fillTo = (kind: GameKind, opts: GRoom['opts']) => (kind === 'covua' ? 2 : Math.max(KINDS[kind].def.minPlayers, Math.min(4, seatCount(kind, opts))))
+const fillTo = (kind: GameKind, opts: GRoom['opts']) => (kind === 'covua' || kind === 'caro' ? 2 : Math.max(KINDS[kind].def.minPlayers, Math.min(4, seatCount(kind, opts))))
 
 function getName() {
   return getItem('ccn_name') || ''
@@ -883,6 +893,13 @@ function GameRoomView({
           r.g = { ...s, clk: [ms, ms], t0: conn.now(), seq: s.seq + 1 }
           return r
         })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'caro')
+      w.__ccnPatch = (patch: Partial<CRState>) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as CRState
+          r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
+          return r
+        })
     if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'cotuong')
       w.__ccnPatch = (patch: Partial<CTState>) =>
         conn.mutate((r) => {
@@ -923,6 +940,7 @@ function GameRoomView({
   const seatsShown = room.seats.slice(0, seatTotal)
   const solo = kind === 'keoco' && room.opts.mode === 'solo'
   const waterTeams = kind === 'sungnuoc' && room.opts.mode === 'team'
+  const caro = kind === 'caro'
   const teams = kind === 'keoco' || kind === 'caulong' || kind === 'cuopco' // ghế chẵn lẻ là hai đội
   const filled = seatsShown.filter(Boolean).length
   // cầu lông: mấy người đầu lên sân, còn lại chờ
@@ -1117,6 +1135,8 @@ function GameRoomView({
       board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
     else if (kind === 'covua')
       board = <CoVuaBoard state={state as CVState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CVAction) => act(mySeat, a)} />
+    else if (kind === 'caro')
+      board = <CaRoBoard state={state as CRState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CRAction) => act(mySeat, a)} />
     else if (kind === 'bancung')
       board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
     else if (kind === 'cotuong')
@@ -1218,7 +1238,7 @@ function GameRoomView({
             {pairing && <MatchBox view={pairing} status="lobby" min={cfg.def.minPlayers} seated={mySeat >= 0} onStart={() => start(fillTo(kind, room.opts))} />}
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
-                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teams && !waits(i) ? SIDE_COLORS[solo ? i : i % 2] : waterTeams ? SN_TEAM_COLORS[i % 2] : SEAT_COLORS[i] }}>
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teams && !waits(i) ? SIDE_COLORS[solo ? i : i % 2] : waterTeams ? SN_TEAM_COLORS[i % 2] : caro ? CR_COLORS[i % 2] : SEAT_COLORS[i] }}>
                   <SeatHead seat={i} accent="var(--sc)" size={40} none={<span className="gh-dot" />} />
                   {s ? (
                     <span className="gh-seat-name">
@@ -1229,13 +1249,14 @@ function GameRoomView({
                       <small>
                         {teams && !solo && (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2]) + ' '}
                         {waterTeams && SN_TEAMS[i % 2] + ' '}
+                        {caro && CR_SIDES[i % 2] + ' '}
                         {s.id === room.hostId && 'chủ phòng'}
                         {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
                         {!s.bot && !present.has(s.id) && ' · mất kết nối'}
                       </small>
                     </span>
                   ) : (
-                    <span className="muted">Ghế trống{teams && !solo && ' · ' + (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2])}{waterTeams && ' · ' + SN_TEAMS[i % 2]}</span>
+                    <span className="muted">Ghế trống{teams && !solo && ' · ' + (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2])}{waterTeams && ' · ' + SN_TEAMS[i % 2]}{caro && ' · ' + CR_SIDES[i % 2]}</span>
                   )}
                   <span className="gh-seat-act">
                     {!s && mySeat < 0 && (
@@ -1641,7 +1662,7 @@ function GameRoomView({
                 {!unknown && !tpAllKnow(room.seats, room.opts) && <small>Có người đang mở trang bản cũ, nhờ họ tải lại trang. Nếu chưa, ván này chơi luật cũ trên bản đồ Xuyên Việt.</small>}
               </div>
             )}
-            {(kind === 'covua' || kind === 'cotuong') && (
+            {(kind === 'covua' || kind === 'cotuong' || caro) && (
               <div className="gh-opts">
                 {(
                   (kind === 'covua'
@@ -1649,6 +1670,13 @@ function GameRoomView({
                         ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
                         ['Ván đầu cầm Trắng', 'side', 'random', CV_SIDES],
                         ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', 'normal', CV_LEVELS]] : []),
+                      ]
+                    : caro ? [
+                        ['Thắng trận khi', 'need', CR_DEFAULTS.need, CR_NEEDS.map((n) => [n, `thắng ${n} ván`])],
+                        ['Mỗi lượt', 'seconds', CR_DEFAULTS.seconds, CR_SECONDS.map((n) => [n, `${n} giây`])],
+                        ['5 quân bị chặn hai đầu', 'block', CR_DEFAULTS.block, CR_BLOCKS],
+                        ['Cục tẩy', 'rub', CR_DEFAULTS.rub, CR_RUBS],
+                        ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', CR_DEFAULTS.level, CR_LEVELS]] : []),
                       ]
                     : [
                         seatsShown.some((s) => s?.bot)
@@ -1980,7 +2008,7 @@ function GameRoomView({
             <div className="gh-legend" aria-hidden>
               {seatsShown.map((s, i) =>
                 s ? (
-                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'caulong' ? ((state as CLState | null)?.players.includes(i) ? SIDE_COLORS[(state as CLState).team[i]] : '#8a7a66') : kind === 'cuopco' ? SIDE_COLORS[(state as CCState | null)?.team[i] || 0] : waterTeams ? SN_TEAM_COLORS[Math.max(0, (state as SNState | null)?.team[i] ?? i % 2)] : SEAT_COLORS[i] }}>
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'caulong' ? ((state as CLState | null)?.players.includes(i) ? SIDE_COLORS[(state as CLState).team[i]] : '#8a7a66') : kind === 'cuopco' ? SIDE_COLORS[(state as CCState | null)?.team[i] || 0] : waterTeams ? SN_TEAM_COLORS[Math.max(0, (state as SNState | null)?.team[i] ?? i % 2)] : caro ? CR_COLORS[(state as CRState | null)?.teams[1].includes(i) ? 1 : 0] : SEAT_COLORS[i] }}>
                     ● <span>{s.name}</span>
                   </span>
                 ) : null,

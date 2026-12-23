@@ -371,6 +371,26 @@ export const GUIDES: Record<GameKind, Guide> = {
       },
     ],
   },
+  caro: {
+    cards: [
+      ['✍️', 'Đánh', ['Bấm vào ô trống để đánh. Cùng phe thì thay nhau.', 'Chạm một ô để ngắm, chạm lần nữa để đánh. Cùng phe thì thay nhau.']],
+      ['🏆', 'Thắng', '5 quân thẳng hàng là thắng, ngang, dọc hay chéo đều được.'],
+      ['🔮', 'Đoán', 'Phe kia đang đánh thì chạm ô bạn đoán họ sắp vào.'],
+      ['🧽', 'Cục tẩy', 'Cả phe đoán trúng 3 lần thì được xoá một quân của phe kia.'],
+    ],
+    more: [
+      {
+        items: [
+          'Đúng 5 quân mà bị chặn cả hai đầu thì không tính. Mép bàn không phải là chặn. Phòng chờ đổi được luật này.',
+          'Đồng đội đang đánh thì chạm một ô để chỉ chỗ, chỉ phe mình thấy.',
+          'Dùng cục tẩy là hết lượt. Không xoá được quân vừa đánh. Mỗi phe giữ một cục, sang ván mới thì đếm lại.',
+          'Đang có phe sắp thắng ngay thì đoán trúng không tính, vì ai cũng biết phải đánh đâu.',
+          'Hết giờ thì máy đánh giùm. Hai phe đổi nhau đánh trước mỗi ván.',
+          'Ghế lẻ và ghế chẵn là hai phe. Lệch nhau nhiều thì máy san lại lúc bắt đầu.',
+        ],
+      },
+    ],
+  },
   cotuong: {
     cards: [
       ['👆', 'Đi quân', 'Chạm vào quân để xem các ô đi được, rồi chạm ô đích. Đỏ đi trước.'],
