@@ -216,8 +216,10 @@ export const Countryside = memo(function Countryside() {
     <g key={x + ',' + y} transform={`translate(${x} ${y}) scale(${k})`}>
       <ellipse cx={3} cy={1} rx={13} ry={5} fill="rgba(30,40,5,.18)" />
       <path d="M-2 0V-12H2V0Z" fill="#8A5A2B" />
-      <circle cy={-20} r={12} fill={c} />
-      <circle cx={-4} cy={-24} r={5} fill="#fff" opacity={0.220} />
+      <g className="tl-tree" style={{ animationDelay: `${(x % 7) / 2 - 4}s` }}>
+        <circle cy={-20} r={12} fill={c} />
+        <circle cx={-4} cy={-24} r={5} fill="#fff" opacity={0.220} />
+      </g>
     </g>
   )
   const paddy = (x: number, y: number, c: string) => (
@@ -229,20 +231,25 @@ export const Countryside = memo(function Countryside() {
   return (
     <g>
       <path d="M-262 276Q-170 250 -118 290T10 330T120 372L70 402Q0 372 -60 362T-190 318Z" fill="#6CCBE8" stroke="#3E9FC2" strokeWidth={2} />
-      <path d="M-215 285Q-160 275 -120 305M-20 345Q40 352 80 378" stroke="#fff" strokeWidth={3} opacity={0.500} fill="none" strokeLinecap="round" />
+      <path d="M-215 285Q-160 275 -120 305M-20 345Q40 352 80 378" className="tl-river" stroke="#fff" strokeWidth={3} opacity={0.6} fill="none" strokeLinecap="round" />
+      {/* đường vòng quanh cho xe chạy, có cầu ở hai chỗ qua sông */}
+      <path d="M0 117L255 270L0 423L-255 270Z" fill="none" stroke="#C9A25F" strokeWidth={17} strokeLinejoin="round" />
+      <path d="M0 117L255 270L0 423L-255 270Z" fill="none" stroke="#F0DCAB" strokeWidth={13} strokeLinejoin="round" />
+      <path d="M0 117L255 270L0 423L-255 270Z" fill="none" stroke="#fff" strokeWidth={1.8} strokeDasharray="9 11" />
       {paddy(150, 236, '#B9DB5B')}
       {paddy(182, 256, '#A5CF4B')}
       {paddy(118, 256, '#CDE36C')}
       {paddy(150, 276, '#B9DB5B')}
+      <g transform="translate(0 44)">
       <path d="M-62 158Q-40 112 -14 128Q6 88 36 126Q62 112 78 160Q8 182 -62 158Z" fill="#7DAF8A" />
       <path d="M-14 128Q-8 118 0 121L-4 134ZM22 112Q30 114 36 126L24 124Z" fill="#fff" opacity={0.700} />
+      </g>
       {tree(-150, 236, 1)}
       {tree(-122, 224, 0.8, '#6DBB4F')}
       {tree(-178, 254, 0.75, '#6DBB4F')}
-      {tree(196, 302, 0.9)}
-      {tree(-40, 408, 0.9)}
-      {tree(-14, 420, 0.75, '#6DBB4F')}
-      {tree(96, 176, 0.75)}
+      {tree(126, 322, 0.9)}
+      {tree(-112, 390, 0.7)}
+      {tree(118, 212, 0.75)}
       <g transform="translate(-196 300)">
         <path d="M-10 0Q0 -8 10 0Q0 6 -10 0Z" fill="#EC6FA8" stroke="#fff" />
         <circle cy={-1} r={2.500} fill="#FFD54A" />
