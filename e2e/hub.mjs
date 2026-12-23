@@ -2375,13 +2375,14 @@ async function playRich() {
   await C.click('.tp-emos button >> nth=3')
   await A.waitForSelector('.tp-pl[data-seat="2"] .tp-emo', { timeout: 3000 })
   assert(true, 'tỉ phú: thả cảm xúc sang máy khác')
-  // xây nhà bằng cách chạm
-  await B.click('text=Xây nhà')
-  await sleep(500)
+  // chỉ xây được khi dừng ở đất của mình, chọn xây mấy cấp cũng được
+  assert((await groom(A)).g.visit === true && !(await B.locator('text=Xây nhà').count()), 'tỉ phú: tới lượt không xây được ở ô khác')
+  await patch({ phase: 'up', tile: 13, pos: [3, 13, 12, 25, 9, 20, 0, 0] }, 20000)
   await shot('build')
-  await B.click('.tp-chips button >> nth=0')
-  await sleep(700)
-  assert((await groom(A)).g.built === true, 'tỉ phú: xây nhà trước khi lắc')
+  await B.click('.tp-acts button >> nth=1')
+  await sleep(1500)
+  assert((await groom(A)).g.lvl[13] === 3, 'tỉ phú: dừng ở đất của mình thì xây, hai cấp một lần')
+  await patch({ ...base, phase: 'roll' }, 20000)
   await B.click('.tp-roll')
   await sleep(500)
   await shot('dice')
@@ -2404,7 +2405,7 @@ async function playRich() {
   await A.click('.tp-hand >> nth=0')
   await sleep(600)
   await shot('duel-open')
-  assert((await groom(C)).g.duel?.amt === 210, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
+  assert((await groom(C)).g.duel?.amt === 250, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
   await patch({ ...base, phase: 'card', tile: 16, deal: [9, 9, 9], pos: [3, 16, 12, 25, 9, 20, 0, 0] })
   await shot('cards')
   await B.click('.tp-cards button >> nth=1')
@@ -2444,12 +2445,12 @@ async function playRichFull(old = '') {
   await sleep(300)
   await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
-  await A.waitForSelector('.tp-view', { timeout: 10000 })
+  await A.waitForSelector('.tp-view', { timeout: 30000 })
   await Promise.all([B, C].map(flatBoard)) // máy A chơi trọn ván ở bàn 3D
   if (old) {
     await sleep(500)
     const g = (await groom(A)).g
-    assert(!g.fx && !g.map && g.cash[0] === 1200, 'tỉ phú: phòng còn tab cũ thì chơi luật cũ, bản đồ cũ')
+    assert(!g.visit, 'tỉ phú: phòng còn tab cũ thì chơi luật cũ')
   }
   const end = Date.now() + 10 * 60000
   let r

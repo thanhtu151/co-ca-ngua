@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BUS_FARE, LIMIT, REVIVE_CASH, SALARY, SETS_TO_WIN, START_CASH, TiPhu, alive, allKnow, bot, deadline, duelWinner, knowsKey, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
+  BUS_FARE, LIMIT, REVIVE_CASH, SALARY, SETS_TO_WIN, START_CASH, TiPhu, alive, allKnow, allVisit, bot, visitKey, deadline, duelWinner, knowsKey, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
   type TPAction, type TPState,
 } from '../src/games/tiphu/logic'
 import { N, WORLDS, groupTiles, worldOf } from '../src/games/tiphu/map'
@@ -45,7 +45,7 @@ function check(s: TPState) {
 /** Máy chơi trọn ván theo nhịp 500ms như trên phòng thật */
 export function playOut(n: number, seed: number, rounds = 12, lazy: number[] = [], map = 0) {
   const r = rng(seed)
-  let s = TiPhu.newState(Array.from({ length: n }, (_, i) => i), r, { now: T, rounds, map, fx: seed % 7 !== 0 })
+  let s = TiPhu.newState(Array.from({ length: n }, (_, i) => i), r, { now: T, rounds, map, fx: seed % 7 !== 0, visit: seed % 3 !== 0 })
   let now = T
   let acts = 0
   while (s.phase !== 'over') {
@@ -110,6 +110,29 @@ describe('Tỉ Phú Xuyên Việt', () => {
     s.pos[s.cur] = BUS
     const a = must(s, s.cur, { t: 'go', tile: 10, now: T })
     expect([a.cash[s.cur], a.mv.dir]).toEqual([1200 - BUS_FARE, 0])
+  })
+
+  it('chỉ xây được khi dừng ở đất của mình; phòng còn tab bản trước thì giữ luật cũ', () => {
+    const seats = [{ id: 'an' }, { id: 'bot-1', bot: true }, { id: 'binh' }]
+    const opts = { [knowsKey('an')]: true, [knowsKey('binh')]: true, [visitKey('an')]: true }
+    expect([allKnow(seats, opts), allVisit(seats, opts)]).toEqual([true, false])
+    expect(allVisit(seats, { ...opts, [visitKey('binh')]: true })).toBe(true)
+
+    const make = (visit: boolean) => {
+      const s = TiPhu.newState([0, 1], rng(1), { now: T, fx: true, visit })
+      s.own[1] = s.cur
+      return s
+    }
+    const old = must(make(false), make(false).cur, { t: 'build', tile: 1, now: T })
+    expect(old.lvl[1]).toBe(1)
+    const s = TiPhu.normalize(wire(make(true)))
+    expect(s.visit).toBe(true)
+    expect(TiPhu.apply(s, s.cur, { t: 'build', tile: 1, now: T }, rng(1))).toBeNull()
+    Object.assign(s, { phase: 'up', tile: 1 })
+    expect(TiPhu.apply(s, s.cur, { t: 'yes', n: 4, now: T }, rng(1))).toBeNull()
+    const a = must(s, s.cur, { t: 'yes', n: 2, now: T })
+    expect([a.lvl[1], a.cash[s.cur]]).toEqual([2, START_CASH - 100])
+    expect(TiPhu.apply({ ...s, visit: false }, s.cur, { t: 'yes', n: 2, now: T }, rng(1))).toBeNull()
   })
 
   it('người bỏ máy không làm ván đứng', () => {

@@ -281,7 +281,7 @@ export const GUIDES: Record<GameKind, Guide> = {
   tiphu: {
     cards: [
       ['🎲', 'Đổ xúc xắc', 'Giữ nút để lắc, thả tay để đổ.'],
-      ['🏠', 'Mua đất, xây nhà', 'Dừng ở đất trống thì mua. Trước khi lắc được xây một cấp nhà.'],
+      ['🏠', 'Mua đất, xây nhà', 'Dừng ở đất trống thì mua. Dừng lại ở đất của mình thì được xây nhà trên ô đó.'],
       ['✊', 'Trả tiền thuê', 'Vào đất người khác thì oẳn tù tì: thắng trả nửa tiền, thua trả gấp rưỡi.'],
       ['🏆', 'Thắng', 'Gom đủ 3 vùng thắng ngay, hoặc giàu nhất khi hết số vòng.'],
     ],

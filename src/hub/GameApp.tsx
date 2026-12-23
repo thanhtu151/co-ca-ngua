@@ -44,7 +44,7 @@ import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
 import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, type BBAction, type BBState } from '../games/baobo'
 import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, allKnow as clAllKnow, knowsKey as clKnowsKey, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
-import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, allKnow as tpAllKnow, knowsKey as tpKnowsKey, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
+import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, allKnow as tpAllKnow, allVisit as tpAllVisit, knowsKey as tpKnowsKey, visitKey as tpVisitKey, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
@@ -623,7 +623,7 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'tiphu' ? { fx: tpAllKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'tiphu' ? { fx: tpAllKnow(r.seats, r.opts), visit: tpAllVisit(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       if (kind === 'sungnuoc') r.opts = { ...r.opts, last: (r.g as SNState).map }
@@ -632,15 +632,16 @@ function GameRoomView({
     })
   // nhảy bao bố, bắn cung, cầu lông, súng nước: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
   const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'tiphu' ? tpKnowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : ''
-  const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && room.opts[mark] !== true
+  const mark2 = kind === 'tiphu' ? tpVisitKey(myId) : mark // tỉ phú đổi luật hai lần nên có hai dấu, trang bản trước chỉ nhìn dấu đầu
+  const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && (room.opts[mark] !== true || room.opts[mark2] !== true)
   useEffect(() => {
     if (!unknown) return
     conn.mutate((r) => {
-      if (r.status !== 'lobby' || !r.seats.some((q) => q?.id === myId) || r.opts[mark] === true) return
-      r.opts = { ...r.opts, [mark]: true }
+      if (r.status !== 'lobby' || !r.seats.some((q) => q?.id === myId) || (r.opts[mark] === true && r.opts[mark2] === true)) return
+      r.opts = { ...r.opts, [mark]: true, [mark2]: true }
       return r
     })
-  }, [unknown, mark, conn, myId])
+  }, [unknown, mark, mark2, conn, myId])
   // phòng do nút Chơi ngay mở
   const auto = room?.opts.auto === true
   const backToLobby = () =>
