@@ -4,13 +4,15 @@
 // Điểm rơi được tính trong apply() từ gió, lực và vị trí bia nên mọi máy ra cùng một kết quả.
 // Toạ độ: 1 đơn vị trên mặt phẳng tấm bia, gốc ở chỗ bia đứng yên, y dương là xuống dưới.
 import type { GameDef } from '../types'
-import { FLY_MS, aimAt, balloonsAt, battlePoints, canStep, crownOf, foeOf, replay, type Step } from './battle'
+import {
+  ARROWS, DEFAULT_ROUNDS, FLY_MS, arrowsOf, clamp, hash, impact, landing, perfectAim, ringOf, round3, shootMs, stageOf,
+  type BNState, type Duel, type Hen, type Shot, type Stage, type Step,
+} from './range'
+import { aimAt, balloonsAt, battlePoints, canStep, crownOf, foeOf, replay } from './battle'
 
 export const MAX_SEATS = 8
-export const ARROWS = 3
 /** Đếm ngược và giới thiệu vòng */
 export const READY_MS = 4_000
-export const SHOOT_MS = 24_000
 /** Chờ các mũi tên buông sát giờ tới nơi */
 export const GRACE_MS = 1_500
 /** Bảng điểm giữa hai vòng: đủ lâu để thách đấu và trêu nhau */
@@ -19,8 +21,6 @@ export const SHOW_MS = 8_000
 export const DRAW_MS = 800
 /** Hai phát liền nhau phải cách ít nhất chừng này */
 export const RELOAD_MS = 500
-/** Kéo non tay thì tên rơi thấp hơn điểm ngắm, tối đa chừng này */
-const DROP = 2.4
 /** Mũi tên của người khác ở gần hơn chừng này (đơn vị mặt bia) thì bị chẻ đôi */
 const SPLIT = 0.07
 export const SPLIT_BONUS = 3
@@ -34,122 +34,13 @@ export const TOY_MS = 700
 const FX_KEEP = 10
 /** Từ vòng điểm này trở lên thì được một con gà */
 export const HEN_FROM = 9
-export const DEFAULT_ROUNDS = 5
 export const ROUND_CHOICES = [3, 5, 7]
-
-export type StageId = 'calm' | 'wind' | 'slide' | 'balloon' | 'far' | 'night' | 'lantern' | 'battle'
-export interface Stage {
-  id: StageId
-  name: string
-  tip: string
-  r: number // bán kính bia
-  wind: [number, number] // sức gió nhỏ nhất, lớn nhất
-  drift: number // mỗi cấp gió đẩy tên lệch bao xa
-  flight: number // ms bay tới bia
-  mult: number
-  // các mục dưới chỉ có ở luật mới (BNState.x)
-  hard?: boolean // tay rung nhiều, vững ngắn
-  gust?: number // gió giật mạnh cỡ nào
-  battle?: boolean // vòng đấu bóng bay
-  ms?: number // thời gian bắn
-  arrows?: number
-}
-export const shootMs = (st: Stage) => st.ms ?? SHOOT_MS
-export const arrowsOf = (st: Stage) => st.arrows ?? ARROWS
-export const STAGES: Record<Exclude<StageId, 'battle'>, Stage> = {
-  calm: { id: 'calm', name: 'Khởi động', tip: 'Bia gần, trời lặng gió', r: 1.15, wind: [0, 0], drift: 0, flight: 380, mult: 1 },
-  wind: { id: 'wind', name: 'Gió nổi', tip: 'Ngắm lệch về phía ngược gió', r: 1, wind: [2, 4], drift: 0.13, flight: 450, mult: 1 },
-  slide: { id: 'slide', name: 'Bia chạy', tip: 'Ngắm đón đầu tấm bia', r: 0.95, wind: [0, 1], drift: 0.12, flight: 420, mult: 1 },
-  balloon: { id: 'balloon', name: 'Bia bay', tip: 'Bia treo khinh khí cầu, trồi lên hụp xuống', r: 0.85, wind: [1, 3], drift: 0.1, flight: 450, mult: 1 },
-  far: { id: 'far', name: 'Bia xa', tip: 'Bia nhỏ và gió lớn', r: 0.68, wind: [3, 6], drift: 0.15, flight: 650, mult: 1 },
-  night: { id: 'night', name: 'Trời tối', tip: 'Chỉ thấy bia khi kéo cung soi tới', r: 0.95, wind: [1, 3], drift: 0.12, flight: 450, mult: 1 },
-  lantern: { id: 'lantern', name: 'Bia đu đưa', tip: 'Vòng cuối, điểm nhân đôi', r: 0.8, wind: [1, 3], drift: 0.12, flight: 480, mult: 2 },
-}
-const PLANS: Record<number, Exclude<StageId, 'battle'>[]> = {
-  3: ['wind', 'slide', 'lantern'],
-  5: ['calm', 'wind', 'slide', 'far', 'lantern'],
-  7: ['calm', 'wind', 'slide', 'balloon', 'far', 'night', 'lantern'],
-}
-
-// ---- luật mới (BNState.x = 1): bia khó hơn, xen các vòng đấu bóng bay.
-// Bảng STAGES, PLANS ở trên là luật cũ, dùng khi trong phòng còn người mở trang bản cũ: đừng sửa số.
-const hard = { hard: true, ms: 20_000 }
-const fight: Stage = {
-  id: 'battle', name: 'Đấu bóng bay', tip: 'Bắn nổ bóng của người khác, thấy tên bay tới thì né!', r: 1, wind: [0.5, 2], gust: 0.8, drift: 0.12, flight: FLY_MS, mult: 1,
-  hard: true, battle: true, ms: 40_000, arrows: 12,
-}
-const HARD: Record<string, Stage> = {
-  wind: { ...STAGES.wind, ...hard, name: 'Gió giật', tip: 'Gió đổi liên tục, nhìn cờ rồi hãy thả', r: 0.8, wind: [2, 4], gust: 1.7, drift: 0.17 },
-  slide: { ...STAGES.slide, ...hard, r: 0.72, wind: [0.5, 2], gust: 0.8 },
-  balloon: { ...STAGES.balloon, ...hard, r: 0.7, gust: 1 },
-  far: { ...STAGES.far, ...hard, r: 0.56, gust: 1.8 },
-  night: { ...STAGES.night, ...hard, r: 0.76, gust: 1 },
-  battle: fight,
-  final: { ...fight, name: 'Trận cuối', tip: 'Đấu bóng bay, mọi điểm nhân đôi!', mult: 2 },
-}
-const HARD_PLANS: Record<number, string[]> = {
-  3: ['slide', 'battle', 'final'],
-  5: ['wind', 'battle', 'slide', 'night', 'final'],
-  7: ['wind', 'battle', 'slide', 'battle', 'far', 'night', 'final'],
-}
 
 /** Dấu "trang này biết luật mới" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi */
 export const knowsKey = (uid: string) => 'bn2_' + uid.slice(0, 16)
 /** Mọi người trong ván đều mở bản mới thì mới chơi luật mới; ghế máy thì không cần */
 export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) =>
   seats.every((q) => !q || (q.bot && q.id.startsWith('bot')) || opts[knowsKey(q.id)] === true)
-
-export interface Shot {
-  x: number // điểm trúng so với tâm bia, tính theo bán kính bia (1 = mép bia)
-  y: number
-  s: number // vòng điểm 0..10
-  e: number // buông dây lúc nào trong vòng (ms)
-  c: number // 1 = chẻ đôi tên người khác
-}
-export interface Hen {
-  by: number
-  to: number
-  e: number
-  off: number // bị đuổi lúc nào, 0 = chưa
-  n: number // đã bị ném qua ném lại mấy lần
-}
-/** Kèo tay đôi: ai nhiều điểm hơn trong vòng thì lấy điểm của người kia */
-export interface Duel {
-  a: number // người thách
-  b: number
-  ok: number // 1 = đã nhận kèo
-  w: number // ghế thắng; -1 = chưa xong, -2 = hoà
-  d: number // số điểm đã chuyển
-}
-export interface Fx {
-  by: number
-  to: number
-  i: number // món trong TOYS
-  at: number // giờ phòng
-}
-
-export interface BNState {
-  v: 1
-  x?: 1 // luật mới: bia khó và các vòng đấu bóng bay
-  players: number[]
-  bots: number[]
-  rounds: number
-  round: number // từ 1
-  phase: 'shoot' | 'show' | 'over'
-  t0: number // lúc bắt đầu được bắn (đếm ngược khi now < t0), cũng là mã của vòng
-  end: number // show, over: lúc mũi tên cuối cùng tới nơi
-  seed: number
-  shots: Shot[][] // [8] các phát của vòng này; vòng đấu bóng thì x, y là điểm rơi trước mắt người bắn
-  steps: Step[][] // [8] các lần né (chỉ vòng đấu bóng)
-  total: number[] // [8] điểm cả trận
-  tens: number[] // [8] số lần trúng hồng tâm
-  stock: number[] // [8] số gà đang có
-  hens: Hen[] // gà đã thả trong vòng này
-  duels: Duel[] // kèo của vòng này
-  next: Duel[] // kèo hẹn cho vòng sau, đặt lúc xem bảng điểm
-  fx: Fx[] // vài món vừa ném gần đây
-  seq: number
-}
 
 export type BNAction =
   | { t: 'tick'; now: number }
@@ -160,102 +51,6 @@ export type BNAction =
   | { t: 'dare'; to: number }
   | { t: 'reply'; a: number; ok: boolean; now: number }
   | { t: 'toy'; to: number; i: number; now: number }
-
-const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
-const round3 = (x: number) => Math.round(x * 1000) / 1000
-
-/** Số giả ngẫu nhiên [0,1) cố định theo seed, giống nhau trên mọi máy */
-export function hash(seed: number, i: number): number {
-  let h = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296
-}
-
-// ---------------------------------------------------------------- sân bắn
-
-export function stageOf(s: Pick<BNState, 'rounds' | 'round' | 'x'>): Stage {
-  if (s.x) {
-    const names = HARD_PLANS[s.rounds] || HARD_PLANS[DEFAULT_ROUNDS]
-    return HARD[names[clamp(s.round, 1, names.length) - 1]]
-  }
-  const plan = PLANS[s.rounds] || PLANS[DEFAULT_ROUNDS]
-  return STAGES[plan[clamp(s.round, 1, plan.length) - 1]]
-}
-
-/** Gió lúc e ms: dương là thổi sang phải. Mạnh nhẹ thất thường nhưng không đổi chiều. */
-export function windAt(st: Stage, seed: number, e: number): number {
-  const [lo, hi] = st.wind
-  if (!hi) return 0
-  const dir = hash(seed, 1) < 0.5 ? -1 : 1
-  const base = lo + (hi - lo) * hash(seed, 2)
-  if (st.gust) {
-    // gió giật: hai nhịp chồng nhau, không đoán trước bằng một lần nhìn được
-    const g = Math.sin(e / 900 + hash(seed, 3) * 6.28) * 0.6 + Math.sin(e / 1370 + hash(seed, 7) * 6.28) * 0.4
-    return dir * Math.max(0, base + g * st.gust)
-  }
-  const gust = Math.sin(e / 2300 + hash(seed, 3) * 6.28) * 0.5
-  return dir * Math.max(0, base + gust)
-}
-
-/** Tâm bia lúc e ms */
-export function targetAt(st: Stage, seed: number, e: number): { x: number; y: number } {
-  const ph = hash(seed, 4) * 6.28
-  const w = (sec: number) => (e / 1000) * (6.28 / sec) + ph
-  switch (st.id) {
-    case 'slide':
-      return { x: 1.7 * Math.sin(w(5.5)), y: 0 }
-    case 'balloon':
-      return { x: 0.7 * Math.sin(w(9)), y: 0.95 * Math.sin(w(4.6)) - 0.2 }
-    case 'lantern': {
-      const a = 0.42 * Math.sin(w(4))
-      return { x: 3.4 * Math.sin(a), y: 3.4 * (Math.cos(a) - 1) + 0.15 }
-    }
-    default:
-      return { x: 0, y: 0 }
-  }
-}
-
-/** Tên rơi vào đâu trên mặt bia (theo bán kính bia) khi ngắm (x, y) với lực p lúc e */
-export function impact(st: Stage, seed: number, e: number, x: number, y: number, p: number): { x: number; y: number } {
-  const c = targetAt(st, seed, e + st.flight)
-  return {
-    x: round3((x + windAt(st, seed, e) * st.drift - c.x) / st.r),
-    y: round3((y + (1 - clamp(p, 0, 1)) * DROP - c.y) / st.r),
-  }
-}
-
-/** Phải ngắm vào đâu để trúng tâm khi kéo hết lực */
-export function perfectAim(st: Stage, seed: number, e: number): { x: number; y: number } {
-  const c = targetAt(st, seed, e + st.flight)
-  return { x: c.x - windAt(st, seed, e) * st.drift, y: c.y }
-}
-
-export function ringOf(x: number, y: number): number {
-  const d = Math.hypot(x, y)
-  return d >= 1 ? 0 : 10 - Math.floor(d * 10)
-}
-
-/** Luật mới: tay chỉ vững tới lúc này */
-export const STEADY_END = 1_700
-/** Tay rung khi đã kéo được held ms: run lúc mới kéo, vững một lúc rồi mỏi dần */
-export function sway(held: number, ph: number, shaken: boolean, tough = false): { x: number; y: number } {
-  const t = held / 1000
-  if (tough) {
-    // vững nhất quanh lúc vừa kéo đủ, rồi mỏi nhanh; vẫn rung đủ để phải canh nhịp
-    const w = (t < 0.8 ? 0.34 - 0.27 * t : t < STEADY_END / 1000 ? 0.124 : 0.124 + (t - STEADY_END / 1000) * 0.16) + (shaken ? 0.22 : 0)
-    return {
-      x: w * (0.8 * Math.sin(t * 3.7 + ph) + 0.4 * Math.sin(t * 7.3 + ph * 2)),
-      y: w * (0.8 * Math.sin(t * 4.4 + ph * 1.7) + 0.4 * Math.sin(t * 6.1 + ph * 3)),
-    }
-  }
-  let a = t < 0.8 ? 0.26 - 0.24 * t : t < 2.8 ? 0.068 : 0.068 + (t - 2.8) * 0.09
-  if (shaken) a += 0.22
-  return {
-    x: a * (0.75 * Math.sin(t * 2.3 + ph) + 0.35 * Math.sin(t * 5.1 + ph * 2)),
-    y: a * (0.75 * Math.sin(t * 2.9 + ph * 1.7) + 0.35 * Math.sin(t * 4.3 + ph * 3)),
-  }
-}
 
 export function pointsOf(st: Stage, shot: Shot): number {
   return shot.s * st.mult + (shot.c ? SPLIT_BONUS : 0)
@@ -522,9 +317,8 @@ function battleMove(s: BNState, seat: number, a: BNAction, e: number): BNState |
   const mine = s.shots[seat]
   if (![a.x, a.y, a.p].every(Number.isFinite) || a.n !== mine.length || mine.length >= arrowsOf(st)) return null
   if (mine.length && e < mine[mine.length - 1].e + RELOAD_MS) return null
-  const x = round3(clamp(a.x, -6, 6) + windAt(st, s.seed, e) * st.drift)
-  const y = round3(clamp(a.y, -6, 6) + (1 - clamp(a.p, 0, 1)) * DROP)
-  const shots = s.shots.map((q, i) => (i === seat ? [...q, { x, y, s: 0, e, c: 0 }] : q))
+  const to = landing(st, s.seed, e, clamp(a.x, -6, 6), clamp(a.y, -6, 6), a.p)
+  const shots = s.shots.map((q, i) => (i === seat ? [...q, { x: round3(to.x), y: round3(to.y), s: 0, e, c: 0 }] : q))
   return { ...s, shots, seq: s.seq + 1 }
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { LegalMove, Room } from './game/engine'
 import { BoardScene, PRESETS } from './board3d/scene'
-import { webglAvailable } from './board3d/webgl'
+import { webglAvailable } from './lib/webgl'
 
 export { webglAvailable }
 

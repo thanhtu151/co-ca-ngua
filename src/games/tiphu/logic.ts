@@ -8,7 +8,7 @@
 // Nhật ký dùng ký hiệu @0..@5 thay cho tên ghế.
 
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 import { BUS, CARDS, JAM, LEVEL_NAMES, MAX_LEVEL, N, START, STALLS, TILES, groupTiles } from './map'
 
 export const MAX_SEATS = 6

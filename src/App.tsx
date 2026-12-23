@@ -26,7 +26,7 @@ import {
 import { Board } from './Board'
 import { Dice, DieFace } from './Dice'
 import { PonyBadge } from './Pony'
-import { webglAvailable } from './board3d/webgl'
+import { webglAvailable } from './lib/webgl'
 const Board3D = lazy(() => import('./Board3D').then((m) => ({ default: m.Board3D })))
 import { Confetti } from './Confetti'
 import { COLORS } from './theme'

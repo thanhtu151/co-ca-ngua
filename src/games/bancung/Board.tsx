@@ -6,12 +6,9 @@ import { sfx } from '../../sound'
 import { head } from '../baobo/art'
 import { INK, SEAT_COLORS, bow, flag, flying, hen, scenery, sight, stuck, target } from './art'
 import { drawArena, drawMine } from './arena'
-import { STEP_GAP, aimAt, balloonsAt, battlePoints, canStep, crownOf, foeOf, replay, slideAt, spotOf, POP_LOSS } from './battle'
-import {
-  DRAW_MS, DUEL_STAKE, HEN_MS, SHOW_MS, SPLIT_BONUS, STEADY_END, TOYS, TOY_MS,
-  arrowsOf, duelOf, hash, henOn, impact, openDuels, perfectAim, pointsOf, ringOf, roundPoints, shootMs, stageOf, standings, sway, targetAt, windAt,
-  type BNAction, type BNState, type Shot,
-} from './logic'
+import { STEADY_END, arrowsOf, hash, impact, perfectAim, ringOf, shootMs, stageOf, sway, targetAt, windAt, type BNState, type Shot } from './range'
+import { POP_LOSS, STEP_GAP, aimAt, balloonsAt, battlePoints, canStep, crownOf, foeOf, replay, slideAt, spotOf } from './battle'
+import { DRAW_MS, DUEL_STAKE, HEN_MS, SHOW_MS, SPLIT_BONUS, TOYS, TOY_MS, duelOf, henOn, openDuels, pointsOf, roundPoints, standings, type BNAction } from './logic'
 import './bancung.css'
 
 export type BanCungBoardProps = BoardProps<BNState, BNAction> & { now: number; getNow(): number }

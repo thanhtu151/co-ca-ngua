@@ -6,7 +6,7 @@
 // chọn bên cổ vũ, ném đồ, hiến kế khi được hỏi. Hết ván thì người thắng ở lại, người đầu hàng đợi vào thay.
 // Buổi chơi chỉ dừng khi chủ phòng về phòng chờ, nên result() luôn là null.
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 import { think, quickScore, type Level } from './ai'
 import { START, canMate, deadDraw, fromUci, inCheck, legal, make, parseFen, posKey, toFen, toUci, type Pos, type Side } from './engine'
 

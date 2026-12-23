@@ -10,7 +10,7 @@
 // - Gián điệp bị loại được đoán từ của cả phòng một lần: đúng thì phe gián điệp thắng ngay.
 // - Dân thắng khi hết gián điệp. Gián điệp thắng khi số gián điệp ≥ số dân còn lại, hoặc qua hết MAX_ROUNDS vòng.
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 import { PAIRS, TOPICS, VAGUE, type Topic } from './words'
 
 export const MAX_SEATS = 8

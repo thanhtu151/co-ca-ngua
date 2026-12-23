@@ -1,5 +1,5 @@
 // Luật cờ cá ngựa kiểu Việt Nam — phần lõi thuần (không phụ thuộc UI / mạng)
-import { pace } from '../games/pace'
+import { pace } from '../lib/pace'
 
 export const SEATS = 4
 export const HORSES = 4

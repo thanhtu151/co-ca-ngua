@@ -1,6 +1,6 @@
 // Máy phải đi với nhịp như người: chờ xem xong nước trước, nghĩ một lúc, không lúc nào giống lúc nào
 import { describe, expect, it } from 'vitest'
-import { pace } from '../src/games/pace'
+import { pace } from '../src/lib/pace'
 import { DEFAULT_SETTINGS, STEP_MS, doAuto, newGame, turnLimitMs, type Room } from '../src/game/engine'
 import { stepsBetween } from '../src/game/board'
 import { botWait as oqWait, oanquan, stepMs, traceMove } from '../src/games/oanquan/engine'

@@ -1,6 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
-import { BOT_RUN } from '../pace'
+import { BOT_RUN } from '../../lib/pace'
 import { BORROW_MS, GRACE_MS, H, HOME, LINE, MAX_KICKS, MAX_THROW, MIN_THROW, SETUP_MS, SKID, W, canPos, canStop, dist, handOf, spawnOf, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (0..31, -1 đứng yên), v = tốc độ, k = lượt canh, c = 1 đang ngắm */

@@ -2,7 +2,7 @@
 // Chỉ là điểm ảo để chơi vui, không có tiền thật.
 // Trạng thái là JSON thuần; thời gian luôn do người gọi truyền vào qua `now` (ms) trong hành động.
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 
 export const MAX_SEATS = 8
 export const SYMBOLS = 6

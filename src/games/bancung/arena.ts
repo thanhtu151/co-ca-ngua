@@ -1,8 +1,8 @@
 // Vẽ vòng "Đấu bóng bay": đối thủ cầm bóng đứng bên kia ruộng, tên bay qua lại, bóng của mình ở cạnh cung
 import { critter } from '../baobo/art'
 import { INK, SEAT_COLORS, flying } from './art'
-import { FLY_MS, REFILL_MS, balloonOf, balloonsAt, crownOf, foeOf, radius, spotOf, type Ev, type Spot } from './battle'
-import type { BNState } from './logic'
+import { FLY_MS, type BNState } from './range'
+import { REFILL_MS, balloonOf, balloonsAt, crownOf, foeOf, radius, spotOf, type Ev, type Spot } from './battle'
 
 type Ctx = CanvasRenderingContext2D
 export interface Frame {

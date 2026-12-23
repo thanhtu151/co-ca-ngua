@@ -1,6 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng, đổi dáng hay dừng; máy khác tự đoán đoạn đường ở giữa.
-import { BOT_RUN } from '../pace'
+import { BOT_RUN } from '../../lib/pace'
 import { NEAR, Paths, TRUNK, dist, r2, sees, settle, type Pt, type VMap } from './map'
 import { MOTES, MOTE_WAIT, RATTLE_WAIT, TAUNTS, TAUNT_WAIT, TOMATO_WAIT, giggleAt, hidersOf, limitOf, openAt, stageOf, type Ev, type Match, type World } from './world'
 

@@ -40,7 +40,7 @@ import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungn
 import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/sim'
 import { CO_DEFAULT_NEED, CO_NEEDS, CuopCo, CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
 import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
-import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, type BBAction, type BBState } from '../games/baobo'
+import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, normalizeMsg, type BBAction, type BBState, type RunMsg } from '../games/baobo'
 import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, allKnow as clAllKnow, knowsKey as clKnowsKey, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
@@ -1033,7 +1033,7 @@ function GameRoomView({
   }
 
   // nhảy bao bố
-  const onRuns = useCallback((cb: Parameters<GameConn['onRuns']>[0]) => conn.onRuns(cb), [conn])
+  const onRuns = useCallback((cb: (runs: Record<number, RunMsg>) => void) => conn.onRuns(normalizeMsg, cb), [conn])
   const sendRun = useCallback((seat: number, m: Parameters<GameConn['sendRun']>[1]) => conn.sendRun(seat, m), [conn])
 
   // bắn bi: hướng ngắm và cảm xúc

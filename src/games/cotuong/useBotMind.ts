@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { quickMove } from './ai'
 import { plies, type CTAction, type CTState } from './logic'
 import type { Move } from './rules'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 
 /** Nghĩ như người: khai cuộc đi nhanh, về sau lâu hơn */
 const thinkMs = (ply: number, key: number) => (ply < 8 ? pace(1200, 2800, ply, key) : pace(1600, 5000, ply, key))

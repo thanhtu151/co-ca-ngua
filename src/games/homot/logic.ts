@@ -9,7 +9,7 @@
 
 import { HOMOT_CALL, HOMOT_NAME } from './name'
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 
 export type Suit = 'mai' | 'dao' | 'truc' | 'sen'
 export const SUITS: Suit[] = ['mai', 'dao', 'truc', 'sen']

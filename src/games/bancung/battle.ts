@@ -2,11 +2,9 @@
 //
 // Trạng thái phòng chỉ lưu nhật ký: các phát bắn (điểm rơi trên mặt phẳng trước mắt người bắn) và các lần né.
 // Ai nổ bóng, ai né được đều tính lại từ nhật ký bằng replay(), nên tin tới trễ thì mọi máy vẫn ra cùng kết quả.
-import { hash, stageOf, windAt, type BNState } from './logic'
+import { FLY_MS, hash, stageOf, windAt, type BNState } from './range'
 
 export const BALLOONS = 3
-/** Tên bay tới người kia mất chừng này: đủ để thấy mà né */
-export const FLY_MS = 950
 /** Hai lần né phải cách nhau chừng này */
 export const STEP_GAP = 1_300
 /** Bước sang bên mất chừng này */
@@ -21,10 +19,6 @@ export const CROWN = 2
 export const DODGE = 2
 const LANE = 0.52
 
-export interface Step {
-  e: number
-  d: number // -1 trái, 1 phải (theo mắt người xem ở phía đối diện thì vẫn là trái, phải màn hình)
-}
 export interface Ev {
   kind: 'pop' | 'dodge' | 'miss'
   at: number // lúc tên tới nơi

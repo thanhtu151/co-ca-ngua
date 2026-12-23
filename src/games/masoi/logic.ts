@@ -17,7 +17,7 @@
 // - Thắng: Dân thắng khi hết sói; Sói thắng khi số sói ≥ số người còn lại. Kiểm tra sau mỗi buổi sáng
 //   và sau mỗi lần công bố kết quả bỏ phiếu. Quá MAX_NIGHTS đêm mà chưa xong → Sói thắng (dân không tìm ra).
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 
 export const MAX_SEATS = 10
 export const MIN_PLAYERS = 5

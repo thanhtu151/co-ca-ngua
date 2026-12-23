@@ -1,6 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm các ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
-import { BOT_RUN } from '../pace'
+import { BOT_RUN } from '../../lib/pace'
 import {
   CLOSE_AT, DX, DY, FLAME_MS, GHOST_COOLDOWN, GHOST_RANGE, H, W,
   bombOn, bombPos, bombsOut, cellAt, derive, dropOn, flameOn, inside, isPillar, speedOf, walled, xOf, yOf,

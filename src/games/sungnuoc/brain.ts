@@ -1,6 +1,6 @@
 // Máy chơi: nghĩ cách quãng cho giống phản xạ người, ngắm có sai số.
 import { BODY, dist, type Pt } from './map'
-import { BOT_RUN } from '../pace'
+import { BOT_RUN } from '../../lib/pace'
 import { RANGE, hiddenFrom, turnTo, type Ctx, type Pilot } from './sim'
 import { MAX_BALLOONS, foes, isSafe, isUp, itemAt, type World } from './world'
 

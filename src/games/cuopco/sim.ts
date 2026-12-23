@@ -1,6 +1,6 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
-import { BOT_RUN } from '../pace'
+import { BOT_RUN } from '../../lib/pace'
 import { angleOf, dirOf, type Pt } from '../tatlon/sim'
 import { EXTRA_MS, FLAG, GRACE_MS, H, LIMIT_MS, LINE, LOB_MS, MAX_PASS, POWER, SAYS, W, dist, isHome, spawnOf, type Ev, type Match, type World } from './world'
 

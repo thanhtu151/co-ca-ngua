@@ -20,7 +20,7 @@
 // - 3 người: dùng bàn 4 cạnh, cạnh của ghế trống vẫn có sỏi, vẫn được rải qua và bị ăn, nhưng không ai bốc.
 // - Mỗi lượt bốc tiếp tối đa MAX_PICKS lần để chuỗi rải luôn dừng.
 import type { GameDef } from '../types'
-import { pace } from '../pace'
+import { pace } from '../../lib/pace'
 
 export type Dir = 1 | -1
 export interface OQAction { cell: number; dir: Dir }
