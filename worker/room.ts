@@ -477,6 +477,12 @@ export class Room extends DurableObject<Env> {
     return turned
   }
 
+  /** Sổ chung hỏi lại: dọn người đã đứt kết nối rồi trả lời hiện trạng, '' nếu không còn ai */
+  check(): string {
+    this.after(false, true)
+    return this.told.startsWith('{') ? this.told : ''
+  }
+
   /** Lần báo gần nhất cho biết phòng đang nhận người lạ */
   private open() {
     return this.told.includes('"pub":true')

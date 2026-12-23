@@ -29,10 +29,10 @@ const open = (path, start, ready) =>
 
 const token = await open('/admin', null, (m, ws) => (m.t === 'locked' ? void ws.send('mat-khau-thu-nghiem') : m.token))
 let seen = {}
-await open('/admin?token=' + encodeURIComponent(token), null, (m) => {
+const admin = await open('/admin?token=' + encodeURIComponent(token), null, (m, ws) => {
   if (m.t === 'in') seen = m.rooms
   if (m.t === 'room') seen = { ...seen, [m.code]: m.info }
-  return m.t === 'in'
+  return m.t === 'in' && ws
 })
 const waiting = new Map()
 const room = await open('/r/' + code, (ws) => ws.send(JSON.stringify({ t: 'hi', key })), (m, ws) => (waiting.get(m.i)?.(m), m.t === 'hi' && ws))
@@ -58,4 +58,14 @@ await beat(Date.now() - 200_000)
 check(!seen[code], 'im hơn 3 phút, dù còn kết nối, thì không hiện nữa')
 await beat({ '.sv': 'timestamp' })
 check(seen[code]?.people[an], 'báo lại thì hiện lại')
+
+// dòng trong sổ bị kẹt dù phòng đã trống: mở trang quản trị thì sổ hỏi lại phòng và tự bỏ; phòng có người vẫn giữ
+const stuck = code.slice(0, 5) + 'Z'
+await fetch(`http://127.0.0.1:${port}/debug-stuck/${stuck}`, { method: 'POST', body: JSON.stringify({ kind: 'baucua', status: 'lobby', seats: {}, people: { ma: 1 } }) })
+await sleep(3000)
+check(seen[stuck] && seen[code], 'dòng kẹt đang hiện cùng phòng có người')
+admin.send(JSON.stringify({ t: 'usage' }))
+await sleep(1500)
+check(!seen[stuck], 'sổ hỏi lại thì dòng kẹt tự mất')
+check(seen[code]?.people[an], 'phòng có người vẫn hiện')
 process.exit(failed ? 1 : 0)

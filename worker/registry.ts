@@ -18,6 +18,11 @@ export interface RoomInfo {
 }
 
 const STALE_MS = 86400_000
+/** Dòng lâu không được báo lại thì hỏi thẳng phòng: tin "hết người" có thể đã lạc, hoặc phòng chưa từng thức dậy sau khi máy chủ khởi động lại */
+const ASK_MS = 600_000
+/** Hỏi mỗi đợt chừng này phòng, nhiều nhất 4 phút một lượt */
+const ASK_BATCH = 20
+const ASK_EVERY_MS = 240_000
 /** Giữ số liệu mức dùng 14 ngày, gửi cho trang quản trị 48 giờ gần nhất */
 const USAGE_KEEP = (14 * 86400_000) / SLOT_MS
 const USAGE_SHOW = (48 * 3600_000) / SLOT_MS
@@ -33,6 +38,9 @@ export class Registry extends DurableObject<Env> {
   private creates = new Map<string, number[]>()
   private asks = new Map<string, number[]>()
   private fails = new Map<string, number[]>()
+  private asked = 0
+  protected askMs = ASK_MS
+  protected askEveryMs = ASK_EVERY_MS
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -148,6 +156,24 @@ export class Registry extends DurableObject<Env> {
     this.tell(JSON.stringify({ t: 'room', code, info: info ? JSON.parse(info) : null }))
   }
 
+  /** Lúc có người xem trang quản trị: hỏi lại các phòng lâu không báo, bỏ phòng thật ra đã trống */
+  private async recheck() {
+    const now = Date.now()
+    if (now - this.asked < this.askEveryMs) return
+    this.asked = now
+    const old = this.ctx.storage.sql.exec<{ code: string; at: number }>('SELECT code, at FROM rooms WHERE at < ?', now - this.askMs).toArray()
+    for (let i = 0; i < old.length; i += ASK_BATCH)
+      await Promise.all(
+        old.slice(i, i + ASK_BATCH).map(async ({ code, at }) => {
+          const info = await this.env.ROOM.get(this.env.ROOM.idFromName(code)).check().catch(() => null)
+          if (info !== '') return
+          // trong lúc hỏi có người vừa vào thì phòng đã tự báo dòng mới
+          const same = this.ctx.storage.sql.exec('SELECT 1 FROM rooms WHERE code = ? AND at = ?', code, at).toArray().length
+          if (same) this.report(code, '')
+        }),
+      )
+  }
+
   /** Một ván vừa bắt đầu */
   played(kind: string): void {
     const day = dayOf(Date.now())
@@ -194,6 +220,7 @@ export class Registry extends DurableObject<Env> {
     const plays: Record<string, Record<string, number>> = {}
     for (const r of this.ctx.storage.sql.exec<{ day: number; kind: string; n: number }>('SELECT day, kind, n FROM plays')) (plays[r.kind] ||= {})[r.day] = r.n
     ws.send(JSON.stringify({ t: 'in', token, rooms, plays, ...this.switches(), usage: this.usage(), auto: this.auto() }))
+    this.ctx.waitUntil(this.recheck())
   }
 
   /** Người ở ngoài cửa gửi mật khẩu; đúng thì nhận mã nhớ máy rồi nối lại bằng mã đó */
@@ -217,7 +244,10 @@ export class Registry extends DurableObject<Env> {
     } catch {
       return
     }
-    if (m.t === 'usage') return ws.send(JSON.stringify({ t: 'usage', usage: this.usage(), auto: this.auto() }))
+    if (m.t === 'usage') {
+      this.ctx.waitUntil(this.recheck())
+      return ws.send(JSON.stringify({ t: 'usage', usage: this.usage(), auto: this.auto() }))
+    }
     if (m.t === 'net' && typeof m.fb === 'boolean') this.flag('fb', m.fb)
     else if (m.t === 'off' && typeof m.kind === 'string' && KIND.test(m.kind) && typeof m.off === 'boolean') this.flag('off:' + m.kind, m.off)
     else return

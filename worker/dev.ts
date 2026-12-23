@@ -5,6 +5,8 @@ import { Room as Base } from './room'
 import { getAt, split, toValue } from '../src/net/tree'
 
 export class Registry extends BaseRegistry {
+  protected askMs = 2_000
+  protected askEveryMs = 0
   protected put(sql: string, ...args: (string | number)[]) {
     super.put(sql, ...args)
     if (args.length) console.log('ROW', Date.now(), args[0], 'registry')
@@ -33,7 +35,13 @@ export class Room extends Base {
 }
 
 export default {
-  fetch(req: Request, env: Env) {
+  async fetch(req: Request, env: Env) {
+    // giả một dòng sổ chung bị kẹt: tin "hết người" của phòng đã lạc
+    const stuck = /^\/debug-stuck\/([A-Z0-9]{6})$/.exec(new URL(req.url).pathname)?.[1]
+    if (stuck) {
+      await env.REGISTRY.get(env.REGISTRY.idFromName('all')).report(stuck, await req.text())
+      return new Response('ok')
+    }
     const code = /^\/debug\/[a-z]+\/([A-Z0-9]{6})/.exec(new URL(req.url).pathname)?.[1]
     return code ? env.ROOM.get(env.ROOM.idFromName(code)).fetch(req) : main.fetch(req, env)
   },
