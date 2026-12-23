@@ -400,8 +400,8 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
         ))}
       </div>
 
-      <div className="tp-stage">
-        <BoardMap s={v} mv={s.mv} getNow={getNow} picks={picks} focus={focus} onTap={onTap} follow={narrow && zoom && !picks.size && !over} active={s.cur} />
+      <div className={'tp-stage' + (isRush(v) ? ' night' : v.round > v.rounds / 2 ? ' dusk' : '')}>
+        <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} onTap={onTap} follow={narrow && zoom && !picks.size && !over} active={s.cur} />
         <div className="tp-round">
           Vòng <b>{v.round}</b>/{v.rounds} · Hũ <b>{xu(v.pot)}</b>
           {isRush(v) && !over && <em>🔥 Cao điểm, thuê ×2</em>}
