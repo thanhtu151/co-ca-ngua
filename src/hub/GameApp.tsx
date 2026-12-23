@@ -39,7 +39,7 @@ import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/s
 import { CO_DEFAULT_NEED, CO_NEEDS, CuopCo, CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
 import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
 import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, type BBAction, type BBState } from '../games/baobo'
-import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
+import { CauLong, CauLongBoard, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, allKnow as clAllKnow, knowsKey as clKnowsKey, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
 import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
@@ -294,9 +294,13 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Sân đôi chứa 4 người, sân đơn chứa 2 người. Phòng tới 8 người, ai dư thì chờ sân. Ba người ở sân đôi thì một chọi hai, người đánh một mình chạy nhanh hơn.</li>
         <li>Có người chờ thì đội thắng ở lại, đội thua nhường sân. Ai thắng đủ 3 trận trước thì thành Vua sân.</li>
         <li>Lúc chờ sân: chọn đội để cổ vũ, đội được cổ vũ đông hơn nhận thêm một vạch lực ở pha cầu sau. Còn được ném cà chua, tặng hoa cho người trên sân.</li>
-        <li>Cầu rơi trong sân đối phương thì được điểm. Đánh ra ngoài hoặc mắc lưới thì mất điểm. Ai được điểm thì giao cầu.</li>
-        <li>Chạy tới vòng tròn trên sân, đó là chỗ cầu sẽ rơi. Cầu vào tầm vợt thì đánh; vung vợt quá sớm thì cầu dễ bay lệch.</li>
-        <li>Máy tính: ← → để chạy, ↑ để nhảy, phím cách đánh mạnh, C đánh nhẹ. Điện thoại: dùng các nút dưới sân.</li>
+        <li>Cầu rơi trong sân đối phương thì được điểm, chạm vạch vẫn tính là trong. Đánh ra ngoài hoặc mắc lưới thì mất điểm. Đánh đơn dùng vạch dọc trong, đánh đôi dùng cả hai dải biên.</li>
+        <li>Giao cầu chéo ô: điểm đội giao là số chẵn thì giao từ ô bên phải, số lẻ thì ô bên trái. Cầu giao phải qua vạch gần lưới và rơi đúng ô chéo; đánh đôi thì không được quá vạch giao sau. Chỉ người đứng ở ô chéo đó được đỡ.</li>
+        <li>Ai được điểm thì giao cầu. Đánh đôi: đội đang giao mà ghi điểm thì hai người đổi ô, người cũ giao tiếp; bên kia giành lại quyền giao thì đứng yên ô cũ.</li>
+        <li>Chạy theo mũi tên tới vòng tròn, đó là chỗ đón cầu. Hiện chữ “Đánh!” thì vung vợt; vung quá sớm thì cầu dễ bay lệch. Giữ hướng trái, phải lúc đánh để lái cầu.</li>
+        <li>Máy tính: bốn phím mũi tên hoặc W A S D để chạy theo hướng đang nhìn, phím cách đánh mạnh, C đánh nhẹ, X nhảy. Điện thoại: cần chạy bên trái, ba nút bên phải.</li>
+        <li>Nút 🎥 đổi góc nhìn: sau lưng, góc nhìn thứ nhất, toàn sân, vẽ phẳng.</li>
+        <li>Trong phòng còn ai mở trang bản cũ thì cả phòng chơi luật cũ (chỉ chạy tới lui) tới khi người đó tải lại trang.</li>
         <li>Đánh mạnh: cầu cao thì phông sâu, cầu thấp thì hất bổng, đang nhảy thì đập. Đánh nhẹ: bỏ nhỏ sát lưới.</li>
         <li>Canh cầu vào đúng tầm rồi mới đánh, đủ 4 lần thì đầy lực, cú nhảy đập kế tiếp thành đập lửa, nhanh hơn hẳn.</li>
         <li>Chạm mốc 5, 11 hoặc 21 điểm và hơn 2 điểm thì thắng. Giằng co mãi thì ai tới 7, 15 hoặc 30 trước là thắng.</li>
@@ -868,14 +872,14 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       r.status = 'playing'
       return r
     })
-  // nhảy bao bố, bắn cung: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
-  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : ''
+  // nhảy bao bố, bắn cung, cầu lông: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
+  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : ''
   const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && room.opts[mark] !== true
   useEffect(() => {
     if (!unknown) return

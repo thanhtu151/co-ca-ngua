@@ -34,8 +34,15 @@ export interface CLState {
   score: number[] // [2], chỉ có khi hết trận
   wins: number[] // [8] điểm mỗi người tự ghi
   longest: number
+  /** 1 = luật sân thật (chạy bốn hướng, giao chéo ô, biên dọc). Chỉ bật khi cả phòng mở bản mới, xem allKnow. */
+  real?: 1
   seq: number
 }
+/** Dấu "trang này biết luật sân thật" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi. */
+export const knowsKey = (uid: string) => 'cl2_' + uid.slice(0, 16)
+export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) =>
+  seats.every((q) => !q || (q.bot && q.id.startsWith('bot')) || opts[knowsKey(q.id)] === true)
+
 export type CLAction = { t: 'tick'; now?: number } | { t: 'end'; rid: string; now: number; score: number[]; wins: number[]; longest: number }
 
 const zeros = () => Array(SEATS).fill(0) as number[]
@@ -80,6 +87,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     score: [0, 0],
     wins: zeros(),
     longest: 0,
+    ...(options?.real ? { real: 1 as const } : {}),
     seq: 0,
   }
 }
@@ -107,11 +115,12 @@ export function normalize(raw: unknown): CLState {
     score: dense(o.score, 2),
     wins: dense(o.wins, SEATS),
     longest: num(o.longest),
+    ...(o.real === 1 ? { real: 1 as const } : {}),
     seq: num(o.seq),
   }
 }
 
-export const matchOf = (s: CLState): Match => ({ players: s.players, team: s.team, target: s.target, first: s.first, level: s.level })
+export const matchOf = (s: CLState): Match => ({ players: s.players, team: s.team, target: s.target, first: s.first, level: s.level, ...(s.real ? { real: true } : {}) })
 export const turn = (s: CLState) => (s.phase === 'over' || !s.players.length ? -1 : Math.min(...s.players))
 
 /** Trận kế tiếp: đội thắng ở lại, người chờ lâu nhất vào thay đội thua */
