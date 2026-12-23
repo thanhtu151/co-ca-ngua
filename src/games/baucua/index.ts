@@ -3,5 +3,5 @@ export { BauCua, BauCua as default, bankerModeOf, deadline, remainingMs, botMove
 export type { BCAction, BCState, BCLast, Phase, BankerMode } from './logic'
 export { BauCuaBoard } from './Board'
 export { SymArt } from './Art'
-export { SEAT_COLORS, SYM_COLORS, SHAKE_MS } from './look'
+export { SEAT_COLORS, SYM_COLORS } from './look'
 export type { BauCuaBoardProps } from './Board'

@@ -81,8 +81,3 @@ export function routeFor(pathname: string, search = '', hostname?: string): Rout
   const g = GAMES.find((x) => x.path === (OLD_PATHS[p] ?? p))
   return g ? { page: 'game', info: g } : { page: 'game', info: cangua }
 }
-
-export function gameByPath(pathname: string): GameInfo | null {
-  const r = routeFor(pathname)
-  return r.page === 'game' ? r.info : null
-}

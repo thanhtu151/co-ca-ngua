@@ -44,7 +44,6 @@ export const HIST_MAX = 12
 export type Phase = 'claim' | 'shake' | 'bet' | 'open' | 'roll' | 'result' | 'over'
 /** none: nhà chung trả · rotate: xoay vòng theo ghế · claim: ai giành trước người đó làm cái */
 export type BankerMode = 'none' | 'rotate' | 'claim'
-export const BANKER_MODES: BankerMode[] = ['claim', 'rotate', 'none']
 const PHASES: Phase[] = ['claim', 'shake', 'bet', 'open', 'roll', 'result', 'over']
 
 /** Kết quả ván gần nhất (giữ lại cho hiệu ứng) */

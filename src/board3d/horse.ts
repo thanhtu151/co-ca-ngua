@@ -151,14 +151,6 @@ export function createHorseGeoms(): HorseGeoms {
   return { base, trim, head, mane, eyes, blaze }
 }
 
-export function disposeHorseGeoms(g: HorseGeoms) {
-  Object.values(g).forEach((x) => x.dispose())
-}
-
-export interface HorseMats {
-  body: THREE.MeshPhysicalMaterial // riêng mỗi quân (để phát sáng)
-}
-
 /** Vật liệu dùng chung theo màu */
 export function createSeatMats() {
   return COLORS.map((c) => ({

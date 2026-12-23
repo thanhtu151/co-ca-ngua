@@ -31,7 +31,6 @@ export const GRACE_MS = 5_000
 
 // ---------- lá bài: 0..51, số = c % 13 (0 = Át), chất = c / 13 (0 bích, 1 chuồn, 2 rô, 3 cơ) ----------
 export const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'] as const
-export const SUITS = ['♠', '♣', '♦', '♥'] as const
 export const SUIT_NAMES = ['bích', 'chuồn', 'rô', 'cơ'] as const
 export const rankOf = (c: number) => c % 13
 export const suitOf = (c: number) => Math.floor(c / 13)

@@ -89,7 +89,6 @@ const MAX_PATH = 800
 const LOG_MAX = 30
 export const SEAT_NAMES = ['Cam', 'Đỏ', 'Xanh', 'Tím']
 
-export const sideCount = (s: { sides: number[] }) => s.sides.length
 export const cellCount = (s: { sides: number[] }) => s.sides.length * 6
 export const isQuanCell = (i: number) => i % 6 === 0
 export const sideOf = (i: number) => (isQuanCell(i) ? -1 : Math.floor(i / 6))
