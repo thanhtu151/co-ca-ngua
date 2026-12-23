@@ -171,7 +171,7 @@ export function flat(g: G, st: Stage) {
         g.scale(a.face, 1)
         splat(g, a.splat)
       })
-    if (a.hold) put(g, a.x + a.face * 0.4 * big, a.lane - 0.72 * big, 1, () => shuttle(g, Math.PI / 2, false))
+    if (a.hold) put(g, a.x + a.face * 0.4 * big, a.lane - 0.72 * big, 0.68, () => shuttle(g, Math.PI / 2, false))
   }
   if (b) {
     st.trail.forEach((q, i) => {
@@ -181,11 +181,11 @@ export function flat(g: G, st: Stage) {
       g.moveTo(q.x, deep(q.z) - q.y)
       g.lineTo(n.x, deep(n.z) - n.y)
       g.lineCap = 'round'
-      g.lineWidth = (b.smash ? 0.24 : 0.11) * ((i + 1) / st.trail.length)
-      g.strokeStyle = b.hot ? `rgba(255,${110 + i * 8},30,.85)` : `rgba(255,255,255,${b.smash ? 0.8 : 0.55})`
+      g.lineWidth = (b.smash ? 0.18 : 0.1) * ((i + 1) / st.trail.length)
+      g.strokeStyle = b.hot ? `rgba(255,${110 + i * 8},30,.85)` : `rgba(255,255,255,${b.smash ? 0.9 : 0.75})`
       g.stroke()
     })
-    put(g, b.x, deep(b.z) - b.y, 1.12 * big, () => shuttle(g, b.ang, b.hot))
+    put(g, b.x, deep(b.z) - b.y, 0.7 * big, () => shuttle(g, b.ang, b.hot))
   }
   overlay(
     g,

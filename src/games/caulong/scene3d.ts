@@ -21,7 +21,9 @@ const FOV = 34
 const STAND_Z = -3.05
 /** Bốn góc sân, lúc chơi luôn phải nằm trong khung hình */
 const CORNERS = [-1, 1].flatMap((s) => [-1, 1].map((q) => [s * (HALF + 0.15), q * (WIDE + 0.1)] as const))
-const TRAIL = 18
+const TRAIL = 26
+/** Cỡ quả cầu so với mẫu: bằng nửa mặt vợt, màn hình nhỏ thì nhỉnh hơn một chút */
+const BIRDIE = { wide: 0.66, small: 0.88 }
 const CONFETTI = 90
 /** Mỗi nấc giảm bớt độ nét và bóng đổ cho máy yếu */
 const LEVELS = [
@@ -57,12 +59,14 @@ class Rig {
   shadow: THREE.Mesh
   hand = new THREE.Object3D()
   look: string
+  shape: Body
   z: number
   yaw = NaN
   thin = false // đang mờ đi vì đứng chắn trước mắt
   scale = 1
   constructor(b: Body, look: string, s: Shared, z: number, casts: boolean) {
     this.look = look
+    this.shape = b
     this.z = z
     const mesh = (g: THREE.BufferGeometry, cast = casts) => {
       const m = new THREE.Mesh(g, s.toon)
@@ -210,7 +214,7 @@ export class Court3D {
     this.shuttle.add(this.ghost)
     this.spare = new THREE.Mesh(birdie, toon)
     this.shuttle.castShadow = this.spare.castShadow = true
-    this.ballShade = new THREE.Mesh(this.shared.disc, this.shared.shade)
+    this.ballShade = new THREE.Mesh(this.shared.disc, new THREE.MeshBasicMaterial({ color: '#0c2a22', transparent: true, opacity: 0.55, depthWrite: false }))
     this.ballShade.position.y = 0.014
 
     const flatRing = (a: number, b: number) => new THREE.RingGeometry(a, b, 32).rotateX(-Math.PI / 2)
@@ -439,15 +443,15 @@ export class Court3D {
       const lie = b.moving ? Math.atan2((this.z1 - this.z0) * 0.5, Math.abs(b.land - b.x0) || 1) : 0.4
       this.shuttle.rotation.set(0, -Math.sign(Math.cos(b.ang)) * lie, b.ang, 'YZX')
       const away = Math.hypot(b.x - this.camera.position.x, this.ballZ - this.camera.position.z)
-      // nhìn dọc sân thì cầu ở xa bé tí: phóng to dần theo khoảng cách cho dễ thấy
-      this.shuttle.scale.setScalar((st.small ? 1.45 : 1.2) * (ahead(this.name) ? clamp(away / 6, 0.8, 1.9) : 1))
+      // nhìn dọc sân thì cầu ở xa bé tí: nhỉnh lên một chút theo khoảng cách, còn lại nhờ vệt bay
+      this.shuttle.scale.setScalar((st.small ? BIRDIE.small : BIRDIE.wide) * (ahead(this.name) ? clamp(away / 9, 0.8, 1.6) : 1))
       this.shuttle.material = b.hot ? this.blaze : this.shared.toon
       this.ballShade.position.set(b.x, 0.014, this.ballZ)
       this.ballShade.scale.setScalar(clamp(0.55 - b.y * 0.05, 0.28, 0.55))
       if (b.moving) this.path.push({ x: b.x, y, z: this.ballZ, t: st.pt })
       else if (this.thump < 0) this.thump = b.y < 0.1 ? st.pt : 0
     }
-    this.path = this.path.filter((q) => st.pt - q.t < (b?.smash ? 260 : 190)).slice(-TRAIL)
+    this.path = this.path.filter((q) => st.pt - q.t < (b?.smash ? 360 : 300)).slice(-TRAIL)
     this.ribbon(b?.hot ?? false, b?.smash ?? false, st.small)
 
     const holder = st.actors.find((a) => a.hold)
@@ -458,7 +462,7 @@ export class Court3D {
       r.hand.getWorldPosition(this.spare.position)
       this.spare.position.y -= 0.04
       this.spare.rotation.z = -Math.PI / 2
-      this.spare.scale.setScalar(st.small ? 1.3 : 1.1)
+      this.spare.scale.setScalar(st.small ? BIRDIE.small : BIRDIE.wide)
     }
 
     this.mark.visible = !!st.mark
@@ -600,10 +604,9 @@ export class Court3D {
   }
 
   private myHand(st: Stage, me: Actor) {
-    const look = `${me.p}:${me.team}`
+    const { look, shape: g } = this.rigs.get(me.p)!
     if (this.handLook !== look) {
       this.handLook = look
-      const g = this.bodies.get(look)!
       const arm = new THREE.Mesh(g.arm, this.shared.toon)
       const racket = new THREE.Mesh(g.racket, this.shared.toon)
       racket.position.x = ARM + 0.02
@@ -713,13 +716,15 @@ export class Court3D {
       // bề rộng của vệt luôn nằm ngang với mắt nhìn
       const d = new THREE.Vector3(e.x - a.x, e.y - a.y, e.z - a.z).cross(new THREE.Vector3(eye.x - q.x, eye.y - q.y, eye.z - q.z)).normalize()
       const k = i / (n - 1)
-      const half = (smash ? 0.13 : 0.055) * k * (small ? 1.3 : 1)
+      // càng xa mắt vệt càng rộng ra để trên màn hình vẫn đủ nhìn
+      const far = clamp(Math.hypot(eye.x - q.x, eye.y - q.y, eye.z - q.z) / 10, 0.5, 1.5)
+      const half = (smash ? 0.11 : 0.075) * k * far * (small ? 1.3 : 1)
       d.multiplyScalar(half)
       pos.setXYZ(i * 2, q.x + d.x, q.y + d.y, q.z + d.z)
       pos.setXYZ(i * 2 + 1, q.x - d.x, q.y - d.y, q.z - d.z)
       if (hot) c.setRGB(1, 0.12 + k * 0.45, 0.02)
-      else c.set('#ffffff')
-      for (const o of [0, 1]) col.setXYZW(i * 2 + o, c.r, c.g, c.b, k * (smash ? 0.85 : 0.5))
+      else c.set('#fff0a0')
+      for (const o of [0, 1]) col.setXYZW(i * 2 + o, c.r, c.g, c.b, k * (smash ? 0.95 : 0.8))
     })
     pos.needsUpdate = col.needsUpdate = true
     this.trail.geometry.setDrawRange(0, (n - 1) * 6)
