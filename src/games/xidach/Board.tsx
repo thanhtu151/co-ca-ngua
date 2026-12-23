@@ -1,4 +1,5 @@
 // Bàn Xì Dách: nặn bài, thổi phù phù, nhà cái xét bài. Chỉ là xu ảo.
+import { SeatHead } from '../../look/Head'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { sfx } from '../../sound'
 import { SEAT_COLORS } from '../baucua/look'
@@ -22,7 +23,7 @@ const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : 
 const DUR: Partial<Record<XDState['phase'], number>> = { bet: BET_MS, play: PLAY_MS, bank: BANK_MS, open: OPEN_MS, settle: SETTLE_MS }
 
 function Avatar({ seat, name }: { seat: number; name: string }) {
-  return <span className="xd-av" style={{ '--c': SEAT_COLORS[seat % 8] } as CSSProperties}>{[...(name.trim() || '?')][0].toUpperCase()}</span>
+  return <span className="xd-av" style={{ '--c': SEAT_COLORS[seat % 8] } as CSSProperties}><SeatHead seat={seat} accent={SEAT_COLORS[seat % 8]} size={32} none={[...(name.trim() || '?')][0].toUpperCase()} /></span>
 }
 
 /** Xấp bài để kinh: kéo tới chỗ muốn cắt rồi thả */

@@ -1,4 +1,6 @@
 // Tranh vẽ riêng của "Tỉ Phú Xuyên Việt": địa danh, nhà cửa, quân cờ. Gốc toạ độ là chân vật, y âm là lên cao.
+import { HeadArt } from '../../look/Head'
+import { lookOf } from '../../look/look'
 import { memo, type ReactNode } from 'react'
 import type { Pt } from './geo'
 import { worldOf } from './map'
@@ -197,22 +199,31 @@ const FACES: { ears: ReactNode; extra?: ReactNode; name: string }[] = [
   { name: 'Heo', ears: <path d="M-12 -34L-14 -44L-4 -40ZM12 -34L14 -44L4 -40Z" fill="#FFC4DA" {...S} />, extra: <g><ellipse cy={-25} rx={5} ry={3.600} fill="#FFC4DA" {...S} /><circle cx={-1.800} cy={-25} r={0.900} fill={INK} /><circle cx={1.800} cy={-25} r={0.900} fill={INK} /></g> },
 ]
 
-/** Quân cờ: con vật nhỏ mặc áo màu ghế */
+/** Quân cờ: nhân vật nhỏ mặc áo màu ghế */
 export const Token = memo(function Token({ seat }: { seat: number }) {
   const f = FACES[seat] ?? FACES[0]
+  const look = lookOf(seat)
   const c = SEAT_COLORS[seat] ?? '#999'
   return (
     <g>
       <path d="M-10 -1Q-13 -20 0 -20T10 -1Q0 4 -10 -1Z" fill={c} {...S} strokeWidth={1.800} />
       <path d="M-5 -1Q-6 -14 0 -15T5 -1Q0 1 -5 -1Z" fill="#fff" opacity={0.600} />
-      {f.ears}
-      <ellipse cy={-30} rx={13} ry={11.500} fill={c} {...S} strokeWidth={1.800} />
-      <ellipse cy={-28} rx={10} ry={8.500} fill="#FFF6E2" />
-      <circle cx={-4.500} cy={-31} r={1.900} fill={INK} />
-      <circle cx={4.500} cy={-31} r={1.900} fill={INK} />
-      <circle cx={-8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
-      <circle cx={8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
-      {f.extra}
+      {look ? (
+        <g transform="translate(0 -30) scale(.47)">
+          <HeadArt look={look} accent={c} />
+        </g>
+      ) : (
+        <>
+          {f.ears}
+          <ellipse cy={-30} rx={13} ry={11.500} fill={c} {...S} strokeWidth={1.800} />
+          <ellipse cy={-28} rx={10} ry={8.500} fill="#FFF6E2" />
+          <circle cx={-4.500} cy={-31} r={1.900} fill={INK} />
+          <circle cx={4.500} cy={-31} r={1.900} fill={INK} />
+          <circle cx={-8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
+          <circle cx={8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
+          {f.extra}
+        </>
+      )}
     </g>
   )
 })

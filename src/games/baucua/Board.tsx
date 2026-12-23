@@ -1,4 +1,5 @@
 // Giao diện "Bầu Cua Tết" (thuần hiển thị; hành động gửi qua onAction). Chỉ là xu ảo.
+import { SeatHead } from '../../look/Head'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react'
 import type { BoardProps } from '../types'
 import { SymArt } from './Art'
@@ -72,7 +73,7 @@ const CHIP_COLORS = ['#2D9CDB', '#2FA05A', '#E2483D', '#3a2a14']
 function Avatar({ seat, name, size = 34 }: { seat: number; name: string; size?: number }) {
   const ch = [...(name.trim() || '?')][0].toUpperCase()
   return (
-    <span className="bc-av" style={{ '--c': SEAT_COLORS[seat % 8], width: size, height: size, fontSize: size * 0.46 } as CSSProperties}>{ch}</span>
+    <span className="bc-av" style={{ '--c': SEAT_COLORS[seat % 8], width: size, height: size, fontSize: size * 0.46 } as CSSProperties}><SeatHead seat={seat} accent={SEAT_COLORS[seat % 8]} size={size * 0.92} none={ch} /></span>
   )
 }
 

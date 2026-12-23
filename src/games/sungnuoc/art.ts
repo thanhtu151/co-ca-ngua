@@ -1,4 +1,7 @@
 // Vẽ "Bắn Súng Nước" trên canvas. Đơn vị là mét sân: gọi hàm khi ngữ cảnh đã được phóng để 1 = một đơn vị.
+import { drawHead } from '../../look/draw'
+import { lookOf } from '../../look/look'
+import { skinOf } from '../../look/shapes'
 import { H, W, type Block, type Field } from './map'
 
 export type G = CanvasRenderingContext2D
@@ -625,53 +628,10 @@ export function gun(g: G, main: string, deep: string) {
   box(g, 0.23, -0.06, 0.16, 0.09, 0.03, '#ffd23f', INK, 0.04)
 }
 
-/** Một đứa trẻ trong xóm; gốc = giữa hai chân, cao khoảng 1,2 */
-export function kid(g: G, seat: number, pose: Pose, t: number) {
-  const { main, deep, dir } = pose
-  const side = Math.abs(Math.cos(dir)) > 0.38 ? Math.sign(Math.cos(dir)) : 0
-  const front = Math.sin(dir) > -0.5
-  const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
-  oval(g, 0, 0.02, 0.3, 0.1, 'rgba(58,36,18,.28)')
-  g.save()
-  g.translate(0, -0.42)
-  if (pose.happy) g.translate(0, -Math.abs(Math.sin(t / 140)) * 0.22)
-  const sw = pose.walk ? Math.sin(pose.walk) * 0.12 : 0
-  for (const s of [-1, 1]) {
-    const lift = side ? 0 : Math.max(0, s * sw)
-    const x = s * 0.12 + (side ? s * sw : 0)
-    line(g, [s * 0.1, 0.24, x, 0.36 - lift], INK, 0.15)
-    line(g, [s * 0.1, 0.24, x, 0.36 - lift], SKIN, 0.09)
-    oval(g, x + side * 0.03, 0.4 - lift, 0.11, 0.065, main, INK, 0.04)
-  }
-  g.translate(0, -bob)
-  const aim = () => {
-    if (pose.gun === false) return
-    const kick = pose.fire ? Math.sin(t / 25) * 0.02 : 0
-    const x = Math.cos(dir) * (0.3 - kick)
-    const y = 0.07 + Math.sin(dir) * 0.16
-    for (const s of [-1, 1]) {
-      line(g, [s * 0.19, 0.06, x, y], INK, 0.16)
-      line(g, [s * 0.19, 0.06, x, y], SKIN, 0.09)
-    }
-    g.save()
-    g.translate(x, y)
-    g.rotate(dir)
-    if (Math.cos(dir) < 0) g.scale(1, -1)
-    gun(g, main, deep)
-    g.restore()
-  }
-  if (!front) aim()
-  box(g, -0.19, 0.12, 0.38, 0.17, 0.06, deep, INK, 0.045)
-  box(g, -0.22, -0.02, 0.44, 0.24, 0.1, main, INK, 0.045)
-  if (pose.coat) {
-    poly(g, [-0.2, -0.06, 0.2, -0.06, 0.34, 0.3, -0.34, 0.3], '#ffe14d', INK, 0.05)
-    line(g, [0, -0.02, 0, 0.28], '#c9a100', 0.035)
-  } else if (pose.wet > 25) {
-    // áo loang nước
-    g.globalAlpha = Math.min(0.75, pose.wet / 130)
-    for (const [x, y, r] of [[-0.1, 0.05, 0.08], [0.1, 0.12, 0.09], [0.02, 0.18, 0.06]]) oval(g, x, y, r, r * 0.8, '#2b6f9c')
-    g.globalAlpha = 1
-  }
+/** Đầu đứa trẻ có sẵn của từng ghế, chưa có lớp tóc hay mũ phía trước */
+function child(g: G, seat: number, pose: Pose, t: number, side: number) {
+  const { main, deep } = pose
+  const front = Math.sin(pose.dir) > -0.5
   hair(g, seat, true, front, main, deep)
   oval(g, 0, -0.15, 0.345, 0.3, SKIN, INK, 0.05)
   if (front) {
@@ -699,6 +659,61 @@ export function kid(g: G, seat: number, pose: Pose, t: number) {
       paint(g, undefined, INK, 0.032)
     }
   }
+}
+
+/** Một đứa trẻ trong xóm; gốc = giữa hai chân, cao khoảng 1,2 */
+export function kid(g: G, seat: number, pose: Pose, t: number) {
+  const { main, deep, dir } = pose
+  const look = lookOf(seat)
+  const skin = look ? skinOf(look) : SKIN
+  const side = Math.abs(Math.cos(dir)) > 0.38 ? Math.sign(Math.cos(dir)) : 0
+  const front = Math.sin(dir) > -0.5
+  const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
+  oval(g, 0, 0.02, 0.3, 0.1, 'rgba(58,36,18,.28)')
+  g.save()
+  g.translate(0, -0.42)
+  if (pose.happy) g.translate(0, -Math.abs(Math.sin(t / 140)) * 0.22)
+  const sw = pose.walk ? Math.sin(pose.walk) * 0.12 : 0
+  for (const s of [-1, 1]) {
+    const lift = side ? 0 : Math.max(0, s * sw)
+    const x = s * 0.12 + (side ? s * sw : 0)
+    line(g, [s * 0.1, 0.24, x, 0.36 - lift], INK, 0.15)
+    line(g, [s * 0.1, 0.24, x, 0.36 - lift], skin, 0.09)
+    oval(g, x + side * 0.03, 0.4 - lift, 0.11, 0.065, main, INK, 0.04)
+  }
+  g.translate(0, -bob)
+  const aim = () => {
+    if (pose.gun === false) return
+    const kick = pose.fire ? Math.sin(t / 25) * 0.02 : 0
+    const x = Math.cos(dir) * (0.3 - kick)
+    const y = 0.07 + Math.sin(dir) * 0.16
+    for (const s of [-1, 1]) {
+      line(g, [s * 0.19, 0.06, x, y], INK, 0.16)
+      line(g, [s * 0.19, 0.06, x, y], skin, 0.09)
+    }
+    g.save()
+    g.translate(x, y)
+    g.rotate(dir)
+    if (Math.cos(dir) < 0) g.scale(1, -1)
+    gun(g, main, deep)
+    g.restore()
+  }
+  if (!front) aim()
+  box(g, -0.19, 0.12, 0.38, 0.17, 0.06, deep, INK, 0.045)
+  box(g, -0.22, -0.02, 0.44, 0.24, 0.1, main, INK, 0.045)
+  if (pose.coat) {
+    poly(g, [-0.2, -0.06, 0.2, -0.06, 0.34, 0.3, -0.34, 0.3], '#ffe14d', INK, 0.05)
+    line(g, [0, -0.02, 0, 0.28], '#c9a100', 0.035)
+  } else if (pose.wet > 25) {
+    // áo loang nước
+    g.globalAlpha = Math.min(0.75, pose.wet / 130)
+    for (const [x, y, r] of [[-0.1, 0.05, 0.08], [0.1, 0.12, 0.09], [0.02, 0.18, 0.06]]) oval(g, x, y, r, r * 0.8, '#2b6f9c')
+    g.globalAlpha = 1
+  }
+  if (look) {
+    const blink = Math.floor(t / 180 + seat * 5) % 19 === 0
+    drawHead(g, look, { x: 0, y: -0.15, r: 0.345, accent: main, mood: pose.happy ? 'happy' : pose.wet > 70 ? 'effort' : pose.fire ? 'open' : blink ? 'blink' : 'ok', turn: side * 0.2, back: !front, bare: pose.coat })
+  } else child(g, seat, pose, t, side)
   if (pose.coat) {
     // mũ trùm áo mưa
     g.beginPath()
@@ -707,9 +722,9 @@ export function kid(g: G, seat: number, pose: Pose, t: number) {
     else g.quadraticCurveTo(0, 0.25, -0.385, -0.11)
     g.closePath()
     paint(g, '#ffe14d', INK, 0.05)
-  } else hair(g, seat, false, front, main, deep)
+  } else if (!look) hair(g, seat, false, front, main, deep)
   if (pose.crown) {
-    const y = pose.coat ? -0.5 : seat === 0 ? -0.66 : -0.52
+    const y = pose.coat ? -0.5 : look ? (look.hat ? -0.7 : -0.5) : seat === 0 ? -0.66 : -0.52
     poly(g, [-0.24, y, -0.28, y - 0.3, -0.12, y - 0.16, 0, y - 0.36, 0.12, y - 0.16, 0.28, y - 0.3, 0.24, y], '#ffcf33', INK, 0.045)
     oval(g, 0, y - 0.09, 0.045, 0.045, '#e2483d')
   }

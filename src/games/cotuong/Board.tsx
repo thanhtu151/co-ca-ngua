@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SeatHead } from '../../look/Head'
 import { Confetti } from '../../Confetti'
 import { setMuted, sfx, useMuted } from '../../sound'
 import { getItem, setItem } from '../../storage'
@@ -242,6 +243,7 @@ export function CoTuongBoard({
     return (
       <div className={`ct-player ct-p${x}${running ? ' on' : ''}`} data-side={x}>
         <span className="ct-stone" aria-hidden><svg viewBox="-30 -30 60 62"><Piece p={x ? 9 : 1} look={look} /></svg></span>
+        <SeatHead seat={s.players[x]} accent={x ? '#33413a' : '#c8352b'} size={36} />
         <span className="ct-who">
           <b>{nameOf(x)}{x === me && <i> (bạn)</i>}</b>
           <small>{gone ? (s.minutes ? 'Mất kết nối, đồng hồ vẫn chạy' : 'Mất kết nối, đang đợi quay lại') : running ? (isBot(x) ? 'Đang nghĩ…' : 'Đang tới lượt') : `Quân ${SIDE_NAMES[x]}`}</small>

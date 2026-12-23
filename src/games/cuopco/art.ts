@@ -1,4 +1,6 @@
 // Vẽ "Cướp Cờ" trên canvas, đơn vị là mét sân. Nhân vật dùng chung nét vẽ với Tạt Lon.
+import { lookOf } from '../../look/look'
+import { skinOf } from '../../look/shapes'
 import { box, kid, line, oval, poly, type Pose } from '../tatlon/art'
 import { COLORS, DEEP } from './look'
 import { FLAG, H, LINE, W } from './world'
@@ -117,6 +119,8 @@ export interface Look extends Pose {
 /** Người chơi mặc áo màu đội, có số áo; gốc = giữa hai chân */
 export function runner(g: G, seat: number, team: number, look: Look, t: number) {
   const side = Math.cos(look.dir) < 0 ? -1 : 1
+  const mine = lookOf(seat)
+  const skin = mine ? skinOf(mine) : '#ffd9b3'
   g.save()
   g.scale(SIZE, SIZE)
   if (look.reach) g.rotate(side * 0.2)
@@ -129,7 +133,7 @@ export function runner(g: G, seat: number, team: number, look: Look, t: number) 
     g.restore()
   }
   if (look.flag && Math.sin(look.dir) > -0.5) pole()
-  kid(g, LOOKS[seat] ?? 0, look, t, COLORS[team], DEEP[team])
+  kid(g, LOOKS[seat] ?? 0, look, t, COLORS[team], DEEP[team], mine)
   oval(g, 0, -0.32, look.nums.length > 1 ? 0.2 : 0.115, 0.115, '#fff', INK, 0.03)
   g.fillStyle = INK
   g.font = `800 ${look.nums.length > 1 ? 0.14 : 0.19}px "Be Vietnam Pro", system-ui, sans-serif`
@@ -145,15 +149,15 @@ export function runner(g: G, seat: number, team: number, look: Look, t: number) 
   }
   if (look.reach) {
     line(g, [side * 0.2, -0.34, side * 0.62, -0.44], INK, 0.17)
-    line(g, [side * 0.2, -0.34, side * 0.62, -0.44], '#ffd9b3', 0.1)
-    oval(g, side * 0.65, -0.45, 0.085, 0.085, '#ffd9b3', INK, 0.04)
+    line(g, [side * 0.2, -0.34, side * 0.62, -0.44], skin, 0.1)
+    oval(g, side * 0.65, -0.45, 0.085, 0.085, skin, INK, 0.04)
   }
   g.restore()
 }
 
 /** Quản trò và lời hô */
 export function caller(g: G, text: string, loud: number, t: number) {
-  kid(g, 0, { dir: Math.PI / 2, walk: 0, shoes: 2, aim: false, tin: false, bend: false, keeper: true, happy: false, dash: !!text }, t, '#3fae68', '#1d6e3c')
+  kid(g, 0, { dir: Math.PI / 2, walk: 0, shoes: 2, aim: false, tin: false, bend: false, keeper: true, happy: false, dash: !!text }, t, '#3fae68', '#1d6e3c', null)
   if (!text) return
   const k = 1 + loud * 0.25
   g.save()

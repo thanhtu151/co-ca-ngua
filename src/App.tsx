@@ -26,6 +26,9 @@ import {
 import { Board } from './Board'
 import { Dice, DieFace } from './Dice'
 import { PonyBadge } from './Pony'
+import { SeatHead } from './look/Head'
+import { LookPicker } from './look/LookPicker'
+import { useMyLook, useRoomLook } from './look/useRoomLook'
 import { webglAvailable } from './board3d/webgl'
 const Board3D = lazy(() => import('./Board3D').then((m) => ({ default: m.Board3D })))
 import { Confetti } from './Confetti'
@@ -207,6 +210,7 @@ function Home(props: {
   onLocal: () => void
 }) {
   const [code, setCode] = useState(props.initialCode)
+  const [look, pickLook] = useMyLook()
   return (
     <div className="home">
       <Bunting />
@@ -226,6 +230,7 @@ function Home(props: {
           <span>Tên của bạn</span>
           <input value={props.name} maxLength={18} placeholder="Nhập tên hiển thị" onChange={(e) => props.setName(e.target.value)} />
         </label>
+        <LookPicker code={look} onPick={pickLook} />
         {onlineEnabled ? (
           <>
             <QuickButton finding={props.finding} disabled={props.busy || !props.name.trim()} onClick={props.onQuick} />
@@ -450,6 +455,12 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
   const away = useAway(present, room ? [room.hostId, ...room.seats.flatMap((s) => (s && !isPureBot(s) ? [s.id] : []))] : [], now, connOk)
   const hostAway = conn.online && !isHost && !!room && away(room.hostId) > 3000
   const member = !!room && (room.hostId === myId || room.seats.some((s) => s?.id === myId))
+  const myLook = useRoomLook(myId, room ? { seats: room.seats, opts: room.settings } : null, (edit) =>
+    conn.mutate((r) => {
+      const settings = edit(r.seats, r.settings)
+      return settings ? { ...r, settings } : undefined
+    }),
+  )
   const { stand } = useLobby({ enabled: conn.online, conn, room, seatCount: room?.seats.length ?? 0, me: { id: myId, name: myName }, now, away, driver: driver && member })
 
   // `fill` = số chỗ cần có máy ngồi thêm khi thiếu người (phòng ghép ngẫu nhiên)
@@ -604,6 +615,7 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
   const act = (fn: (r: Room) => Room | void) => conn.mutate(fn)
   const lobby = room.status === 'lobby'
   const big = room.settings.big
+  const lookSeat = room.seats.findIndex((s) => s?.id === myId)
   const humans = room.seats.filter((s) => s && !s.bot).length
   const filled = room.seats.filter(Boolean).length
 
@@ -828,7 +840,7 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
               <div className="seats">
                 {room.seats.map((s, i) => (
                   <div key={i} className="seat" style={{ ['--c' as string]: COLORS[i].main, ['--l' as string]: COLORS[i].soft }}>
-                    <span className="dot" />
+                    <SeatHead seat={i} accent={COLORS[i].main} size={40} none={<span className="dot" />} />
                     <div className="who">
                       {s ? (
                         <>
@@ -867,6 +879,8 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
                   </div>
                 ))}
               </div>
+
+              {lookSeat >= 0 && <LookPicker code={myLook.code} onPick={myLook.pick} accent={COLORS[lookSeat].main} />}
 
               <h3>Luật</h3>
               <div className="settings">
@@ -1016,7 +1030,7 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
                 {room.seats.map((s, i) =>
                   s ? (
                     <div key={i} className={'pl' + (game.turn === i && game.phase !== 'over' ? ' active' : '')} style={{ ['--c' as string]: COLORS[i].main }}>
-                      <span className="dot" />
+                      <SeatHead seat={i} accent={COLORS[i].main} size={28} none={<span className="dot" />} />
                       <span className="nm">
                         {s.bot ? '🤖 ' : ''}
                         {s.name}

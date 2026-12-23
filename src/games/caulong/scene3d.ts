@@ -2,6 +2,7 @@
 // Luật chỉ có trái phải và cao thấp; bề sâu (z) ở đây là phần trang trí, tính trên từng máy nên không cần gửi qua mạng.
 import * as THREE from 'three'
 import { VIEW_H, VIEW_W, UP } from './art'
+import { encode, lookOf } from '../../look/look'
 import { ARM, COURT, HIP, NECK, courtTexture, makeBody, makeCrowd, makeFaces, makeFlower, makeShuttle, makeSplat, makeTomato, makeTown, netTexture, type Body } from './models3d'
 import type { Actor, Spot, Stage } from './stage'
 import { HALF, NET, WIDE } from './world'
@@ -262,13 +263,15 @@ export class Court3D {
   }
 
   private rig(a: Actor, stand: boolean): Rig {
-    const look = `${a.p}:${a.team}:${stand}`
+    const mine = lookOf(a.p)
+    const code = mine ? encode(mine) : 0
+    const look = `${a.p}:${a.team}:${stand}:${code}`
     const old = this.rigs.get(a.p)
     if (old?.look === look) return old
     if (old) this.drop(a.p, old)
-    const key = `${a.p}:${a.team}`
+    const key = `${a.p}:${a.team}:${code}`
     let b = this.bodies.get(key)
-    if (!b) this.bodies.set(key, (b = makeBody(a.p, a.team)))
+    if (!b) this.bodies.set(key, (b = makeBody(a.p, a.team, code)))
     const r = new Rig(b, look, this.shared, stand ? STAND_Z : 0, !stand)
     this.rigs.set(a.p, r)
     this.scene.add(r.root, r.shadow)
