@@ -49,7 +49,11 @@ const MODE_KEY = 'ccn_cau_view'
 const AUTO_KEY = 'ccn_cau_tuchay'
 /** Vuốt trên nút đánh: đi quá chừng này (px) là chọn góc, chờ tối đa chừng này rồi đánh thẳng */
 const SWIPE_PX = 14
-const SWIPE_MS = 90
+const SWIPE_MS = 150
+/** Cầu đập tới nhanh thì không chờ lâu được */
+const SWIPE_FAST_MS = 80
+/** Hết giờ chờ mà ngón tay đã nhích chừng này thì vẫn tính là đang vuốt */
+const SWIPE_MIN = 5
 /** Vòng quanh nút đánh khép dần trong chừng này trước khi cầu vào đúng tâm vợt */
 const RING_MS = 700
 /** Người chơi chưa chọn thì máy quá yếu tự về sân phẳng, nhớ tới khi tải lại trang */
@@ -365,14 +369,14 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     if (padEl.current) Object.assign(padEl.current.dataset, { go: '0', up: '0' })
   }
   /** Luật sân thật: chờ xem ngón tay có vuốt không rồi mới đánh, để kịp chọn góc */
-  const press = useRef<{ a: Act; id: number; x: number; y: number; timer: number } | null>(null)
-  const fire = (dx = 0, dy = 0) => {
+  const press = useRef<{ a: Act; id: number; x: number; y: number; dx: number; dy: number; timer: number } | null>(null)
+  const fire = () => {
     const p = press.current
     if (!p) return
     press.current = null
     clearTimeout(p.timer)
-    const { z } = onCourt(dx, dy)
-    if (Math.abs(z) >= SWIPE_PX * 0.6) swipe.current = { z: Math.sign(z), until: getNow() + 260 }
+    const { z } = onCourt(p.dx, p.dy)
+    if (Math.abs(z) >= SWIPE_MIN && Math.abs(z) >= Math.hypot(p.dx, p.dy) * 0.6) swipe.current = { z: Math.sign(z), until: getNow() + 260 }
     act(p.a)
   }
   useEffect(() => () => clearTimeout(press.current?.timer), [])
@@ -385,13 +389,16 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         e.preventDefault()
         if (!s.real || a === 'jump') return act(a)
         fire() // ngón trước còn chờ thì đánh luôn
-        press.current = { a, id: e.pointerId, x: e.clientX, y: e.clientY, timer: window.setTimeout(fire, SWIPE_MS) }
+        const shot = live.current?.sim.at(getNow() - s.t0).flight?.e.c
+        const wait = shot === SHOT.smash || shot === SHOT.fire ? SWIPE_FAST_MS : SWIPE_MS
+        press.current = { a, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, timer: window.setTimeout(fire, wait) }
       }}
       onPointerMove={(e) => {
         const p = press.current
         if (!p || p.id !== e.pointerId) return
-        const [dx, dy] = [e.clientX - p.x, p.y - e.clientY]
-        if (Math.hypot(dx, dy) >= SWIPE_PX) fire(dx, dy)
+        p.dx = e.clientX - p.x
+        p.dy = p.y - e.clientY
+        if (Math.hypot(p.dx, p.dy) >= SWIPE_PX) fire()
       }}
       onPointerUp={(e) => press.current?.id === e.pointerId && fire()}
       onPointerCancel={(e) => press.current?.id === e.pointerId && fire()}

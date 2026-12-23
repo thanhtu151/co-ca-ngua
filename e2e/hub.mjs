@@ -1212,9 +1212,8 @@ async function playShuttleAuto() {
     if (b.world.done?.team === 1 && ui.sub) tip = ui.sub
     if (ui.hit && (!b.world.n || mine(b).length < 3)) {
       // sân nhìn ngang: vuốt xuống là đánh về phía dưới màn hình (z dương)
-      await touch('touchStart', [at])
-      await touch('touchMove', [{ ...at, y: at.y + 26 }])
-      await touch('touchEnd', [])
+      // gửi liền ba tin rồi mới chờ, để máy thử bận cũng không biến cú vuốt thành bấm giữ
+      await Promise.all([touch('touchStart', [at]), touch('touchMove', [{ ...at, y: at.y + 26 }]), touch('touchEnd', [])])
       await sleep(120)
     }
     await sleep(20)
