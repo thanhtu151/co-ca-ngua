@@ -2420,7 +2420,6 @@ async function playRich() {
   await A.screenshot({ path: `${OUT}/tiphu-deed.png` })
   await A.click('.tp-x')
   await C.setViewportSize({ width: 375, height: 667 })
-  await C.click('.tp-zoom') // bám theo quân
   await C.waitForSelector('.tp-view[data-cam="follow"]', { timeout: 3000 })
   await C.click('.tp-zoom') // rồi về cả bàn
   await sleep(900)
