@@ -1,0 +1,950 @@
+// Bên trong một phòng: phòng chờ, bàn chơi, trò chuyện, và máy đi thay cho ghế máy hoặc người hết giờ
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChatBox } from '../App'
+import { MAX_GSEATS, type GameConn, type GameKind, type GRoom } from '../net/groom'
+import type { ChatMsg } from '../net/store'
+import { useAway, useLobby } from '../net/useLobby'
+import { useIdle } from '../net/useIdle'
+import { matcher } from '../net/match'
+import { addBots, dropBots, useMatch } from '../net/useMatch'
+import { MatchBox, OpenDoor } from './MatchBox'
+import type { OQAction, OQState } from '../games/oanquan/engine'
+import { OanQuanBoard } from '../games/oanquan/Board'
+import { HoMotBoard, type HMAction, type HMState } from '../games/homot'
+import { VD_USED_MAX, VeDoanBoard, botMove, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
+import { MusicButton } from '../MusicButton'
+import { setMusicPlace } from '../music'
+import { ThemeButton } from '../ThemeButton'
+import type { GameInfo } from './games'
+import { GameStrip } from './GameStrip'
+import { BauCuaBoard, type BCAction, type BCState } from '../games/baucua'
+import { MaSoiBoard, type MSAction, type MSState } from '../games/masoi'
+import { KeoCoBoard, SIDE_COLORS, TEAM_NAMES, type KCAction, type KCState } from '../games/keoco'
+import { DoanNhacBoard, SoundCheck, setAudioSession, wakeOnTouch, type DNAction, type DNState } from '../games/doannhac'
+import { NoiTuBoard, loadDict, type NTAction, type NTState } from '../games/noitu'
+import { GianDiepBoard, mentions, rememberPair, wordOf, type GDAction, type GDState } from '../games/giandiep'
+import { DatBomBoard, type DBAction, type DBState } from '../games/datbom'
+import type { MoveMsg, NewEv } from '../games/datbom/sim'
+import { TatLonBoard, type TLAction, type TLState } from '../games/tatlon'
+import type { MoveMsg as LonMove, NewEv as LonEv } from '../games/tatlon/sim'
+import { NamMuoiBoard, allNewMaps, mapMark, markMaps, type NMAction, type NMState } from '../games/nammuoi'
+import type { MoveMsg as HideMove, NewEv as HideEv } from '../games/nammuoi/sim'
+import { MapPick, SungNuocBoard, allKnow as snAllKnow, knowsKey as snKnowsKey, type SNAction, type SNState } from '../games/sungnuoc'
+import { TEAMS as SN_TEAMS, TEAM_COLORS as SN_TEAM_COLORS } from '../games/sungnuoc/look'
+import type { MoveMsg as WaterMove, NewEv as WaterEv } from '../games/sungnuoc/sim'
+import { CuopCoBoard, type CCAction, type CCState } from '../games/cuopco'
+import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
+import { BaoBoBoard, allKnow, knowsKey, normalizeMsg, type BBAction, type BBState, type RunMsg } from '../games/baobo'
+import { CauLongBoard, allKnow as clAllKnow, knowsKey as clKnowsKey, courtSize, type CLAction, type CLState } from '../games/caulong'
+import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
+import { TiPhuBoard, type TPAction, type TPState } from '../games/tiphu'
+import { CoVuaBoard, type CVAction, type CVState } from '../games/covua'
+import { BanCungBoard, allKnow as bnAllKnow, knowsKey as bnKnowsKey, type BNAction, type BNState } from '../games/bancung'
+import { CoTuongBoard, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
+import { BanBiBoard, type BBiAction, type BBiState } from '../games/banbi'
+import { XiDachBoard, type XDAction, type XDState } from '../games/xidach'
+import { KINDS, TICK_KINDS, fillTo, seatCount } from './kinds'
+import { LobbyOptions } from './LobbyOptions'
+
+const USED_KEY = 'xg-vd-used'
+/** Từ vẽ đã ra trên máy này (cũ trước, mới sau) */
+function loadUsedWords(): string[] {
+  try {
+    const x = JSON.parse(localStorage.getItem(USED_KEY) || '[]')
+    return Array.isArray(x) ? x.filter((w) => typeof w === 'string') : []
+  } catch {
+    return []
+  }
+}
+function saveUsedWords(fresh: string[]) {
+  try {
+    const set = new Set(fresh)
+    const all = [...loadUsedWords().filter((w) => !set.has(w)), ...fresh].slice(-VD_USED_MAX)
+    localStorage.setItem(USED_KEY, JSON.stringify(all))
+  } catch {
+    /* trình duyệt chặn bộ nhớ: bỏ qua */
+  }
+}
+
+const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
+const BOT_NAMES = ['Máy Cam', 'Máy Đỏ', 'Máy Xanh', 'Máy Tím', 'Máy Lam', 'Máy Hồng', 'Máy Nâu', 'Máy Ngọc']
+
+export function GameRoom({
+  kind,
+  info,
+  conn,
+  code,
+  myId,
+  myName,
+  match,
+  onLeave,
+  onMove,
+  onRematch,
+  onIdle,
+}: {
+  kind: GameKind
+  info: GameInfo
+  conn: GameConn
+  code: string
+  myId: string
+  myName: string
+  match: ReturnType<typeof matcher>
+  onLeave: () => void
+  onMove: (code: string) => void
+  onRematch: () => void
+  onIdle: () => void
+}) {
+  useIdle(true, onIdle)
+  const cfg = KINDS[kind]
+  const [room, setRoom] = useState<GRoom | null | undefined>(undefined)
+  const [present, setPresent] = useState<Set<string>>(new Set())
+  const [allChat, setChat] = useState<ChatMsg[]>([])
+  // phòng được làm mới thì không hiện tin nhắn của nhóm trước
+  const chat = useMemo(() => allChat.filter((m) => m.t >= (room?.resetAt ?? 0)), [allChat, room?.resetAt])
+  const [pop, setPop] = useState<ChatMsg | null>(null)
+  const [now, setNow] = useState(conn.now())
+  const [connOk, setConnOk] = useState(true)
+  const [everConn, setEverConn] = useState(false)
+  const [netErr, setNetErr] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [rawStrokes, setRawStrokes] = useState<{ key: string; data: unknown }[]>([])
+  const lastChatId = useRef<string | null>(null)
+
+  useEffect(() => conn.subscribe(setRoom), [conn])
+  useEffect(() => conn.onPresence(setPresent), [conn])
+  useEffect(() => {
+    const iv = setInterval(() => setNow(conn.now()), 250)
+    return () => clearInterval(iv)
+  }, [conn])
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const off = conn.onConnected((c) => {
+      clearTimeout(t)
+      if (c) {
+        setConnOk(true)
+        setEverConn(true)
+      } else t = setTimeout(() => setConnOk(false), 2500)
+    })
+    const offE = conn.onError(setNetErr)
+    return () => {
+      clearTimeout(t)
+      off()
+      offE()
+    }
+  }, [conn])
+  useEffect(() => {
+    if (!netErr) return
+    const t = setTimeout(() => setNetErr(''), 6000)
+    return () => clearTimeout(t)
+  }, [netErr])
+  useEffect(
+    () =>
+      conn.onChat((msgs) => {
+        setChat(msgs)
+        const last = msgs[msgs.length - 1]
+        if (lastChatId.current === null) {
+          lastChatId.current = last?.id ?? ''
+          return
+        }
+        if (!last || last.id === lastChatId.current) return
+        lastChatId.current = last.id
+        if (last.uid !== myId) setPop(last)
+      }),
+    [conn, myId],
+  )
+  useEffect(() => {
+    if (!pop) return
+    const t = setTimeout(() => setPop((p) => (p?.id === pop.id ? null : p)), 4500)
+    return () => clearTimeout(t)
+  }, [pop])
+  useEffect(() => (kind === 'vedoan' ? conn.onStrokes(setRawStrokes) : undefined), [conn, kind])
+
+  // nhạc nền nhỏ lại lúc chơi; Cướp Cờ nghe gọi số, Năm Mười nghe tiếng khúc khích nên nhỏ hơn nữa
+  const inPlay = room?.status === 'playing'
+  useEffect(() => {
+    setMusicPlace(kind === 'doannhac' ? 'off' : !inPlay ? 'lobby' : kind === 'cuopco' || kind === 'nammuoi' ? 'soft' : 'play')
+    return () => setMusicPlace('lobby')
+  }, [kind, inPlay])
+
+  // giữ nguyên mảng khi danh sách không đổi, vì bàn chơi dùng nó trong vòng lặp hoạt cảnh
+  const absentKey = room ? room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : [])).join() : ''
+  const absentSeats = useMemo(() => (absentKey ? absentKey.split(',').map(Number) : []), [absentKey])
+  const state = useMemo(() => (room?.g ? cfg.def.normalize(room.g) : null), [room?.g, cfg.def])
+  const mySeat = room ? room.seats.findIndex((s) => s?.id === myId) : -1
+  const isHost = room?.hostId === myId
+  const hostPresent = room ? present.has(room.hostId) : false
+  const seatedPresent = room ? [...present].filter((id) => room.seats.some((s) => s && s.id === id)).sort() : []
+  const driver = hostPresent ? isHost : seatedPresent[0] === myId
+
+  const away = useAway(present, room ? [room.hostId, ...room.seats.flatMap((s) => (s && !s.bot ? [s.id] : []))] : [], now, connOk)
+  const hostAway = !isHost && !!room && away(room.hostId) > 3000
+  const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
+
+  // năm mười: báo cho phòng biết trang này vẽ được bản đồ mới
+  const unmarked = kind === 'nammuoi' && !!room && (isHost || mySeat >= 0) && room.opts[mapMark(myId)] !== true
+  useEffect(() => {
+    if (unmarked)
+      conn.mutate((r) => {
+        const opts = r.hostId === myId || r.seats.some((s) => s?.id === myId) ? markMaps(r, myId) : null
+        return opts ? { ...r, opts } : undefined
+      })
+  }, [unmarked, conn, myId])
+
+  // mở ván; `fill` = số chỗ cần có máy ngồi thêm khi thiếu người (phòng ghép ngẫu nhiên)
+  const start = (fill = 0) =>
+    conn.mutate((r) => {
+      if (r.status !== 'lobby') return
+      if (fill) r.seats = [...addBots(r.seats.slice(0, seatCount(kind, r.opts)), cfg.def.minPlayers, fill, (i) => ({ id: 'bot' + i + Math.random().toString(36).slice(2, 5), name: BOT_NAMES[i], bot: true })), ...r.seats.slice(seatCount(kind, r.opts))]
+      const seats = r.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0 && i < cfg.seats)
+      if (seats.length < cfg.def.minPlayers) return
+      const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
+      const bots = seats.filter((i) => r.seats[i]?.bot)
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
+      if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
+      if (kind === 'sungnuoc') r.opts = { ...r.opts, last: (r.g as SNState).map }
+      r.status = 'playing'
+      return r
+    })
+  // nhảy bao bố, bắn cung, cầu lông, súng nước: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
+  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : ''
+  const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && room.opts[mark] !== true
+  useEffect(() => {
+    if (!unknown) return
+    conn.mutate((r) => {
+      if (r.status !== 'lobby' || !r.seats.some((q) => q?.id === myId) || r.opts[mark] === true) return
+      r.opts = { ...r.opts, [mark]: true }
+      return r
+    })
+  }, [unknown, mark, conn, myId])
+  // phòng do nút Chơi ngay mở
+  const auto = room?.opts.auto === true
+  const backToLobby = () =>
+    conn.mutate((r) => {
+      if (r.status === 'lobby') return
+      r.status = 'lobby'
+      delete r.g
+      if (r.opts.auto) r.seats = dropBots(r.seats)
+      return r
+    })
+  const pairing = useMatch({
+    on: room?.opts.pub === true, auto, live: connOk, conn, room, code, me: { id: myId, name: myName }, match, min: cfg.def.minPlayers, seatCount: room ? seatCount(kind, room.opts) : 0,
+    present, now, away, driver, start: () => start(room ? fillTo(kind, room.opts) : 0), again: backToLobby, move: onMove,
+  })
+
+  // áp dụng hành động lên trạng thái chung (mọi máy dùng cùng luật)
+  const hideArena = useCallback((rid: string) => conn.arena<HideMove, HideEv>(rid), [conn])
+  const waterArena = useCallback((rid: string) => conn.arena<WaterMove, WaterEv>(rid), [conn])
+  const act = useCallback(
+    (seat: number, a: unknown) =>
+      conn.mutate((r) => {
+        if (r.status !== 'playing' || !r.g) return
+        const s = cfg.def.normalize(r.g)
+        const n = cfg.def.apply(s, seat, a, Math.random)
+        if (!n || n === s) return
+        r.g = n
+        if (cfg.def.result(n)) r.status = 'over'
+        return r
+      }),
+    [conn, cfg.def],
+  )
+
+  // bot + hết giờ: máy điều khiển đi thay; máy khác dự phòng sau 5 giây
+  const seqRef = useRef({ seq: -1, at: 0 })
+  const sentRef = useRef('')
+  const seq = (state as { seq?: number } | null)?.seq ?? -1
+  useEffect(() => {
+    if (seq !== seqRef.current.seq) seqRef.current = { seq, at: conn.now() }
+  }, [seq, conn])
+  useEffect(() => {
+    if (!room || room.status !== 'playing' || !state) return
+    const turn = cfg.def.turn(state)
+    if (turn < 0) return
+    const extra = driver ? 0 : 5000
+    let due = false
+    if (cfg.timed) {
+      const dl = cfg.timed(state)
+      due = dl > 0 && now >= dl + extra
+    } else {
+      const isBot = !!room.seats[turn]?.bot || (!present.has(room.seats[turn]?.id || '') && now - seqRef.current.at > 8000)
+      due = now - seqRef.current.at >= (isBot ? (cfg.waitMs?.(state, turn) ?? 1500) : cfg.idleMs) + extra
+    }
+    const tag = `${seq}:${turn}`
+    if (!due || sentRef.current === tag) return
+    sentRef.current = tag
+    const s = state
+    // các game này cần giờ thật (hoạt cảnh lượt kế tiếp, xử hết giờ) nên máy chỉ gửi nhịp đồng hồ
+    act(turn, TICK_KINDS.has(kind) ? { t: 'tick', now: conn.now() } : cfg.def.bot(s, turn, Math.random))
+  }, [now, room, state, driver, kind, cfg, act, seq, present, conn])
+
+  // nhịp cố định: phòng đổi trạng thái liên tục cũng không làm máy bị hoãn
+  const live = useRef({ room, state })
+  useEffect(() => {
+    live.current = { room, state }
+  })
+  useEffect(() => {
+    if (!cfg.botTickMs || !driver) return
+    const iv = setInterval(() => {
+      const { room: r, state: s } = live.current
+      if (!s || r?.status !== 'playing') return
+      r.seats.forEach((st, i) => {
+        if (!st?.bot) return
+        const a = (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(s, i, Math.random, conn.now())
+        if (a.t !== 'tick') act(i, a)
+      })
+    }, cfg.botTickMs)
+    return () => clearInterval(iv)
+  }, [cfg, driver, act, conn])
+  // nối từ: tải từ điển ngay khi vào phòng chờ
+  useEffect(() => {
+    if (kind === 'noitu') loadDict().catch(() => {})
+  }, [kind])
+
+  const vdInk = useRef(0)
+  const botPulse = cfg.botEveryMs ? Math.floor(now / cfg.botEveryMs) : 0
+  // máy (bot) trong game tính giờ: mỗi ~1,2 giây cho từng ghế máy một nước (đặt cược, bỏ phiếu…)
+  useEffect(() => {
+    if (!cfg.timed || cfg.botTickMs || cfg.ownBot || !driver || !room || room.status !== 'playing' || !state) return
+    const t = setTimeout(() => {
+      room.seats.forEach((st, i) => {
+        if (!st?.bot) return
+        const a =
+          kind === 'vedoan'
+            ? botMove(state as VDState, i, Math.random, conn.now(), vdInk.current)
+            : (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => { t?: string })(state, i, Math.random, conn.now())
+        if (a && a.t !== 'tick') act(i, a)
+      })
+    }, cfg.botDelayMs ?? 1200)
+    return () => clearTimeout(t)
+  }, [cfg, kind, driver, room, state, act, conn, botPulse])
+
+  // cờ tướng: máy nghĩ trên luồng nền
+  const thinker = kind === 'cotuong' && driver && room?.status === 'playing' ? (state as CTState | null) : null
+  // kéo co: các hàm giữ nguyên giữa những lần vẽ lại, vì bàn chơi dùng chúng trong vòng lặp hoạt cảnh
+  const getNow = useCallback(() => conn.now(), [conn])
+  const onPulls = useCallback((cb: Parameters<GameConn['onPulls']>[0]) => conn.onPulls(cb), [conn])
+  const sendPull = useCallback((seat: number, p: Parameters<GameConn['sendPull']>[1]) => conn.sendPull(seat, p), [conn])
+
+  useBotMind({ state: thinker, act, getNow })
+  // cờ tướng: khán đài và ván kế tiếp
+  const onFans = useCallback((cb: Parameters<GameConn['onFans']>[0]) => conn.onFans(cb), [conn])
+  const sendFan = useCallback((x: object) => conn.sendFan(x), [conn])
+  const stands = useStands({ enabled: kind === 'cotuong' && !!room, listen: onFans, send: sendFan, myId, myName, present })
+  const seatIds = useMemo(() => (room ? room.seats.map((s) => s?.id) : []), [room])
+  const nextChess = (red: number, swap?: { seat: number; id: string; name: string }) => {
+    conn.mutate((r) => {
+      if (r.status !== 'over') return
+      if (swap) {
+        if (r.seats.some((s) => s?.id === swap.id)) return
+        r.seats[swap.seat] = { id: swap.id, name: swap.name }
+      }
+      const seats = [0, 1].filter((i) => r.seats[i])
+      if (seats.length < 2) return
+      r.g = cfg.def.newState(seats, Math.random, { ...r.opts, host: 0, red, now: conn.now(), bots: seats.filter((i) => r.seats[i]?.bot) })
+      r.status = 'playing'
+      return r
+    })
+  }
+
+  // nhảy bao bố
+  const onRuns = useCallback((cb: (runs: Record<number, RunMsg>) => void) => conn.onRuns(normalizeMsg, cb), [conn])
+  const sendRun = useCallback((seat: number, m: Parameters<GameConn['sendRun']>[1]) => conn.sendRun(seat, m), [conn])
+
+  // bắn bi: hướng ngắm và cảm xúc
+  const onSignals = useCallback((cb: Parameters<GameConn['onSignals']>[0]) => conn.onSignals(cb), [conn])
+  const sendSignal = useCallback((seat: number, m: Parameters<GameConn['sendSignal']>[1]) => conn.sendSignal(seat, m), [conn])
+
+  // xì dách: kho bài kín và động tác nặn
+  const vault = useCallback((rid: string) => conn.vault(rid), [conn])
+  const onNans = useCallback((cb: Parameters<GameConn['onNans']>[0]) => conn.onNans(cb), [conn])
+  const sendNan = useCallback((seat: number, m: Parameters<GameConn['sendNan']>[1]) => conn.sendNan(seat, m), [conn])
+
+  // đặt bom: mỗi hiệp một đường riêng
+  const arena = useCallback((rid: string) => conn.arena<MoveMsg, NewEv>(rid), [conn])
+  const clearArenas = useCallback((keep: string) => conn.clearArenas(keep), [conn])
+
+  const cauArena = useCallback((rid: string) => conn.arena<CauMove, CauEv>(rid), [conn])
+  const lonArena = useCallback((rid: string) => conn.arena<LonMove, LonEv>(rid), [conn])
+  const coArena = useCallback((rid: string) => conn.arena<CoMove, CoEv>(rid), [conn])
+
+  // đoán bài hát: tiếng đàn đi đường riêng; dọn tiếng của lượt trước khi sang lượt mới
+  const onNotes = useCallback((cb: Parameters<GameConn['onNotes']>[0]) => conn.onNotes(cb), [conn])
+  const sendNotes = useCallback((b: Parameters<GameConn['sendNotes']>[0]) => conn.sendNotes(b), [conn])
+  const dn = kind === 'doannhac' ? (state as DNState | null) : null
+  useEffect(() => (kind === 'doannhac' ? wakeOnTouch() : undefined), [kind])
+  const mixAudio = room?.opts.deck === 'host'
+  useEffect(() => {
+    if (kind !== 'doannhac') return
+    setAudioSession(mixAudio)
+    return () => setAudioSession(null)
+  }, [kind, mixAudio])
+  // dọn lúc chọn bài mới, lúc hết ván và lúc huỷ ván
+  const quiet = kind !== 'doannhac' || !room ? '' : !dn ? 'lobby' : dn.phase === 'choose' || dn.phase === 'over' ? dn.phase + dn.t0 : ''
+  useEffect(() => {
+    if (quiet && driver && mySeat >= 0) conn.clearSounds()
+  }, [quiet, driver, mySeat, conn])
+
+  // dọn nét vẽ của lượt trước
+  const curKey = kind === 'vedoan' && state ? strokeKey(state as VDState) : ''
+  const choosing = kind === 'vedoan' && (state as VDState | null)?.phase === 'choose'
+  const strokes = useMemo(() => {
+    if (kind !== 'vedoan') return [] as Stroke[]
+    const out: Stroke[] = []
+    for (const it of rawStrokes) {
+      const d = it.data as { k?: string }
+      if (d?.k !== curKey) continue
+      const s = normalizeStroke(d)
+      if (s) out.push(s)
+    }
+    return out
+  }, [rawStrokes, curKey, kind])
+  useEffect(() => {
+    if (kind !== 'vedoan' || !driver || !curKey) return
+    // lúc đang chọn từ thì bảng phải trống (ván trước huỷ giữa chừng có thể để lại nét trùng khoá)
+    const old = rawStrokes.filter((it) => choosing || (it.data as { k?: string })?.k !== curKey).map((it) => it.key)
+    if (old.length) conn.removeStrokes(old)
+  }, [curKey, choosing, rawStrokes, driver, kind, conn])
+  useEffect(() => {
+    vdInk.current = inkOf(strokes)
+  }, [strokes])
+
+  // vẽ: tới lượt ghế máy thì máy điều khiển cầm bút thay
+  const vd = kind === 'vedoan' ? (state as VDState | null) : null
+  useBotArtist({
+    state: driver && vd && room?.status === 'playing' && room.seats[vd.drawer]?.bot ? vd : null,
+    strokes,
+    preload: kind === 'vedoan' && !!room?.seats.some((s) => s?.bot),
+    getNow,
+    add: (s) => conn.addStroke({ ...s, k: curKey }),
+    remove: (ids) => {
+      const set = new Set(ids)
+      conn.removeStrokes(rawStrokes.filter((it) => set.has(String((it.data as { id?: string })?.id))).map((it) => it.key))
+    },
+  })
+
+  // vẽ: nhớ các từ đã ra trên máy này để ván sau (kể cả phòng sau) không lặp tới khi hết kho
+  const vdUsed = kind === 'vedoan' && state ? (state as VDState).used : null
+  const vdUsedKey = vdUsed ? vdUsed.length + ':' + vdUsed[vdUsed.length - 1] : ''
+  useEffect(() => {
+    if (vdUsed) saveUsedWords(vdUsed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vdUsedKey])
+
+  // móc cho kiểm thử tự động
+  useEffect(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__ccnGRoom = room
+    w.__ccnStrokes = strokes.length
+    // chỉ có trong bản chạy với máy chủ giả lập: đặt vật phẩm để thử
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'noitu')
+      w.__ccnSetItems = (items: string) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as NTState
+          s.items[mySeat] = items
+          r.g = s
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'tiphu')
+      w.__ccnPatch = (patch: Partial<TPState>, limit = 15000) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as TPState
+          r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now(), until: conn.now() + limit }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'covua')
+      w.__ccnSetClock = (ms: number) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as CVState
+          r.g = { ...s, clk: [ms, ms], t0: conn.now(), seq: s.seq + 1 }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'cotuong')
+      w.__ccnPatch = (patch: Partial<CTState>) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as CTState
+          r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
+          return r
+        })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'banbi')
+      w.__ccnBiPower = (v: number) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as BBiState
+          r.g = { ...s, power: s.power.map(() => v) }
+          return r
+        })
+    w.__ccnBotMove = () => {
+      if (!state || mySeat < 0) return
+      act(mySeat, (cfg.def.bot as (s: unknown, seat: number, r: () => number, now?: number) => unknown)(state, mySeat, Math.random, conn.now()))
+    }
+  }, [room, strokes.length, state, mySeat, act, cfg.def, conn, kind])
+
+  if (room === undefined) return <div className="loading">Đang vào phòng…</div>
+  if (room === null)
+    return (
+      <div className="loading">
+        <p>Không tìm thấy phòng này.</p>
+        <button className="btn" onClick={onLeave}>
+          Về trang chủ
+        </button>
+      </div>
+    )
+
+  const banner = !connOk
+    ? everConn
+      ? 'Mất kết nối tới máy chủ, đang tự kết nối lại… Ván chơi vẫn được giữ nguyên.'
+      : 'Máy chủ đang đông người chơi, đang thử kết nối… Bạn chờ chút hoặc quay lại sau ít phút nhé.'
+    : netErr
+  const seatTotal = seatCount(kind, room.opts)
+  const seatsShown = room.seats.slice(0, seatTotal)
+  const solo = kind === 'keoco' && room.opts.mode === 'solo'
+  const waterTeams = kind === 'sungnuoc' && room.opts.mode === 'team'
+  const teams = kind === 'keoco' || kind === 'caulong' || kind === 'cuopco' // ghế chẵn lẻ là hai đội
+  const filled = seatsShown.filter(Boolean).length
+  // cầu lông: mấy người đầu lên sân, còn lại chờ
+  const court = kind === 'caulong' ? courtSize(room.opts.mode) : MAX_GSEATS
+  const waits = (i: number) => (seatsShown[i] ? seatsShown.slice(0, i).filter(Boolean).length : i) >= court
+  const lobby = room.status === 'lobby'
+  // cờ vua đánh nhiều ván liền, chủ phòng dừng lúc nào cũng được
+  const cvEnd = kind === 'covua' && !!(state as CVState | null)?.end
+  const boardSeats = room.seats.map((s) => (s ? { name: s.name, bot: s.bot } : null))
+  const link = location.origin + info.path + '?room=' + code
+
+  const mutateLobby = (fn: (r: GRoom) => GRoom | void) =>
+    conn.mutate((r) => {
+      if (r.status !== 'lobby') return
+      return fn(r)
+    })
+  // gián điệp: không cho lỡ tay nhắn thẳng từ của mình ra khung trò chuyện giữa ván
+  const sendChat = async (t: string) =>
+    kind === 'giandiep' && state && room.status === 'playing' && mentions(t, wordOf(state as GDState, mySeat))
+      ? 'Tin này có từ bí mật của bạn, sửa lại nhé.'
+      : conn.sendChat(t, myName)
+
+  let board: ReactNode = null
+  if (state && !lobby) {
+    if (kind === 'oanquan')
+      board = <OanQuanBoard state={state as OQState} seats={boardSeats} mySeat={mySeat} onAction={(a: OQAction) => act(mySeat, a)} />
+    else if (kind === 'homot')
+      board = <HoMotBoard state={state as HMState} seats={boardSeats} mySeat={mySeat} onAction={(a: HMAction) => act(mySeat, a)} />
+    else if (kind === 'baucua')
+      board = <BauCuaBoard state={state as BCState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: BCAction) => act(mySeat, a)} />
+    else if (kind === 'xidach')
+      board = (
+        <XiDachBoard
+          state={state as XDState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          myId={myId}
+          ids={seatIds}
+          driver={driver}
+          absent={absentSeats}
+          now={now}
+          getNow={getNow}
+          vault={vault}
+          onNans={onNans}
+          sendNan={sendNan}
+          act={act as (seat: number, a: XDAction) => void}
+        />
+      )
+    else if (kind === 'masoi')
+      board = <MaSoiBoard state={state as MSState} seats={boardSeats} mySeat={mySeat} now={now} onAction={(a: MSAction) => act(mySeat, a)} />
+    else if (kind === 'keoco')
+      board = (
+        <KeoCoBoard
+          state={state as KCState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          onPulls={onPulls}
+          sendPull={sendPull}
+          onAction={(a: KCAction) => act(mySeat, a)}
+        />
+      )
+    else if (kind === 'baobo')
+      board = (
+        <BaoBoBoard
+          state={state as BBState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          onRuns={onRuns}
+          sendRun={sendRun}
+          onAction={(a: BBAction) => act(mySeat >= 0 ? mySeat : (state as BBState).players[0], a)}
+        />
+      )
+    else if (kind === 'noitu')
+      board = <NoiTuBoard state={state as NTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: NTAction) => act(mySeat, a)} />
+    else if (kind === 'giandiep') {
+      const said: Record<number, string> = {}
+      for (const m of chat.slice(-12)) {
+        const i = room.seats.findIndex((s) => s?.id === m.uid)
+        if (i >= 0 && now - m.t < 6000) said[i] = m.text
+      }
+      board = (
+        <GianDiepBoard
+          state={state as GDState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          said={said}
+          recent={chat.slice(-4)}
+          onSay={sendChat}
+          onAction={(a: GDAction) => act(mySeat, a)}
+        />
+      )
+    } else if (kind === 'datbom')
+      board = (
+        <DatBomBoard
+          state={state as DBState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={arena}
+          clearArenas={clearArenas}
+          onAction={(a: DBAction) => act(mySeat >= 0 ? mySeat : (state as DBState).players[0], a)}
+        />
+      )
+    else if (kind === 'tatlon')
+      board = (
+        <TatLonBoard
+          state={state as TLState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={lonArena}
+          clearArenas={clearArenas}
+          onAction={(a: TLAction) => act(mySeat >= 0 ? mySeat : (state as TLState).players[0], a)}
+        />
+      )
+    else if (kind === 'caulong')
+      board = (
+        <CauLongBoard
+          state={state as CLState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={cauArena}
+          clearArenas={clearArenas}
+          onAction={(a: CLAction) => act(mySeat >= 0 ? mySeat : (state as CLState).players[0], a)}
+        />
+      )
+    else if (kind === 'cuopco')
+      board = (
+        <CuopCoBoard
+          state={state as CCState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={coArena}
+          clearArenas={clearArenas}
+          onAction={(a: CCAction) => act(mySeat >= 0 ? mySeat : (state as CCState).players[0], a)}
+        />
+      )
+    else if (kind === 'sungnuoc')
+      board = (
+        <SungNuocBoard
+          state={state as SNState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={waterArena}
+          clearArenas={clearArenas}
+          onAction={(a: SNAction) => act(mySeat >= 0 ? mySeat : (state as SNState).players[0], a)}
+        />
+      )
+    else if (kind === 'nammuoi')
+      board = (
+        <NamMuoiBoard
+          state={state as NMState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          arena={hideArena}
+          clearArenas={clearArenas}
+          onAction={(a: NMAction) => act(mySeat >= 0 ? mySeat : (state as NMState).players[0], a)}
+        />
+      )
+    else if (kind === 'tiphu')
+      board = <TiPhuBoard state={state as TPState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: TPAction) => act(mySeat, a)} />
+    else if (kind === 'covua')
+      board = <CoVuaBoard state={state as CVState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CVAction) => act(mySeat, a)} />
+    else if (kind === 'bancung')
+      board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
+    else if (kind === 'cotuong')
+      board = <CoTuongBoard state={state as CTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} ids={seatIds} stands={stands} onNext={isHost || mySeat >= 0 ? nextChess : null} onAction={(a: CTAction) => act(mySeat, a)} />
+    else if (kind === 'banbi')
+      board = (
+        <BanBiBoard
+          state={state as BBiState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          driver={driver}
+          absent={absentSeats}
+          onSignals={onSignals}
+          sendSignal={sendSignal}
+          onAction={(a: BBiAction) => act(a.t === 'tick' ? (state as BBiState).cur : mySeat, a)}
+        />
+      )
+    else if (kind === 'doannhac')
+      board = (
+        <DoanNhacBoard
+          state={state as DNState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          getNow={getNow}
+          onNotes={onNotes}
+          sendNotes={sendNotes}
+          onAction={(a: DNAction) => act(mySeat, a)}
+        />
+      )
+    else
+      board = (
+        <VeDoanBoard
+          state={state as VDState}
+          seats={boardSeats}
+          mySeat={mySeat}
+          now={now}
+          onAction={(a: VDAction) => act(mySeat, a)}
+          strokes={strokes}
+          onStroke={(s) => conn.addStroke({ ...s, k: curKey })}
+          onClear={() => conn.removeStrokes(rawStrokes.map((it) => it.key))}
+          onUndo={() => {
+            const mine = strokes.filter((s) => s.seat === mySeat)
+            if (!mine.length) return
+            const g = mine[mine.length - 1].id.replace(/\.\d+$/, '')
+            const ids = new Set(strokes.filter((s) => s.id.replace(/\.\d+$/, '') === g).map((s) => s.id))
+            conn.removeStrokes(rawStrokes.filter((it) => ids.has(String((it.data as { id?: string })?.id))).map((it) => it.key))
+          }}
+        />
+      )
+  }
+
+  return (
+    <div className={'gh-room gh-' + kind} style={{ ['--gc' as string]: info.color }}>
+      {banner && (
+        <div className="net-banner" role="status">
+          {banner}
+        </div>
+      )}
+      <header className="topbar">
+        <button className="btn ghost sm" onClick={onLeave}>
+          ← Thoát
+        </button>
+        <div className="title">
+          <h1>
+            {info.emoji} {info.name}
+          </h1>
+          <span className="code">
+            <span className="code-label">Mã phòng </span><b>{code}</b>
+          </span>
+        </div>
+        <div className="tools">
+          {kind !== 'doannhac' && <MusicButton />}
+          <ThemeButton />
+          <button
+            className="btn sm"
+            onClick={() => {
+              navigator.clipboard?.writeText(link).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              )
+              setTimeout(() => setCopied(false), 1800)
+            }}
+          >
+            {copied ? 'Đã chép link' : 'Mời bạn'}
+          </button>
+        </div>
+      </header>
+
+      {lobby ? (
+        <main className="gh-lobby">
+          <section className="gh-card">
+            <h2>{auto ? 'Phòng ghép ngẫu nhiên' : 'Phòng chờ'}</h2>
+            <p className="muted">
+              {filled}/{seatTotal} người · cần ít nhất {cfg.def.minPlayers} người để bắt đầu
+            </p>
+            {pairing && <MatchBox view={pairing} status="lobby" min={cfg.def.minPlayers} seated={mySeat >= 0} onStart={() => start(fillTo(kind, room.opts))} />}
+            <div className="gh-seats">
+              {seatsShown.map((s, i) => (
+                <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teams && !waits(i) ? SIDE_COLORS[solo ? i : i % 2] : waterTeams ? SN_TEAM_COLORS[i % 2] : SEAT_COLORS[i] }}>
+                  <span className="gh-dot" />
+                  {s ? (
+                    <span className="gh-seat-name">
+                      <b>
+                        {s.bot ? '🤖 ' : ''}
+                        {s.name}
+                      </b>
+                      <small>
+                        {teams && !solo && (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2]) + ' '}
+                        {waterTeams && SN_TEAMS[i % 2] + ' '}
+                        {s.id === room.hostId && 'chủ phòng'}
+                        {s.id === myId && (s.id === room.hostId ? ' · bạn' : 'bạn')}
+                        {!s.bot && !present.has(s.id) && ' · mất kết nối'}
+                      </small>
+                    </span>
+                  ) : (
+                    <span className="muted">Ghế trống{teams && !solo && ' · ' + (waits(i) ? 'chờ sân' : TEAM_NAMES[i % 2])}{waterTeams && ' · ' + SN_TEAMS[i % 2]}</span>
+                  )}
+                  <span className="gh-seat-act">
+                    {!s && mySeat < 0 && (
+                      <button
+                        className="btn xs"
+                        onClick={() =>
+                          mutateLobby((r) => {
+                            if (r.seats[i] || r.seats.some((x) => x?.id === myId)) return
+                            r.seats[i] = { id: myId, name: myName }
+                            return r
+                          })
+                        }
+                      >
+                        Ngồi đây
+                      </button>
+                    )}
+                    {!s && isHost && cfg.bots && (
+                      <button
+                        className="btn xs ghost"
+                        onClick={() =>
+                          mutateLobby((r) => {
+                            if (r.seats[i]) return
+                            r.seats[i] = { id: 'bot' + i + Math.random().toString(36).slice(2, 5), name: BOT_NAMES[i], bot: true }
+                            return r
+                          })
+                        }
+                      >
+                        Thêm máy
+                      </button>
+                    )}
+                    {s && (isHost ? s.id !== myId && (!auto || s.bot) : s.id === myId) && (
+                      <button
+                        className="btn xs ghost"
+                        title="Rời ghế"
+                        onClick={() => {
+                          if (s.id === myId) stand()
+                          mutateLobby((r) => {
+                            r.seats[i] = null
+                            return r
+                          })
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <LobbyOptions room={room} seated={seatsShown} disabled={!isHost} onChange={mutateLobby} />
+            {kind === 'doannhac' && <SoundCheck />}
+            {kind === 'sungnuoc' && (
+              <MapPick
+                value={room.opts.map}
+                disabled={!isHost}
+                stale={!unknown && !snAllKnow(room.seats, room.opts)}
+                onPick={(map) =>
+                  mutateLobby((r) => {
+                    r.opts = { ...r.opts, map }
+                    return r
+                  })
+                }
+              />
+            )}
+            {!auto && <OpenDoor on={room.opts.pub === true} host={isHost} onChange={(on) => mutateLobby((r) => ({ ...r, opts: { ...r.opts, pub: on } }))} />}
+            {auto ? null : isHost ? (
+              <button className="btn primary big" disabled={filled < cfg.def.minPlayers} onClick={() => start()}>
+                Bắt đầu
+              </button>
+            ) : (
+              <p className="muted center">{hostAway ? 'Chủ phòng đang vắng. Phòng vẫn giữ chỗ và đợi chủ phòng quay lại.' : 'Đang chờ chủ phòng bắt đầu…'}</p>
+            )}
+            <div className="gh-invite">
+              Mời đồng nghiệp: gửi link <code>{link.replace(/^https?:\/\//, '')}</code>
+            </div>
+          </section>
+          <section className="gh-card gh-side">
+            <ChatBox chat={chat} myId={myId} onSend={(t) => conn.sendChat(t, myName)} />
+            <details className="rules" open>
+              <summary>Luật chơi</summary>
+              {cfg.rules}
+            </details>
+          </section>
+        </main>
+      ) : (
+        <main className="gh-play">
+          <section className="gh-board">
+            {board}
+            {/* gián điệp đã hiện tin thành bong bóng cạnh ảnh người nói */}
+            {pop && !(kind === 'giandiep' && room.seats.some((s) => s?.id === pop.uid)) && (
+              <div key={pop.id} className="chat-pop" role="status">
+                <b>{pop.by}</b> {pop.text}
+              </div>
+            )}
+          </section>
+          <aside className="gh-card gh-side">
+            {(room.status === 'over' || cvEnd) && (isHost || (cvEnd && auto && mySeat >= 0)) && (
+              <button className={cvEnd ? 'btn' : 'btn primary'} onClick={backToLobby}>
+                {cvEnd ? 'Kết thúc buổi chơi, về phòng chờ' : 'Về phòng chờ, chơi ván mới'}
+              </button>
+            )}
+            {room.status === 'over' && pairing && <MatchBox view={pairing} status="over" min={cfg.def.minPlayers} seated={mySeat >= 0} onRematch={onRematch} />}
+            {room.status === 'over' && hostAway && !auto && <p className="muted center">Chủ phòng đang vắng. Đợi chủ phòng quay lại để chơi ván mới.</p>}
+            {room.status === 'playing' && !cvEnd && isHost && (!auto || pairing?.humans === 1) && <EndButton onEnd={backToLobby} />}
+            <ChatBox chat={chat} myId={myId} onSend={sendChat} />
+            <div className="gh-legend" aria-hidden>
+              {seatsShown.map((s, i) =>
+                s ? (
+                  <span key={i} style={{ color: kind === 'keoco' ? SIDE_COLORS[solo ? i : (state as KCState | null)?.side[i] || 0] : kind === 'caulong' ? ((state as CLState | null)?.players.includes(i) ? SIDE_COLORS[(state as CLState).team[i]] : '#8a7a66') : kind === 'cuopco' ? SIDE_COLORS[(state as CCState | null)?.team[i] || 0] : waterTeams ? SN_TEAM_COLORS[Math.max(0, (state as SNState | null)?.team[i] ?? i % 2)] : SEAT_COLORS[i] }}>
+                    ● <span>{s.name}</span>
+                  </span>
+                ) : null,
+              )}
+            </div>
+          </aside>
+        </main>
+      )}
+      <footer className="gh-foot">
+        <GameStrip current={kind} />
+      </footer>
+    </div>
+  )
+}
+
+function EndButton({ onEnd }: { onEnd: () => void }) {
+  const [sure, setSure] = useState(false)
+  useEffect(() => {
+    if (!sure) return
+    const t = setTimeout(() => setSure(false), 3000)
+    return () => clearTimeout(t)
+  }, [sure])
+  return (
+    <button className={'btn xs ' + (sure ? 'primary' : 'ghost')} onClick={() => (sure ? onEnd() : setSure(true))}>
+      {sure ? 'Bấm lần nữa để huỷ ván' : 'Huỷ ván, về phòng chờ'}
+    </button>
+  )
+}
