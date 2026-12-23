@@ -178,7 +178,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
     const p = old.current
     old.current = v
     if (p === v) return
-    const lines = newLines(p.log, v.log).filter((l) => !l.includes('đổ được')).slice(-3)
+    const lines = newLines(p.log, v.log).filter((l) => !l.includes('đổ được')).slice(-2)
     if (lines.length && v.seq > p.seq) setNews({ id: v.seq, lines })
     const list = v.order.flatMap((q) => (v.cash[q] !== p.cash[q] ? [{ id: v.seq + ':' + q, seat: q, d: v.cash[q] - p.cash[q] }] : []))
     if (list.length) {
@@ -232,6 +232,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   const onTap = useCallback((i: number) => tapRef.current(i), [])
 
   const t = s.tile >= 0 ? tilesOf(s)[s.tile] : null
+  const partner = groupTiles(s.map, t?.g ?? -1).find((i) => i !== s.tile) ?? -1
   const left = Math.max(0, s.until - now)
   const limit = Math.max(LIMIT[s.phase], 1)
   const duelOn = s.duel.at > 0 && getNow() < s.duel.at + DUEL_MS - 200
@@ -292,6 +293,12 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
           <button className="btn" onClick={() => act({ t: 'no' })}>
             Đem đấu giá
           </button>
+          {partner >= 0 && (
+            <p className="tp-note">
+              Cùng vùng với {tilesOf(s)[partner].name}
+              {s.own[partner] === me ? ' của bạn: mua là đủ vùng, tiền thuê tăng 1,5 lần.' : s.own[partner] >= 0 ? <> của {tag(s.own[partner])}.</> : ', chưa ai mua.'}
+            </p>
+          )}
         </>
       )
   } else if (s.phase === 'up' && t) {
@@ -410,8 +417,8 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
         ))}
       </div>
 
-      <div className={'tp-stage' + (isRush(v) ? ' night' : v.round > v.rounds / 2 ? ' dusk' : '') + ' m' + s.map}>
-        <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} onTap={onTap} follow={narrow && zoom && !picks.size && !over} narrow={narrow} active={s.cur} />
+      <div className="tp-stage">
+        <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} look={showDeed >= 0 ? showDeed : focus} goal={over || s.phase === 'over' ? -1 : s.mv.seat === s.cur ? s.mv.to : s.pos[s.cur]} onTap={onTap} follow={narrow && zoom && !picks.size && !over} narrow={narrow} active={s.cur} />
         <div className="tp-round">
           Vòng <b>{v.round}</b>/{v.rounds} · Hũ <b>{xu(v.pot)}</b>
           {isRush(v) && !over && <em>🔥 Cao điểm, thuê ×2</em>}
@@ -518,7 +525,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       )}
 
       <ul className="tp-log">
-        {v.log.slice(-4).reverse().map((l, i) => (
+        {v.log.slice(-3).reverse().map((l, i) => (
           <li key={v.seq + '-' + i}>
             {withNames(l, names)}
           </li>

@@ -1,10 +1,10 @@
-// Bàn cờ nhìn chéo: ô đất, nhà, quân chạy từng bước, máy quay bám theo quân trên màn hình nhỏ
+// Bàn cờ: ô đất, nhà, quân chạy từng bước, máy quay bám theo quân trên màn hình nhỏ.
+// Cố ý ít chi tiết: ô chỉ có tên và giá, giữa bàn để trống cho xúc xắc và thông báo, chỉ thứ đang diễn ra mới chuyển động.
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Countryside, House, Landmark, SEAT_COLORS, Token } from './Art'
+import { House, Landmark, SEAT_COLORS, Token } from './Art'
 import { CH, COLS, CW, MID, ROWS, VIEW, cell, flat, inTile, standAt, stepTile, type Pt } from './geo'
 import { EMOTES, JUMP_MS, fullGroup, rentOf, stepMs, type Move, type TPState } from './logic'
-import { N, worldOf, zoneOf } from './map'
-import { City, Life, Sky, Space } from './Scenery'
+import { N, groupTiles, worldOf } from './map'
 import './life.css'
 
 const BUYABLE = '#FFF6E0'
@@ -12,32 +12,28 @@ const SPECIAL = '#DDE3EA'
 const mixDark = (c: string) => `color-mix(in srgb, ${c} 68%, #3a2412)`
 const tint = (c: string) => `color-mix(in srgb, ${c} 58%, #fffaf0)`
 
-/** Một ô: đất chưa ai mua cùng một màu, có chủ thì cả ô mang màu chủ. Vùng nhận ra bằng biểu tượng và tên ở dải trên */
-const TileFace = memo(function TileFace({ map, i, owner, rent, pick, focus, set, onTap }: { map: number; i: number; owner: number; rent: number; set: boolean; pick: boolean; focus: boolean; onTap: (i: number) => void }) {
+/** Một ô: đất chưa ai mua cùng một màu, có chủ thì cả ô mang màu chủ. Vùng và giá xây xem ở giấy tờ khi bấm vào ô */
+const TileFace = memo(function TileFace({ map, i, owner, rent, pick, focus, mate, set, onTap }: { map: number; i: number; owner: number; rent: number; set: boolean; pick: boolean; focus: boolean; mate: boolean; onTap: (i: number) => void }) {
   const t = worldOf(map).tiles[i]
-  const zone = zoneOf(map, i)
   const [x, y] = flat(...cell(i))
   const mid = x + CW / 2
   const c = owner >= 0 ? SEAT_COLORS[owner] : t.price ? '#D9BE8C' : '#A9B4C0'
   const box = { x: x + 2, width: CW - 4, rx: 10 }
   return (
-    <g className={'tp-tile' + (pick ? ' tp-pick' : '') + (focus ? ' tp-focus' : '') + (set ? ' tp-set' : '')} onClick={() => onTap(i)} data-tile={i}>
+    <g className={'tp-tile' + (pick ? ' tp-pick' : '') + (focus ? ' tp-focus' : '') + (mate ? ' tp-mate' : '')} onClick={() => onTap(i)} data-tile={i}>
       <rect {...box} y={y + 6} height={CH - 8} fill={mixDark(c)} />
       <rect {...box} className="tp-top" y={y + 2} height={CH - 11} fill={owner >= 0 ? tint(c) : t.price ? BUYABLE : SPECIAL} stroke={owner >= 0 ? mixDark(c) : c} strokeWidth={owner >= 0 ? 2.4 : 1.2} />
-      {zone && (
-        <>
-          <rect className="tp-band" x={x + 6} y={y + 6} width={CW - 12} height={15} rx={7} fill="rgba(58,36,18,.1)" />
-          <text className="tp-zone" x={mid} y={y + 17}>
-            {zone.icon} {zone.name}
-          </text>
-        </>
-      )}
-      <text className="tp-name" x={mid} y={y + (t.price ? 74 : 80)} style={{ fontSize: Math.min(16, 142 / t.name.length) }}>
+      <text className="tp-name" x={mid} y={y + (t.price ? 70 : 78)} style={{ fontSize: Math.min(17, 148 / t.name.length) }}>
         {t.name}
       </text>
       {t.price > 0 && (
-        <text className="tp-price" x={mid} y={y + 87}>
-          {owner >= 0 ? `Thuê ${rent}` : `${t.price} xu`}
+        <text className="tp-price" x={mid} y={y + 86}>
+          {owner >= 0 ? `Thuê ${rent}` : t.price}
+        </text>
+      )}
+      {set && (
+        <text className="tp-star" x={x + 14} y={y + 20}>
+          ★
         </text>
       )}
       {pick && <rect {...box} className="tp-glow" y={y + 2} height={CH - 11} />}
@@ -52,7 +48,9 @@ interface Props {
   emoAt: number[]
   getNow: () => number
   picks: Set<number>
-  focus: number
+  focus: number // ô cần chú ý: đang hỏi mua, đấu giá...
+  look: number // ô đang xem giấy tờ, viền nhạt ô cùng vùng
+  goal: number // ô quân đang tới hoặc đang đứng ở lượt này
   onTap: (i: number) => void
   /** true: khung hình thu gần và bám theo quân */
   follow: boolean
@@ -60,6 +58,12 @@ interface Props {
   active: number
 }
 
+/** Nền giữa bàn: một màu êm với một mảng đồi, phố hoặc hành tinh ở mép dưới */
+const SCENE = [
+  { ground: '#D5E8BD', shade: '#C3DBA6', hills: 'M-373 483V430Q-290 360 -200 425Q-110 330 0 420Q110 360 200 430Q290 380 373 440V483Q373 497 359 497H-359Q-373 497 -373 483Z' },
+  { ground: '#E3E0D3', shade: '#D3CFBF', hills: 'M-373 483V440H-320V400H-280V430H-230V370H-185V440H-120V410H-70V450H60V400H110V430H150V350H195V430H250V390H300V440H373V483Q373 497 359 497H-359Q-373 497 -373 483Z' },
+  { ground: '#3B3A6B', shade: '#4A4A80', hills: 'M-373 483V470Q0 340 373 470V483Q373 497 359 497H-359Q-373 497 -373 483Z' },
+]
 const PHONE_RATIO = 0.85
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)
 
@@ -84,9 +88,6 @@ function moveMs(mv: Move) {
   const n = mv.dir > 0 ? (mv.to - mv.from + N) % N : (mv.from - mv.to + N) % N
   return mv.dir === 0 ? JUMP_MS : n * stepMs(n)
 }
-
-/** Hình động riêng của vài địa danh */
-const MOTION: Record<number, string> = { 1: 'tl-bob', 3: 'tl-bob', 5: 'tl-sway', 10: 'tl-sway', 13: 'tl-bob', 14: 'tl-jig', 17: 'tl-sway', 21: 'tl-jig', 22: 'tl-bob', 23: 'tl-bob' }
 
 interface Fx {
   id: string
@@ -131,8 +132,7 @@ function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'j
   const id = (x: string | number) => s.seq + ':' + x
   s.own.forEach((o, i) => {
     if (o >= 0 && o !== p.own[i]) fx.push({ id: id('b' + i), k: 'burst', at: housePt(i), c: SEAT_COLORS[o] })
-    else if (o >= 0 && s.lvl[i] > p.lvl[i]) fx.push({ id: id('u' + i), k: 'poof', at: housePt(i) }, { id: id('v' + i), k: 'burst', at: housePt(i), c: SEAT_COLORS[o] })
-    else if (s.lvl[i] < p.lvl[i] || (o < 0 && p.own[i] >= 0)) fx.push({ id: id('d' + i), k: 'poof', at: housePt(i) })
+    else if (s.lvl[i] !== p.lvl[i] || (o < 0 && p.own[i] >= 0)) fx.push({ id: id('d' + i), k: 'poof', at: housePt(i) })
   })
   const diff = s.order.map((q) => [q, s.cash[q] - p.cash[q]] as const).filter(([, d]) => d !== 0)
   const gain = diff.filter(([, d]) => d > 0)
@@ -142,7 +142,7 @@ function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'j
     fx.push({ id: id('t' + q), k: 'text', at: [head(q)[0], head(q)[1] - 34], text: (d > 0 ? '+' : '') + d.toLocaleString('vi-VN'), c: d > 0 ? '#1C7A3E' : '#C2321F' })
     if (Math.abs(d) >= 60) mood[q] = d > 0 ? 'joy' : 'sad'
   }
-  const coins = (d: number) => Math.min(12, 3 + Math.round(Math.abs(d) / 60))
+  const coins = (d: number) => Math.min(7, 2 + Math.round(Math.abs(d) / 60))
   // tiền chạy giữa hai người, từ trên trời rơi xuống, hoặc bỏ vào ô đất
   if (gain.length && lose.length)
     for (const [a, da] of lose) for (const [b, db] of gain) fx.push({ id: id(`c${a}-${b}`), k: 'coins', at: head(a), to: head(b), n: coins(Math.min(-da, db)) })
@@ -153,7 +153,7 @@ function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'j
   return { fx, mood }
 }
 
-export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follow, narrow, active }: Props) {
+export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, onTap, follow, narrow, active }: Props) {
   const [fx, setFx] = useState<Fx[]>([])
   const [mood, setMood] = useState<Record<number, 'joy' | 'sad'>>({})
   const [calm] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -272,56 +272,37 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
     const [w, h] = [COLS * CW, ROWS * CH]
     return (
       <g pointerEvents="none">
-        <rect x={x - 4} y={y + 14} width={w + 18} height={h + 24} rx={20} fill="rgba(20,70,90,.28)" />
-        <rect x={x - 8} y={y - 8} width={w + 16} height={h + 36} rx={18} fill="#8F5820" />
-        <rect x={x - 8} y={y - 8} width={w + 16} height={h + 16} rx={18} fill="#D79A4B" stroke="#8F5820" strokeWidth={1.5} />
-        <clipPath id="tp-mid">
-          <rect x={MID.x + 3} y={MID.y + 3} width={MID.w - 6} height={MID.h - 6} rx={14} />
-        </clipPath>
-        <g clipPath="url(#tp-mid)">
-          {map === 2 ? (
-            <Space />
-          ) : (
-            <>
-              <rect x={MID.x} y={MID.y} width={MID.w} height={MID.h} fill={map ? '#C5D3A4' : '#A9D66B'} />
-              {map ? <City /> : <Countryside />}
-              <Life calm={calm} rural={!map} />
-            </>
-          )}
-          <rect className="tl-shade" x={MID.x} y={MID.y} width={MID.w} height={MID.h} />
-          {map !== 2 && <Sky />}
-        </g>
+        <rect x={x - 8} y={y - 8} width={w + 16} height={h + 24} rx={18} fill="#9A7B55" />
+        <rect x={x - 8} y={y - 8} width={w + 16} height={h + 14} rx={18} fill="#C9AA7E" />
+        <rect x={MID.x + 3} y={MID.y + 3} width={MID.w - 6} height={MID.h - 6} rx={14} fill={SCENE[map].ground} />
+        <path d={SCENE[map].hills} fill={SCENE[map].shade} />
       </g>
     )
-  }, [calm, map])
+  }, [map])
 
   const tiles = worldOf(s.map).tiles
+  const busy = new Set(live.map((p) => s.pos[p])) // có quân đứng thì cất hình địa danh cho đỡ chồng nhau
+  const mates = look >= 0 ? groupTiles(s.map, tiles[look].g).filter((i) => i !== look) : []
   const order = useMemo(() => Array.from({ length: N }, (_, i) => i).sort((a, b) => cell(a)[1] - cell(b)[1]), [])
 
   return (
     <svg ref={svg} className="tp-map" viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} role="img" aria-label="Bàn cờ Tỉ Phú Xuyên Việt">
       {ground}
       {tiles.map((_, i) => (
-        <TileFace key={i} map={s.map} i={i} owner={s.own[i]} rent={rentOf(s, i)} set={s.own[i] >= 0 && fullGroup(s, s.own[i], tiles[i].g)} pick={picks.has(i)} focus={focus === i} onTap={onTap} />
+        <TileFace key={i} map={s.map} i={i} owner={s.own[i]} rent={rentOf(s, i)} set={s.own[i] >= 0 && fullGroup(s, s.own[i], tiles[i].g)} mate={mates.includes(i)} pick={picks.has(i)} focus={focus === i || goal === i} onTap={onTap} />
       ))}
       <g pointerEvents="none">
         {order.map((i) => {
           const mine = s.own[i] >= 0
-          const [ax, ay] = flat(...inTile(i, mine ? 0.3 : 0.5, 0.55))
-          const [hx, hy] = flat(...inTile(i, 0.72, 0.51))
+          const [x, y] = flat(...inTile(i, 0.5, 0.49))
           return (
-            <g key={i}>
-              <g transform={`translate(${ax} ${ay}) scale(${mine ? 0.66 : 0.8})`}>
-                <g className={s.map ? 'tl-bob' : MOTION[i]}>
-                  <Landmark map={s.map} tile={i} />
+            <g key={i} transform={`translate(${x} ${y}) scale(${mine ? 0.62 : 0.8})`}>
+              {mine ? (
+                <g key={s.own[i] + '-' + s.lvl[i]} className="tp-rise">
+                  <House lvl={tiles[i].k === 'land' ? s.lvl[i] : 0} seat={s.own[i]} />
                 </g>
-              </g>
-              {mine && (
-                <g transform={`translate(${hx} ${hy}) scale(.56)`}>
-                  <g key={s.own[i] + '-' + s.lvl[i]} className="tp-rise">
-                    <House lvl={tiles[i].k === 'land' ? s.lvl[i] : 0} seat={s.own[i]} />
-                  </g>
-                </g>
+              ) : (
+                !busy.has(i) && <Landmark map={s.map} tile={i} />
               )}
             </g>
           )
@@ -332,8 +313,10 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
               <ellipse rx={15} ry={7} fill="rgba(40,25,5,.3)" />
               {p === active && <ellipse className="tp-ring" rx={20} ry={11} />}
             </g>
-            <g key={mood[p] ?? ''} className={mood[p] ? 'tl-' + mood[p] : p === active ? 'tp-bob' : 'tl-idle'}>
-              <Token seat={p} />
+            <g key={mood[p] ?? ''} className={mood[p] ? 'tl-' + mood[p] : p === active ? 'tp-bob' : ''}>
+              <g transform={p === active ? 'scale(1.18)' : 'scale(.92)'}>
+                <Token seat={p} />
+              </g>
             </g>
             {emo[p] >= 0 && getNow() < emoAt[p] + 3000 && (
               <text key={emoAt[p]} className="tl-say" y={-56}>

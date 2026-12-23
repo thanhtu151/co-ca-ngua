@@ -27,9 +27,9 @@ export function inTile(i: number, a: number, d: number): Pt {
 }
 /** Chỗ đứng của quân trên ô, k trong n quân cùng ô */
 export function standAt(i: number, k = 0, n = 1): Pt {
-  if (n < 2) return inTile(i, 0.5, 0.57)
+  if (n < 2) return inTile(i, 0.5, 0.52)
   const cols = n > 4 ? 3 : 2
   const rows = Math.ceil(n / cols)
-  return inTile(i, ((k % cols) + 0.5) / cols, rows < 2 ? 0.57 : 0.48 + (Math.floor(k / cols) / (rows - 1)) * 0.24)
+  return inTile(i, ((k % cols) + 0.5) / cols, rows < 2 ? 0.52 : 0.42 + (Math.floor(k / cols) / (rows - 1)) * 0.24)
 }
 export const stepTile = (from: number, dir: number, k: number) => (((from + dir * k) % N) + N) % N
