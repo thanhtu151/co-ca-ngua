@@ -43,7 +43,7 @@ import type { MoveMsg as CoMove, NewEv as CoEv } from '../games/cuopco/sim'
 import { BaoBo, BaoBoBoard, allKnow, deadline as bbDeadline, knowsKey, type BBAction, type BBState } from '../games/baobo'
 import { CauLong, CauLongBoard, CauLongRules, DEFAULT_LEVEL as CL_LEVEL, DEFAULT_TARGET, LEVELS as CL_LEVELS, TARGETS, allKnow as clAllKnow, knowsKey as clKnowsKey, courtSize, deadline as clDeadline, type CLAction, type CLState } from '../games/caulong'
 import type { ArenaEv as CauEv, MoveMsg as CauMove } from '../games/caulong/sim'
-import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
+import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, allKnow as tpAllKnow, knowsKey as tpKnowsKey, deadline as tpDeadline, type TPAction, type TPState } from '../games/tiphu'
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
@@ -377,6 +377,7 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Vào đất người khác phải trả tiền thuê. Hai bên oẳn tù tì trả giá: người thuê thắng trả nửa tiền, thua trả gấp rưỡi. Trả xong có thể mua lại đất đó, trừ khi đã có nhà lầu.</li>
         <li>Đất chưa ai mua cùng một màu, có chủ thì cả ô mang màu của chủ. Vùng ghi ở đầu ô: có đủ 2 ô cùng vùng thì tiền thuê tăng 1,5 lần. Gom đủ 3 vùng là thắng ngay.</li>
         <li>Qua Xuất Phát nhận 200 xu lương. Ở Bến Xe, trả 50 xu để xe chạy theo chiều bàn cờ tới ô bạn chọn, qua Xuất Phát vẫn có lương. Thẻ Vé máy bay thì bay thẳng nên không có.</li>
+        <li>Phòng còn người mở trang bản cũ thì cả ván chơi luật cũ: vốn 1.200 xu, tiền thuê cao hơn, đi xe không có lương.</li>
         <li>Lúc chờ, đoán lượt lắc kế tiếp: nhỏ hoặc lớn trúng được 30 xu, đúng 7 được 100 xu.</li>
         <li>Thiếu tiền thì bán bớt nhà đất, không đủ nữa là phá sản. Người phá sản đoán trúng 3 lần thì được làm lại từ đầu với 500 xu, một lần mỗi ván.</li>
         <li>3 vòng cuối là cao điểm: tiền thuê nhân đôi. Hết số vòng, ai nhiều tài sản nhất (xu, đất và nhà) thì thắng.</li>
@@ -868,7 +869,7 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'tiphu' ? { fx: tpAllKnow(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       if (kind === 'sungnuoc') r.opts = { ...r.opts, last: (r.g as SNState).map }
@@ -876,7 +877,7 @@ function GameRoomView({
       return r
     })
   // nhảy bao bố, bắn cung, cầu lông, súng nước: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
-  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : ''
+  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'tiphu' ? tpKnowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : ''
   const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && room.opts[mark] !== true
   useEffect(() => {
     if (!unknown) return
@@ -1881,6 +1882,7 @@ function GameRoomView({
                     ))}
                   </select>
                 </label>
+                {!unknown && !tpAllKnow(room.seats, room.opts) && <small>Có người đang mở trang bản cũ, nhờ họ tải lại trang. Nếu chưa, ván này chơi luật cũ trên bản đồ Xuyên Việt.</small>}
               </div>
             )}
             {(kind === 'covua' || kind === 'cotuong') && (

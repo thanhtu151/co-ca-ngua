@@ -7,7 +7,7 @@ import type { BoardProps } from '../types'
 import { Avatar, Landmark, SEAT_COLORS } from './Art'
 import { BoardMap } from './BoardMap'
 import {
-  BAIL, CARD_MS, DICE_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, rentWhy, result, sellPrice, setsOf, STALL_RENT, stepMs, tilesOf,
+  BAIL, byRoad, CARD_MS, DICE_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, rentWhy, result, sellPrice, setsOf, stallRents, stepMs, tilesOf,
   takePrice, waiting, worth, type TPAction, type TPState,
 } from './logic'
 import { CARDS, LEVEL_NAMES, N, groupTiles, zoneOf } from './map'
@@ -112,20 +112,20 @@ function Deed({ s, tile, names, onClose }: { s: TPState; tile: number; names: st
           {LEVEL_NAMES.map((n, l) => (
             <li key={n} className={o >= 0 && s.lvl[tile] === l ? 'on' : ''}>
               <span>{n}</span>
-              <b>{xu(rentAt(t.price, l, full) * (isRush(s) ? 2 : 1))}</b>
+              <b>{xu(rentAt(s, t.price, l, full) * (isRush(s) ? 2 : 1))}</b>
             </li>
           ))}
         </ul>
       )}
       <p>
         {t.k === 'land' && <>Tiền thuê ở trên{full ? ' đã tính đủ vùng' : ''}{isRush(s) ? ' và nhân đôi cao điểm' : ''}. Giá {xu(t.price)}, xây mỗi cấp {xu(buildCost(s, tile))}. Có thêm {tiles[mate!].name} thì thuê tăng 1,5 lần.</>}
-        {t.k === 'stall' && <>Giá {xu(t.price)}. Thuê {STALL_RENT.slice(1).join(', ')} xu khi chủ có 1, 2 hoặc 3 {zone?.name.toLowerCase()}.</>}
+        {t.k === 'stall' && <>Giá {xu(t.price)}. Thuê {stallRents(s).slice(1).join(', ')} xu khi chủ có 1, 2 hoặc 3 {zone?.name.toLowerCase()}.</>}
         {t.k === 'start' && 'Đi qua hoặc dừng ở đây nhận 200 xu lương.'}
         {t.k === 'card' && 'Lật 1 trong 3 thẻ úp.'}
         {t.k === 'tax' && 'Nộp một phần mười số xu đang có vào Hũ Lì Xì.'}
         {t.k === 'pot' && `Ai dừng ở đây được đập hũ. Hũ đang có ${xu(s.pot)} xu.`}
         {t.k === 'jam' && `Kẹt lại. Lượt sau đổ đôi hoặc trả ${BAIL} xu mới đi được, không thì mất một lượt.`}
-        {t.k === 'bus' && 'Trả 50 xu, xe chạy theo chiều bàn cờ tới ô bạn chọn. Qua Xuất Phát vẫn nhận lương.'}
+        {t.k === 'bus' && (s.fx ? 'Trả 50 xu, xe chạy theo chiều bàn cờ tới ô bạn chọn. Qua Xuất Phát vẫn nhận lương.' : 'Trả 50 xu để đi thẳng tới ô bạn chọn.')}
       </p>
       {o >= 0 && (
         <p>
@@ -361,7 +361,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       )
   } else if (s.phase === 'card') title = myTurn ? 'Chọn một thẻ úp trên bàn' : <>{tag(s.cur)} đang chọn thẻ</>
   else if (s.phase === 'bus') {
-    title = myTurn ? <>Chạm vào ô muốn tới {fareOf(s) ? `(vé ${fareOf(s)} xu, qua Xuất Phát nhận lương)` : '(bay miễn phí)'}</> : <>{tag(s.cur)} đang chọn điểm đến</>
+    title = myTurn ? <>Chạm vào ô muốn tới {fareOf(s) ? `(vé ${fareOf(s)} xu${byRoad(s) ? ', qua Xuất Phát nhận lương' : ''})` : '(bay miễn phí)'}</> : <>{tag(s.cur)} đang chọn điểm đến</>
     if (myTurn)
       body = (
         <button className="btn" onClick={() => act({ t: 'no' })}>

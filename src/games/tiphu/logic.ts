@@ -92,6 +92,7 @@ export interface TPState {
   round: number
   rounds: number
   map: number // bản đồ trong WORLDS
+  fx: boolean // luật mới (vốn 2.000, thuê nhẹ, đi xe có lương). Không có = ván mở từ trước, hoặc trong ván còn người mở trang bản cũ
   phase: Phase
   t0: number // lúc hoạt cảnh xong
   until: number // hạn chót của pha
@@ -138,6 +139,12 @@ const eight = <T,>(x: T): T[] => Array.from({ length: 8 }, () => x)
 
 // ---------- tính toán ----------
 
+/** Dấu "trang này biết luật mới" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi */
+export const knowsKey = (uid: string) => 'tp2_' + uid.slice(0, 16)
+/** Mọi người trong ván đều mở bản mới thì mới chơi luật và bản đồ mới; ghế máy thì không cần */
+export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) =>
+  seats.every((q) => !q || (q.bot && q.id.startsWith('bot')) || opts[knowsKey(q.id)] === true)
+
 export const tilesOf = (s: TPState) => worldOf(s.map).tiles
 export const alive = (s: TPState) => s.order.filter((p) => !s.out[p])
 export const buildCost = (s: TPState, tile: number) => Math.round(tilesOf(s)[tile].price / 20) * 10
@@ -148,9 +155,14 @@ export const setsOf = (s: TPState, seat: number) => {
   return n
 }
 const RENT = [0.2, 0.5, 1, 1.6]
-export const STALL_RENT = [0, 40, 100, 180]
-export function rentAt(price: number, lvl: number, full: boolean) {
-  return Math.round((price * RENT[lvl] * (full ? 1.5 : 1)) / 10) * 10
+const STALL_RENT = [0, 40, 100, 180]
+// luật cũ, dùng khi trong phòng còn người mở trang bản cũ: đừng sửa số
+const OLD_START_CASH = 1200
+const OLD_RENT = [0.4, 1, 1.9, 3]
+const OLD_STALL_RENT = [0, 70, 160, 300]
+export const stallRents = (s: TPState) => (s.fx ? STALL_RENT : OLD_STALL_RENT)
+export function rentAt(s: TPState, price: number, lvl: number, full: boolean) {
+  return Math.round((price * (s.fx ? RENT : OLD_RENT)[lvl] * (full ? 1.5 : 1)) / 10) * 10
 }
 export const isRush = (s: TPState) => s.round > s.rounds - RUSH_ROUNDS
 export function rentOf(s: TPState, tile: number): number {
@@ -158,8 +170,8 @@ export function rentOf(s: TPState, tile: number): number {
   if (o < 0) return 0
   const t = tilesOf(s)[tile]
   const x = isRush(s) ? 2 : 1
-  if (t.k === 'stall') return x * STALL_RENT[stallTiles(s.map).filter((i) => s.own[i] === o).length]
-  return x * rentAt(t.price, s.lvl[tile], fullGroup(s, o, t.g))
+  if (t.k === 'stall') return x * stallRents(s)[stallTiles(s.map).filter((i) => s.own[i] === o).length]
+  return x * rentAt(s, t.price, s.lvl[tile], fullGroup(s, o, t.g))
 }
 /** Vì sao tiền thuê ra số đó, để người chơi đọc */
 export function rentWhy(s: TPState, tile: number): string {
@@ -498,6 +510,8 @@ function playCard(s: TPState, c: number, now: number) {
   nextTurn(s, now, lead)
 }
 /** Đang ở pha chọn điểm đến: đi từ Bến Xe thì mất tiền vé, bay thì không */
+/** Xe chạy vòng theo bàn cờ, qua Xuất Phát có lương; bay thẳng (thẻ Vé máy bay, luật cũ) thì không */
+export const byRoad = (s: TPState) => s.fx && fareOf(s) > 0
 export const fareOf = (s: TPState) => (tilesOf(s)[s.pos[s.cur]].k === 'bus' ? BUS_FARE : 0)
 
 function doRoll(s: TPState, now: number, rnd: () => number) {
@@ -560,16 +574,18 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
   const order = [...list.slice(k), ...list.slice(0, k)]
   const r = Number(options?.rounds)
   const now = Number(options?.now) || 0
+  const fx = options?.fx === true
+  const start = fx ? START_CASH : OLD_START_CASH
   const s: TPState = {
-    v: 1, seq: 1, order, cur: order[0], round: 1, rounds: ROUND_CHOICES.includes(r) ? r : DEFAULT_ROUNDS, map: WORLDS[Number(options?.map)] ? Number(options?.map) : 0,
+    v: 1, seq: 1, order, cur: order[0], round: 1, rounds: ROUND_CHOICES.includes(r) ? r : DEFAULT_ROUNDS, map: fx && WORLDS[Number(options?.map)] ? Number(options?.map) : 0, fx,
     phase: 'roll', t0: 0, until: 0,
-    cash: eight(0).map((_, i) => (list.includes(i) ? START_CASH : 0)),
+    cash: eight(0).map((_, i) => (list.includes(i) ? start : 0)),
     pos: eight(0), out: eight(false), stuck: eight(false), free: eight(0), luck: eight(0), back: eight(false), idle: eight(0), guess: eight(0),
     own: Array(N).fill(-1), lvl: Array(N).fill(0),
     dice: [6, 6], rollSeq: 0, rollAt: 0, again: false, dbl: 0, built: false, pot: POT_MIN, tile: -1,
     bid: 0, by: -1, passed: [], hands: [-1, -1], duel: { payer: -1, owner: -1, amt: 0, at: 0 }, debtTo: -1, debt: 0, deal: [0, 1, 2], card: -1, cardAt: 0, emo: eight(-1), emoAt: eight(0),
     mv: { seat: -1, from: 0, to: 0, dir: 0, at: 0, seq: 0 }, evs: [], gone: [], why: '', winner: -1,
-    log: [`Mỗi người có ${START_CASH} xu. @${order[0]} đi trước.`],
+    log: [`Mỗi người có ${start} xu. @${order[0]} đi trước.`],
   }
   enter(s, 'roll', now, 1500)
   return s
@@ -741,15 +757,16 @@ export function apply(s0: TPState, seat: number, a: TPAction, rnd: () => number)
       if (a.t !== 'go' || !tilesOf(s)[a.tile] || a.tile === s.pos[seat]) return null
       {
         const fare = fareOf(s)
+        const road = byRoad(s)
         if (s.cash[seat] < fare) return null
         s.cash[seat] -= fare
         ev(s, 'bus', seat, { amt: fare, tile: a.tile })
-        if (fare) {
+        if (road) {
           // xe chạy theo chiều bàn cờ nên qua Xuất Phát vẫn có lương
           say(s, `@${seat} đi xe tới ${tilesOf(s)[a.tile].name}, vé ${fare} xu.`)
           moveBy(s, seat, (a.tile - s.pos[seat] + N) % N, now, 100)
         } else {
-          say(s, `@${seat} bay thẳng tới ${tilesOf(s)[a.tile].name}.`)
+          say(s, `@${seat} ${fare ? 'đi' : 'bay'} thẳng tới ${tilesOf(s)[a.tile].name}.`)
           jumpTo(s, seat, a.tile, now, 100)
         }
       }
@@ -852,7 +869,7 @@ export function bot(s: TPState, seat: number, rnd: () => number, now?: number): 
       return { t: 'pick', i: Math.min(2, Math.floor(rnd() * 3)), now }
     case 'bus': {
       const fare = fareOf(s)
-      const score = (x: number) => stopScore(s, seat, x) + (fare && x && x < s.pos[seat] ? SALARY : 0)
+      const score = (x: number) => stopScore(s, seat, x) + (byRoad(s) && x && x < s.pos[seat] ? SALARY : 0)
       const k = tilesOf(s).map((_, x) => x).filter((x) => x !== s.pos[seat]).sort((x, y) => score(y) - score(x))[0]
       return score(k) > fare ? { t: 'go', tile: k, now } : { t: 'no', now }
     }
@@ -895,6 +912,7 @@ export function normalize(raw: unknown): TPState {
     round: num(r.round, 1),
     rounds: num(r.rounds, DEFAULT_ROUNDS),
     map: WORLDS[num(r.map, 0)] ? num(r.map, 0) : 0,
+    fx: r.fx === true,
     phase: PHASES.includes(String(r.phase)) ? (r.phase as Phase) : 'roll',
     t0: num(r.t0, 0),
     until: num(r.until, 0),

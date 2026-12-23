@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BUS_FARE, LIMIT, REVIVE_CASH, SALARY, SETS_TO_WIN, START_CASH, TiPhu, alive, bot, deadline, duelWinner, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
+  BUS_FARE, LIMIT, REVIVE_CASH, SALARY, SETS_TO_WIN, START_CASH, TiPhu, alive, allKnow, bot, deadline, duelWinner, knowsKey, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
   type TPAction, type TPState,
 } from '../src/games/tiphu/logic'
 import { N, WORLDS, groupTiles, worldOf } from '../src/games/tiphu/map'
@@ -17,7 +17,7 @@ function rng(seed: number) {
 const TILES = worldOf(0).tiles
 const BUS = 21
 const T = 1_000_000
-const fresh = (n = 3, rounds = 12) => TiPhu.newState(Array.from({ length: n }, (_, i) => i), rng(1), { now: T, rounds })
+const fresh = (n = 3, rounds = 12) => TiPhu.newState(Array.from({ length: n }, (_, i) => i), rng(1), { now: T, rounds, fx: true })
 /** Đi qua Firebase: bỏ mảng rỗng, mảng thành object */
 function wire(x: unknown): unknown {
   if (Array.isArray(x)) return x.length ? Object.fromEntries(x.map((v, i) => [i, wire(v)])) : undefined
@@ -45,7 +45,7 @@ function check(s: TPState) {
 /** Máy chơi trọn ván theo nhịp 500ms như trên phòng thật */
 export function playOut(n: number, seed: number, rounds = 12, lazy: number[] = [], map = 0) {
   const r = rng(seed)
-  let s = TiPhu.newState(Array.from({ length: n }, (_, i) => i), r, { now: T, rounds, map })
+  let s = TiPhu.newState(Array.from({ length: n }, (_, i) => i), r, { now: T, rounds, map, fx: seed % 7 !== 0 })
   let now = T
   let acts = 0
   while (s.phase !== 'over') {
@@ -80,8 +80,8 @@ describe('Tỉ Phú Xuyên Việt', () => {
       expect(w.tiles[0].k).toBe('start')
       for (const k of ['jam', 'pot', 'bus', 'tax']) expect(w.tiles.filter((t) => t.k === k)).toHaveLength(1)
     })
-    expect(TiPhu.newState([0, 1], rng(1), { map: 2 }).map).toBe(2)
-    expect(TiPhu.newState([0, 1], rng(1), { map: 9 }).map).toBe(0)
+    expect(TiPhu.newState([0, 1], rng(1), { map: 2, fx: true }).map).toBe(2)
+    expect(TiPhu.newState([0, 1], rng(1), { map: 9, fx: true }).map).toBe(0)
   })
 
   it('hàng trăm ván máy chơi đều kết thúc, trạng thái luôn hợp lệ', () => {
@@ -95,6 +95,22 @@ describe('Tỉ Phú Xuyên Việt', () => {
       if (s.why === 'rounds') for (const p of alive(s)) expect(worth(s, rank[0])).toBeGreaterThanOrEqual(worth(s, p))
     }
   }, 60_000)
+
+  it('còn người mở trang bản cũ thì cả ván giữ luật cũ', () => {
+    const seats = [{ id: 'an' }, { id: 'bot-1', bot: true }, null, { id: 'binh' }]
+    expect(allKnow(seats, { [knowsKey('an')]: true })).toBe(false)
+    expect(allKnow(seats, { [knowsKey('an')]: true, [knowsKey('binh')]: true })).toBe(true)
+    // ván đang dở từ bản cũ không ghi fx: tiền thuê, vốn, chuyến xe y như lúc vào ván
+    const { fx: _fx, map: _map, ...old } = TiPhu.newState([0, 1], rng(1), { now: T, map: 2 })
+    const s = TiPhu.normalize(wire(old))
+    expect([s.fx, s.map, s.cash[0]]).toEqual([false, 0, 1200])
+    s.own[27] = 1
+    expect([0, 1, 2, 3].map((l) => rentOf({ ...s, lvl: s.lvl.map((x, i) => (i === 27 ? l : x)) }, 27))).toEqual([180, 450, 860, 1350])
+    Object.assign(s, { phase: 'bus', tile: BUS, until: T + 9000 })
+    s.pos[s.cur] = BUS
+    const a = must(s, s.cur, { t: 'go', tile: 10, now: T })
+    expect([a.cash[s.cur], a.mv.dir]).toEqual([1200 - BUS_FARE, 0])
+  })
 
   it('người bỏ máy không làm ván đứng', () => {
     for (let seed = 0; seed < 8; seed++) expect(playOut(3, seed, 8, [0, 1]).s.phase).toBe('over')
