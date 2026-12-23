@@ -64,8 +64,8 @@ class Stop extends Error {}
 export interface Limits { depth: number; nodes: number; until: number }
 
 class Search {
-  b: Board
-  side: 0 | 1
+  private b: Board
+  private side: 0 | 1
   score = 0 // phía Đỏ
   h1 = 0
   h2 = 0
@@ -88,6 +88,10 @@ class Search {
     for (let i = 0; i < 90; i++) if (this.b[i]) this.flip(this.b[i], i)
     this.score = evaluate(this.b)
     for (const m of unpackMoves(moves)) this.make(m.from * 90 + m.to)
+  }
+  /** Các nước đi được ngay lúc này, kèm giá trị quân ăn được */
+  options(): { m: Move; gain: number }[] {
+    return legalMoves(this.b, this.side).map((m) => ({ m, gain: VAL[kindOf(this.b[m.to])] }))
   }
   flip(p: number, i: number) {
     this.h1 ^= Z1[p * 90 + i]
@@ -266,10 +270,10 @@ export interface Thought { move: Move | null; score: number; depth: number; node
  */
 export function search(moves: string, lim: Limits, noise: number, rnd: () => number): Thought {
   const s = new Search(moves, lim)
-  let root = legalMoves(s.b, s.side).map((m) => ({ m, code: m.from * 90 + m.to, v: 0, n: (rnd() - 0.5) * 2 * noise }))
+  let root = s.options().map(({ m, gain }) => ({ m, gain, code: m.from * 90 + m.to, v: 0, n: (rnd() - 0.5) * 2 * noise }))
   if (!root.length) return { move: null, score: -MATE, depth: 0, nodes: 0 }
   // xếp sẵn: ăn quân lớn trước
-  root.sort((x, y) => VAL[kindOf(s.b[y.m.to])] - VAL[kindOf(s.b[x.m.to])])
+  root.sort((x, y) => y.gain - x.gain)
   let best = root[0], done = 0
   try {
     for (let d = 1; d <= lim.depth; d++) {
