@@ -6,6 +6,8 @@ import { gbSeconds, monthlyCost, type HourUse } from '../net/usage'
 const HOUR = 3600_000
 const usd = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' USD'
 const num = (n: number) => Math.round(n).toLocaleString('vi-VN')
+/** số nhỏ thì giữ hai chữ số có nghĩa, kẻo làm tròn thành 0 */
+const small = (n: number) => (n < 10 ? n.toLocaleString('vi-VN', { maximumSignificantDigits: 2 }) : num(n))
 const label = (hour: number) => {
   const h = (hour + 7) % 24
   return `${h}–${h + 1} giờ`
@@ -51,7 +53,7 @@ export function UsageCard({ usage, now, auto }: { usage: HourUse[]; now: number;
                     </td>
                     <td>{num(r.top / 5)}</td>
                     <td>{r.peak} người</td>
-                    <td>{num(gbSeconds(r.msgs))}</td>
+                    <td>{small(gbSeconds(r.msgs))}</td>
                   </tr>
                 ))}
               </tbody>
