@@ -1,7 +1,8 @@
 // Bản đồ của một lượt tìm: sinh ra từ tên trận và số lượt, nên mọi máy tự dựng ra cùng một nơi mà không phải gửi cho nhau.
 // Mỗi lượt đổi bối cảnh và xếp lại hết gốc cây, đường, nhà, rào, đồ vật, để chơi nhiều cũng không thuộc được chỗ trốn.
 // Có thêm tầm nhìn (nhà và hàng rào che mắt) và tìm đường cho máy chơi.
-import { dist, type Pt } from '../../lib/motion'
+// Đuôi .ts: e2e/hub.mjs nạp thẳng file này bằng Node
+import { dist, type Pt } from '../../lib/motion.ts'
 
 export const W = 24
 export const H = 18
