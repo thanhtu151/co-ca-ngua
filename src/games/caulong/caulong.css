@@ -111,3 +111,13 @@
   .cl-final li em { order: 1; flex-basis: 100%; text-align: left; font-size: .82rem; }
 }
 @media (prefers-reduced-motion: reduce) { .cl-title, .cl-team strong, .cl-full { animation: none; } }
+
+/* bảng luật ngắn ở trang tạo phòng và phòng chờ */
+.cl-rules ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.cl-rules ol li { display: flex; align-items: center; gap: 12px; }
+.cl-rules svg { flex: none; width: 42px; height: 56px; }
+.cl-rules p { margin: 0; line-height: 1.4; }
+.cl-rules p b { display: block; color: var(--ink); }
+.cl-rules details { margin-top: 10px; }
+.cl-rules h4 { margin: 10px 0 0; font-size: 1em; color: var(--ink); }
+.cl-rules h4 + ul { margin-top: 4px; }

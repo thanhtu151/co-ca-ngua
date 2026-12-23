@@ -735,8 +735,9 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   } else if (me >= 0) {
     if (over) hint = win === myTeam ? 'Tay vợt số một xóm là đây!' : 'Tiếc quá, ván sau gỡ nhé!'
     else if (el < 0) hint = s.real ? (ahead(viewOf(mode, true, me)) ? 'Đối thủ ở bên kia lưới. Chạy theo mũi tên, thấy chữ Đánh! thì vung vợt.' : `Sân của bạn ở bên ${myTeam ? 'phải' : 'trái'}. Chạy theo mũi tên, thấy Đánh! thì vung vợt.`) : `Sân của bạn ở bên ${myTeam ? 'phải' : 'trái'}. Chạy tới vòng tròn, chờ cầu vào tầm vợt rồi đánh.`
-    else if (!w.n && w.server === me) hint = `Bạn giao cầu${s.real ? ' chéo sang ô vàng' : ''}: Mạnh để giao sâu, Nhẹ để giao ngắn (tự giao sau ${Math.max(0, Math.ceil((w.start + SERVE_MS - el) / 1000))} giây).`
+    else if (!w.n && w.server === me) hint = `${s.real ? `Điểm ${score[myTeam] % 2 ? 'lẻ nên giao từ ô trái' : 'chẵn nên giao từ ô phải'}, chéo vào ô vàng.` : 'Bạn giao cầu.'} Mạnh là sâu, Nhẹ là ngắn (còn ${Math.max(0, Math.ceil((w.start + SERVE_MS - el) / 1000))} giây).`
     else if (s.real && !w.n && w.receiver === me) hint = 'Đối thủ giao chéo sang ô của bạn. Đứng trong ô chờ cầu.'
+    else if (s.real && !w.n && w.k > 0 && s.team[w.server] === myTeam && L?.sim.rallies[w.k - 1]?.server === w.server) hint = 'Đội mình ghi điểm khi đang giao nên hai người đổi ô.'
     else if (s.real && w.n === 1 && w.flight && s.team[w.flight.e.s] !== myTeam && w.receiver !== me) hint = 'Cú giao này đồng đội bạn phải đỡ.'
     else if (w.power[me] >= FULL_POWER) hint = 'Đầy lực rồi! Nhảy lên đánh Mạnh để đập lửa.'
     else if (w.flight && !w.done && s.team[w.flight.e.s] !== myTeam && (Math.abs(w.flight.path.land) > HALF - 0.3 || (s.real && Math.abs(w.flight.path.side) > wideOf(L!.sim.m) - 0.2))) hint = 'Cầu bay sát vạch, ra ngoài thì cứ để rơi!'
