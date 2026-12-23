@@ -34,7 +34,7 @@
 .tp-stage { position: relative; border-radius: 24px; border: 3px solid #3a2412; box-shadow: 0 6px 0 #3a2412; overflow: hidden;
   background: #E9DFC9; }
 :where([data-theme="dark"]) .tp-stage { background: #3a3027; }
-.tp-map { display: block; width: 100%; height: auto; max-height: max(350px, calc(100vh - 335px)); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tp-map { display: block; width: 100%; height: auto; max-height: max(350px, calc(100vh - 335px)); user-select: none; -webkit-user-select: none; }
 .tp-tile { cursor: pointer; }
 .tp-tile:hover .tp-top { filter: brightness(1.04); }
 .tp-map text { font-family: inherit; }
@@ -56,9 +56,22 @@
 :where([data-theme="dark"]) .tp-round { background: rgba(42, 35, 28, .92); }
 .tp-round em { font-style: normal; color: #C2321F; margin-left: 8px; }
 :where([data-theme="dark"]) .tp-round em { color: #fc9381; }
-.tp-zoom { position: absolute; right: 8px; bottom: 8px; min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 2px solid var(--edge); background: rgba(255, 250, 240, .92); color: var(--ink); font-weight: 700; font-size: .78rem; }
-:where([data-theme="dark"]) .tp-zoom { background: rgba(42, 35, 28, .92); }
-.tp-dice { position: absolute; left: 50%; top: 62%; display: flex; gap: 16px; transform: translate(-50%, -50%) scale(.82); transition: transform .35s; pointer-events: none; }
+.tp-view { position: relative; }
+/* một ngón vẫn cuộn trang; chỉ khi người chơi tự phóng thì ngón tay mới kéo bàn */
+.tp-view, .tp-view .tp-map { touch-action: pan-y; }
+.tp-view[data-cam='free'], .tp-view[data-cam='free'] .tp-map { touch-action: none; }
+@media (pointer: fine) { .tp-view:not([data-cam='full']) { cursor: grab; } .tp-view:not([data-cam='full']):active { cursor: grabbing; } }
+.tp-gl { width: 100%; aspect-ratio: 974 / 667; max-height: max(350px, calc(100vh - 335px)); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tp-gl canvas { display: block; width: 100%; height: 100%; }
+.tp-gl.wait { position: absolute; inset: 0; visibility: hidden; }
+.tp-cam { position: absolute; right: 12%; bottom: 21%; display: flex; gap: 6px; }
+.tp-cam button { min-width: 38px; min-height: 38px; padding: 2px 11px; border-radius: 999px; border: 2px solid var(--edge); background: rgba(255, 250, 240, .92); color: var(--ink); font-weight: 800; font-size: .82rem; white-space: nowrap; }
+.tp-cam button:disabled { opacity: .5; }
+:where([data-theme="dark"]) .tp-cam button { background: rgba(42, 35, 28, .92); }
+/* bàn 3D chừa trống trên dưới nên chữ và nút dời ra đó, khỏi che ô đất */
+.tp-view[data-dim='3d'] ~ .tp-round { top: 10px; }
+.tp-view[data-dim='3d'] ~ .tp-cam { right: 10px; bottom: 10px; }
+.tp-dice { position: absolute; left: 50%; top: 62%; display: flex; gap: 16px; transform: translate(-50%, -50%) scale(.82); transition: transform .35s, top .35s, left .35s; pointer-events: none; }
 .tp-dice.roll { transform: translate(-50%, -50%) scale(1.25); }
 
 .tp-news { position: absolute; left: 50%; top: 27%; translate: -50% 0; z-index: 3; width: max-content; max-width: min(60%, 520px); margin: 0; padding: 10px 18px; list-style: none; border-radius: 16px; border: 3px solid var(--edge); background: var(--card); color: var(--ink); font-size: 1.05rem; font-weight: 600; line-height: 1.35; text-align: center; box-shadow: 0 5px 0 rgba(58, 36, 18, .45); pointer-events: none; animation: tpPop .28s ease-out both; }
@@ -158,9 +171,11 @@
   .tp-root > .tp-players { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .tp-pl .tp-ava { width: 25px; height: 36px; }
   .tp-pl { padding-block: 2px; }
-  .tp-map { max-height: max(420px, calc(100vh - 88px)); }
+  .tp-map, .tp-gl { max-height: max(420px, calc(100vh - 88px)); }
   .tp-dice { gap: 20px; transform: translate(-50%, -50%); }
   .tp-dice.roll { transform: translate(-50%, -50%) scale(1.5); }
+  /* đang nhìn gần thì xúc xắc đứng gọn ở góc */
+  .tp-view:not([data-cam='full']) ~ .tp-dice:not(.roll) { top: 60px; left: 90px; transform: translate(-50%, -50%) scale(.8); }
   .tp-panel { padding: 8px 12px 10px; }
   .tp-guess > div { flex-basis: 100%; }
   .tp-acts .btn { padding-inline: 12px; }
@@ -178,9 +193,12 @@
   .tp-pl .tp-ava { width: 22px; height: 32px; }
   .tp-who small { font-size: .66rem; }
   .tp-stage { border-radius: 18px; }
-  .tp-map { aspect-ratio: 1 / .85; max-height: none; }
+  .tp-map, .tp-gl { aspect-ratio: 1 / .85; max-height: none; }
+  .tp-cam, .tp-view[data-dim='3d'] ~ .tp-cam { right: 6px; bottom: 6px; gap: 4px; }
+  .tp-cam button { min-width: 36px; min-height: 36px; padding: 2px 9px; font-size: .74rem; }
   .tp-dice { top: 50%; }
-  .tp-round { left: 6px; top: auto; bottom: 8px; translate: none; font-size: .74rem; padding: 3px 9px; }
+  .tp-view:not([data-cam='full']) ~ .tp-dice:not(.roll) { top: 48px; left: 50px; transform: translate(-50%, -50%) scale(.7); }
+  .tp-round, .tp-view[data-dim='3d'] ~ .tp-round { left: 6px; top: 4px; translate: none; font-size: .74rem; padding: 3px 9px; }
   .tp-news { top: 8%; width: 88%; font-size: .84rem; padding: 7px 12px; }
   .tp-panel { padding: 8px 10px 10px; border-radius: 16px; min-height: 142px; }
   .tp-title { font-size: .97rem; }

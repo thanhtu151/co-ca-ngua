@@ -2317,6 +2317,13 @@ async function playChessBot() {
 
 /** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
 // Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
+// đổi sang bàn phẳng để bấm được từng ô; tab bản cũ không có nút này thì thôi
+async function flatBoard(P) {
+  await P.waitForSelector('.tp-view, .tp-map', { timeout: 10000 })
+  const b = P.locator('.tp-dim[aria-label="Đổi sang bàn phẳng"]')
+  if (await b.count()) await b.click()
+  await P.waitForSelector('.tp-map', { timeout: 5000 })
+}
 async function playRich() {
   log('== Tỉ Phú Xuyên Việt ==')
   const { A, others, code } = await setup('/ti-phu', 3, 1, -1, '')
@@ -2326,7 +2333,20 @@ async function playRich() {
   for (const k of [3, 4, 5]) { await A.locator(`.gh-seat >> nth=${k} >> text=Thêm máy`).click(); await sleep(400) }
   await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
-  await A.waitForSelector('.tp-map', { timeout: 10000 })
+  // máy A bắt đầu ở bàn 3D: phóng bằng con lăn, bấm trúng ô, về cả bàn, rồi cả ba sang bàn phẳng
+  await A.waitForSelector('.tp-view[data-dim="3d"] canvas', { timeout: 15000 })
+  const box = await A.locator('.tp-view').boundingBox()
+  await sleep(600)
+  await A.mouse.click(box.x + box.width * 0.06, box.y + box.height * 0.8)
+  assert(await A.waitForSelector('.tp-deed', { timeout: 4000 }), 'tỉ phú: bấm ô trên bàn 3D ra giấy tờ')
+  await A.click('.tp-x')
+  await A.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await A.mouse.wheel(0, -240)
+  await A.waitForSelector('.tp-view[data-cam="free"]', { timeout: 3000 })
+  await A.click('.tp-zoom')
+  await A.waitForSelector('.tp-view[data-cam="full"]', { timeout: 3000 })
+  assert(true, 'tỉ phú: phóng to bằng con lăn rồi về cả bàn')
+  await Promise.all(pages.map(flatBoard))
   await sleep(1800)
   const shot = async (name) => {
     await A.screenshot({ path: `${OUT}/tiphu-${name}.png` })
@@ -2397,7 +2417,9 @@ async function playRich() {
   await A.screenshot({ path: `${OUT}/tiphu-deed.png` })
   await A.click('.tp-x')
   await C.setViewportSize({ width: 375, height: 667 })
-  await C.click('.tp-zoom')
+  await C.click('.tp-zoom') // bám theo quân
+  await C.waitForSelector('.tp-view[data-cam="follow"]', { timeout: 3000 })
+  await C.click('.tp-zoom') // rồi về cả bàn
   await sleep(900)
   await C.locator('.tp-tile[data-tile="23"]').click()
   await sleep(500)
@@ -2416,7 +2438,8 @@ async function playRichFull(old = '') {
   await sleep(300)
   await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
-  await A.waitForSelector('.tp-map', { timeout: 10000 })
+  await A.waitForSelector('.tp-view', { timeout: 10000 })
+  await Promise.all([B, C].map(flatBoard)) // máy A chơi trọn ván ở bàn 3D
   if (old) {
     await sleep(500)
     const g = (await groom(A)).g

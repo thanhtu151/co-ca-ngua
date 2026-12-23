@@ -293,6 +293,7 @@ export const GUIDES: Record<GameKind, Guide> = {
           'Đủ 2 ô cùng vùng (dấu ★) thì tiền thuê tăng 1,5 lần. Bấm vào ô để xem vùng và giá.',
           'Trả tiền thuê xong được mua lại đất đó, trừ khi đã có nhà lầu.',
           '3 vòng cuối tiền thuê nhân đôi.',
+          ['Cuộn chuột để phóng to thu nhỏ bàn cờ, nút 2D/3D đổi kiểu bàn.', 'Chụm hai ngón tay để phóng to thu nhỏ bàn cờ, nút 2D/3D đổi kiểu bàn.'],
         ],
       },
       {
