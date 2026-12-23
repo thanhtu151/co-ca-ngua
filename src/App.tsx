@@ -45,6 +45,8 @@ import { addBots, dropBots, useMatch } from './net/useMatch'
 import { MatchBox, OpenDoor, QuickButton } from './hub/MatchBox'
 import { setMuted, sfx, useMuted } from './sound'
 import { GameStrip } from './hub/GameStrip'
+import { Rules } from './hub/Rules'
+import { CANGUA_GUIDE } from './game/guide'
 
 function getId() {
   let id = getItem('ccn_pid')
@@ -256,17 +258,7 @@ function Home(props: {
         <GameStrip current="cangua" />
         <details className="rules">
           <summary>Luật chơi</summary>
-          <ul>
-            <li>Bàn 4 người: mỗi người 4 ngựa. Bàn 6 người: mỗi người 2 ngựa, chủ phòng chọn bàn trong phòng chờ.</li>
-            <li>Gieo được 6 điểm mới được xuất quân (có thể cho phép thêm 1 điểm).</li>
-            <li>Mặc định gieo 2 xúc xắc: chọn đi từng viên cho hai ngựa khác nhau, hoặc gộp cả hai cho một ngựa. Có viên 6 thì được xuất quân; gieo đôi được thêm một lượt. Chủ phòng có thể chuyển về 1 xúc xắc, khi đó gieo 6 được thêm lượt.</li>
-            <li>Ô quà trên đường trao thẻ vật phẩm (khiên chống bị đá, tăng tốc, gieo lại, đổi chỗ), giữ tối đa 3 thẻ và dùng trong lượt của mình.</li>
-            <li>Đi đúng vào ô có ngựa đối thủ sẽ đưa ngựa đó về chuồng.</li>
-            <li>Không được nhảy qua đầu ngựa khác (có thể tắt), không đứng chung ô với ngựa nhà.</li>
-            <li>Đi hết một vòng tới ô sao (cửa chuồng) rồi lên các bậc 1–6; không được vượt qua ngựa nhà trong chuồng.</li>
-            <li>Ai đưa đủ ngựa vào chuồng trước thì thắng (bàn 4 người chọn 2, 3 hoặc 4 ngựa; bàn 6 người chọn 1 hoặc 2 ngựa).</li>
-            <li>Mỗi lượt có giới hạn thời gian; khi hết thời gian, hệ thống tự động đi thay.</li>
-          </ul>
+          <Rules guide={CANGUA_GUIDE} />
         </details>
       </div>
     </div>
