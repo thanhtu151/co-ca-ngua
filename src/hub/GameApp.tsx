@@ -12,6 +12,7 @@ import { MatchBox, OpenDoor, QuickButton } from './MatchBox'
 import type { GameDef } from '../games/types'
 import { botWait as oqWait, oanquan, type OQAction, type OQState } from '../games/oanquan/engine'
 import { OanQuanBoard } from '../games/oanquan/Board'
+import { HOUSE_CHOICES, HOUSE_DEFAULT } from '../games/oanquan/houses'
 import { HoMot, HoMotBoard, botWait as hmWait, type HMAction, type HMState } from '../games/homot'
 import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
 import { MusicButton } from '../MusicButton'
@@ -104,6 +105,7 @@ const KINDS: Record<GameKind, KindCfg> = {
     seats: 4,
     bots: true,
     idleMs: 40_000,
+    defaults: { houses: HOUSE_DEFAULT },
   },
   homot: {
     def: HoMot,
@@ -900,6 +902,13 @@ function GameRoomView({
           r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
           return r
         })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'oanquan')
+      w.__ccnPatch = (patch: Partial<OQState>) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as OQState
+          r.g = { ...s, ...patch, seq: s.seq + 1 }
+          return r
+        })
     if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'cotuong')
       w.__ccnPatch = (patch: Partial<CTState>) =>
         conn.mutate((r) => {
@@ -1662,10 +1671,12 @@ function GameRoomView({
                 {!unknown && !tpAllKnow(room.seats, room.opts) && <small>Có người đang mở trang bản cũ, nhờ họ tải lại trang. Nếu chưa, ván này chơi luật cũ trên bản đồ Xuyên Việt.</small>}
               </div>
             )}
-            {(kind === 'covua' || kind === 'cotuong' || caro) && (
+            {(kind === 'covua' || kind === 'cotuong' || caro || kind === 'oanquan') && (
               <div className="gh-opts">
                 {(
-                  (kind === 'covua'
+                  (kind === 'oanquan'
+                    ? [['Bán nhà', 'houses', 'off', HOUSE_CHOICES]] // phòng mở từ bản cũ chưa có mục này
+                    : kind === 'covua'
                     ? [
                         ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
                         ['Ván đầu cầm Trắng', 'side', 'random', CV_SIDES],

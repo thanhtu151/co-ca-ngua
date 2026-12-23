@@ -23,6 +23,17 @@ export const GUIDES: Record<GameKind, Guide> = {
           '2 người chơi bàn truyền thống. 3–4 người chơi bàn 4 cạnh, quan nằm ở 4 góc.',
         ],
       },
+      {
+        head: 'Bán nhà (chủ phòng bật tắt ở phòng chờ)',
+        items: [
+          'Chơi nhiều ván liền, mỗi ván cần 35 điểm để bày lại đủ quân.',
+          'Thiếu 10 điểm thì bán 1 nhà cho người thắng, thiếu 20 thì bán 2 nhà.',
+          'Lẻ ra còn thiếu từ 5 điểm thì cầm tạm 1 nhà trong ván sau, cuối ván chia đôi quân trong đó.',
+          'Nhà đã bán bạn vẫn bốc quân được, nhưng quân còn lại lúc hết ván thuộc về chủ mới.',
+          'Hơn người giữ nhà của bạn từ 10 điểm thì chuộc lại 1 nhà.',
+          'Bán tới 3 nhà là thua hẳn. Sau 5 ván thì ai nhiều nhà hơn thắng.',
+        ],
+      },
     ],
   },
   homot: {

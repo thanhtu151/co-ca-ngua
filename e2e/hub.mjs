@@ -84,6 +84,51 @@ async function playTurnBased(path, label, bots = 1, prep) {
   await A.context().close(); await B.context().close()
 }
 
+// Ô Ăn Quan có bán nhà: thua thì tự chọn nhà bán, vào ván sau, thua hẳn khi bán 3 nhà
+async function playHouses() {
+  log('== bán nhà ==')
+  const { A, others: [B] } = await setup('/o-an-quan', 2)
+  assert((await A.locator('.gh-opts select').inputValue()) === 'on', 'bán nhà: phòng mới bật sẵn')
+  await A.screenshot({ path: `${OUT}/bannha-phongcho.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.oq-round')
+  const Q = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]
+  // đi nước cuối của ván: An ăn quan, thêm 11 điểm
+  const endRound = async (a, b, extra = {}) => {
+    await A.evaluate((p) => window.__ccnPatch(p), { stones: Q.map((_, i) => (i === 3 ? 1 : 0)), quan: Q, capStones: [a - 11, b, 0, 0], capQuan: [0, 0, 0, 0], turn: 0, last: null, spread: null, ...extra })
+    await A.locator('[aria-label="Ô 3 có 1 quân"]').click()
+    await A.getByRole('button', { name: 'Rải sang phải' }).click()
+  }
+  await endRound(50, 20)
+  const pick = B.locator('[aria-label^="Bán nhà"]')
+  await pick.first().waitFor({ timeout: 15000 })
+  assert((await pick.count()) === 5, 'bán nhà: thiếu 15 điểm, được chọn trong 5 nhà')
+  assert((await A.locator('[aria-label^="Bán nhà"]').count()) === 0, 'bán nhà: người thắng không bấm thay được')
+  await B.screenshot({ path: `${OUT}/bannha-chon-phone.png`, fullPage: true })
+  await pick.nth(1).click()
+  await B.locator('[aria-label^="Cầm nhà"]').first().waitFor()
+  assert((await B.locator('[aria-label^="Cầm nhà"]').count()) === 4, 'bán nhà: còn lẻ 5 điểm thì cầm tạm 1 trong 4 nhà còn lại')
+  await B.locator('[aria-label^="Cầm nhà"]').nth(2).click()
+  await A.getByRole('button', { name: 'Vào ván 2' }).waitFor()
+  await A.screenshot({ path: `${OUT}/bannha-ketqua.png`, fullPage: true })
+  await A.getByRole('button', { name: 'Vào ván 2' }).click()
+  await B.waitForFunction(() => document.querySelector('.oq-round')?.textContent === 'Ván 2/5')
+  let g = (await groom(B)).g
+  assert(g.turn === 1 && g.stones.reduce((x, y) => x + y) === 50, 'bán nhà: ván 2 đủ quân, tới lượt Bình đi trước')
+  assert((await B.locator('.oq-home').count()) === 2, 'bán nhà: bàn hiện nhà đã bán và nhà đang cầm')
+  await B.screenshot({ path: `${OUT}/bannha-van2-phone.png`, fullPage: true })
+  await A.screenshot({ path: `${OUT}/bannha-van2.png`, fullPage: true })
+  await endRound(60, 10)
+  for (let i = 0; i < 2; i++) { await pick.first().waitFor({ timeout: 15000 }); await pick.first().click(); await sleep(700) }
+  await A.waitForFunction(() => window.__ccnGRoom.status === 'over', null, { timeout: 10000 })
+  g = (await groom(A)).g
+  assert(/An thắng cả trận/.test(await A.textContent('.oq-status')), 'bán nhà: Bình bán 3 nhà, An thắng cả trận')
+  await A.screenshot({ path: `${OUT}/bannha-het.png`, fullPage: true })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await A.waitForSelector('.gh-opts select')
+  await A.context().close(); await B.context().close()
+}
+
 async function playDraw() {
   log('== Vẽ Vời Đoán Ý ==')
   const { A, others, code } = await setup('/ve-doan', 3)
@@ -3079,6 +3124,7 @@ try {
   assert((await H.textContent('h1')).includes(HOMOT.NAME), `link riêng ${HOMOT.PATH} mở đúng game`)
   await H.screenshot({ path: `${OUT}/homot-home.png` })
   await H.context().close()
+  if (!process.env.ONLY || process.env.ONLY === 'bannha' || process.env.ONLY === 'oanquan') await playHouses()
   if (!process.env.ONLY || process.env.ONLY === 'oanquan') await playTurnBased('/o-an-quan', 'oanquan')
   if (!process.env.ONLY || process.env.ONLY === 'homot') await playTurnBased(HOMOT.PATH, 'homot')
   if (!process.env.ONLY || process.env.ONLY === 'baucua') await playTurnBased('/bau-cua', 'baucua', 2, async (A) => { await A.selectOption('.gh-opts select >> nth=0', '5') })
