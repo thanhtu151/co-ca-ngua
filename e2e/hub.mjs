@@ -2354,7 +2354,7 @@ async function playRich() {
   await B.click('.tp-chips button >> nth=0')
   await sleep(700)
   assert((await groom(A)).g.built === true, 'tỉ phú: xây nhà trước khi lắc')
-  await B.click('.tp-power button')
+  await B.click('.tp-roll')
   await sleep(500)
   await shot('dice')
   await sleep(1300)
@@ -2376,7 +2376,7 @@ async function playRich() {
   await A.click('.tp-hand >> nth=0')
   await sleep(600)
   await shot('duel-open')
-  assert((await groom(C)).g.duel?.amt === 390, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
+  assert((await groom(C)).g.duel?.amt === 210, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
   await patch({ ...base, phase: 'card', tile: 16, deal: [9, 9, 9], pos: [3, 16, 12, 25, 9, 20, 0, 0] })
   await shot('cards')
   await B.click('.tp-cards button >> nth=1')
@@ -2419,7 +2419,7 @@ async function playRichFull() {
     r = await groom(A)
     if (r.status === 'over') break
     await Promise.all(pages.map(async (P) => {
-      const one = P.locator('.tp-power button:enabled, .tp-acts > button.primary:enabled, .tp-hand, .tp-cards button:enabled, .tp-panel.mine .tp-chips button').first()
+      const one = P.locator('.tp-roll:enabled, .tp-acts > button.primary:enabled, .tp-hand, .tp-cards button:enabled, .tp-panel.mine .tp-chips button').first()
       if (await one.count()) await one.click({ timeout: 800 }).catch(() => {})
       else if (await P.locator('text=Ở lại đây').count()) await P.click('text=Ở lại đây', { timeout: 800 }).catch(() => {})
       else if (Math.random() < 0.2) await P.locator('.tp-guess button').first().click({ timeout: 500 }).catch(() => {})

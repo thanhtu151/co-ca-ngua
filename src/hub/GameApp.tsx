@@ -390,10 +390,11 @@ const KINDS: Record<GameKind, KindCfg> = {
     defaults: { rounds: DEFAULT_ROUNDS },
     rules: (
       <ul>
-        <li>Chơi bằng xu ảo, mỗi người có 1.200 xu. Canh kim lực rồi bấm Lắc: nhẹ dễ ra số nhỏ, mạnh dễ ra số lớn. Đổ đôi được đi tiếp, đổ đôi 3 lần liền thì vào Kẹt Xe.</li>
+        <li>Chơi bằng xu ảo, mỗi người có 2.000 xu. Giữ nút để lắc xúc xắc, thả tay để đổ, kết quả hoàn toàn ngẫu nhiên. Đổ đôi được đi tiếp, đổ đôi 3 lần liền thì vào Kẹt Xe.</li>
         <li>Dừng ở đất trống thì mua. Không mua thì cả phòng đấu giá. Trước khi lắc được xây một cấp nhà trên đất của mình: nhà lá, nhà ngói, nhà lầu.</li>
         <li>Vào đất người khác phải trả tiền thuê. Hai bên oẳn tù tì trả giá: người thuê thắng trả nửa tiền, thua trả gấp rưỡi. Trả xong có thể mua lại đất đó, trừ khi đã có nhà lầu.</li>
-        <li>Có đủ 2 ô cùng vùng màu thì tiền thuê tăng 1,5 lần. Gom đủ 3 vùng là thắng ngay.</li>
+        <li>Đất chưa ai mua cùng một màu, có chủ thì cả ô mang màu của chủ. Vùng ghi ở đầu ô: có đủ 2 ô cùng vùng thì tiền thuê tăng 1,5 lần. Gom đủ 3 vùng là thắng ngay.</li>
+        <li>Qua Xuất Phát nhận 200 xu lương. Ở Bến Xe, trả 50 xu để xe chạy theo chiều bàn cờ tới ô bạn chọn, qua Xuất Phát vẫn có lương. Thẻ Vé máy bay thì bay thẳng nên không có.</li>
         <li>Lúc chờ, đoán lượt lắc kế tiếp: nhỏ hoặc lớn trúng được 30 xu, đúng 7 được 100 xu.</li>
         <li>Thiếu tiền thì bán bớt nhà đất, không đủ nữa là phá sản. Người phá sản đoán trúng 3 lần thì được làm lại từ đầu với 500 xu, một lần mỗi ván.</li>
         <li>3 vòng cuối là cao điểm: tiền thuê nhân đôi. Hết số vòng, ai nhiều tài sản nhất (xu, đất và nhà) thì thắng.</li>

@@ -5,18 +5,18 @@ export interface Tile {
   k: TileKind
   name: string
   price: number // 0 nếu không mua được
-  g: number // nhóm màu của đất, -1 nếu không có
+  g: number // vùng đất, -1 nếu không có
 }
 
 export const GROUPS = [
-  { name: 'Miền Tây', color: '#8BC34A' },
-  { name: 'Biển Nam', color: '#29B6D8' },
-  { name: 'Cao Nguyên', color: '#9C6BD6' },
-  { name: 'Biển Trung', color: '#3F7FE0' },
-  { name: 'Phố Hội', color: '#F2A81D' },
-  { name: 'Cố Đô', color: '#EC6FA8' },
-  { name: 'Non Nước', color: '#1FA588' },
-  { name: 'Miền Bắc', color: '#E2483D' },
+  { name: 'Miền Tây', icon: '🌾' },
+  { name: 'Biển Nam', icon: '🐚' },
+  { name: 'Cao Nguyên', icon: '🌲' },
+  { name: 'Biển Trung', icon: '🐟' },
+  { name: 'Phố Hội', icon: '🏮' },
+  { name: 'Cố Đô', icon: '👑' },
+  { name: 'Non Nước', icon: '⛵' },
+  { name: 'Miền Bắc', icon: '🌸' },
 ] as const
 
 const land = (name: string, price: number, g: number): Tile => ({ k: 'land', name, price, g })
@@ -53,6 +53,8 @@ export const TILES: Tile[] = [
   land('Sa Pa', 400, 7),
   land('Hà Nội', 450, 7),
 ]
+/** Biểu tượng và tên vùng ghi trên ô */
+export const zoneOf = (i: number) => (TILES[i].k === 'stall' ? { name: 'Hàng rong', icon: '🧺' } : GROUPS[TILES[i].g])
 export const N = TILES.length
 export const START = 0
 export const JAM = 7
@@ -82,5 +84,5 @@ export const CARDS: CardInfo[] = [
   { name: 'Người quen', text: 'Lần tới vào đất người khác được miễn tiền thuê.', icon: '🤝', good: true },
   { name: 'Mưa bão', text: 'Người giàu nhất trong các đối thủ bị tốc mái, mất 1 cấp nhà.', icon: '🌪️', good: true },
   { name: 'Thợ khéo tay', text: 'Một ô đất của bạn được xây miễn phí 1 cấp.', icon: '🔨', good: true },
-  { name: 'Vé máy bay', text: 'Bay miễn phí tới ô bạn chọn.', icon: '✈️', good: true },
+  { name: 'Vé máy bay', text: 'Bay thẳng miễn phí tới ô bạn chọn, không qua Xuất Phát.', icon: '✈️', good: true },
 ]

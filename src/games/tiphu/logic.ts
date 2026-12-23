@@ -12,7 +12,7 @@ import { pace } from '../pace'
 import { BUS, CARDS, JAM, LEVEL_NAMES, MAX_LEVEL, N, START, STALLS, TILES, groupTiles } from './map'
 
 export const MAX_SEATS = 6
-export const START_CASH = 1200
+export const START_CASH = 2000
 export const SALARY = 200
 export const BAIL = 100
 export const BUS_FARE = 50
@@ -20,39 +20,38 @@ export const POT_MIN = 100
 export const REVIVE_CASH = 500
 export const REVIVE_NEED = 3
 export const SETS_TO_WIN = 3
-export const ROUND_CHOICES = [8, 12, 16]
-export const DEFAULT_ROUNDS = 12
+export const ROUND_CHOICES = [8, 10, 12, 16]
+export const DEFAULT_ROUNDS = 10
 export const BID_STEP = 10
 /** Mấy vòng cuối là cao điểm: tiền thuê nhân đôi */
 export const RUSH_ROUNDS = 3
 export const EMOTES = ['😂', '😭', '😡', '🤑', '👏', '🍅']
 const EMOTE_GAP = 1200
 
-export const DICE_MS = 1100
-export const STEP_MS = 210
-export const JUMP_MS = 900
-export const CARD_MS = 2300
-export const DUEL_MS = 2400
-const REST_MS = 350
+export const DICE_MS = 1600
+export const STEP_MS = 320
+/** Mỗi bước bao lâu; đi xa (xe từ Bến Xe) thì bước nhanh hơn cho khỏi chờ */
+export const stepMs = (steps: number) => (steps > 12 ? Math.round((STEP_MS * 12) / steps) : STEP_MS)
+export const JUMP_MS = 1200
+export const CARD_MS = 4000
+export const DUEL_MS = 3800
+const REST_MS = 800
 
 export type Phase = 'roll' | 'buy' | 'up' | 'auction' | 'duel' | 'take' | 'card' | 'bus' | 'debt' | 'over'
 export const LIMIT: Record<Phase, number> = {
-  roll: 15000, buy: 12000, up: 9000, auction: 8000, duel: 7000, take: 9000, card: 8000, bus: 13000, debt: 22000, over: 0,
+  roll: 20000, buy: 20000, up: 15000, auction: 12000, duel: 12000, take: 16000, card: 12000, bus: 20000, debt: 40000, over: 0,
 }
-const BID_EXTEND = 4500
+const BID_EXTEND = 6000
 /** Ghế để hết giờ 2 lần liền thì các lượt sau chỉ chờ ngắn, tới khi thao tác lại */
 const IDLE_MS = 2500
 
-/** Lực lắc: 0 nhẹ (nghiêng về 2–5), 1 vừa (6–8), 2 mạnh (9–12) */
-export const AIM_RANGES: [number, number][] = [[2, 5], [6, 8], [9, 12]]
-export const AIM_CHANCE = 0.5
 /** Đoán xúc xắc: 1 = nhỏ (2–6), 2 = đúng 7, 3 = lớn (8–12) */
 export const GUESS_PAY = [0, 30, 100, 30]
 export const guessOf = (sum: number) => (sum < 7 ? 1 : sum === 7 ? 2 : 3)
 
 export type TPAction =
   | { t: 'tick'; now: number }
-  | { t: 'roll'; aim: number; now: number }
+  | { t: 'roll'; now: number }
   | { t: 'bail'; now: number }
   | { t: 'build'; tile: number; now: number }
   | { t: 'guess'; g: number; now: number }
@@ -146,8 +145,8 @@ export const setsOf = (s: TPState, seat: number) => {
   for (let g = 0; g < 8; g++) if (fullGroup(s, seat, g)) n++
   return n
 }
-const RENT = [0.4, 1, 1.9, 3]
-const STALL_RENT = [0, 70, 160, 300]
+const RENT = [0.2, 0.5, 1, 1.6]
+export const STALL_RENT = [0, 40, 100, 180]
 export function rentAt(price: number, lvl: number, full: boolean) {
   return Math.round((price * RENT[lvl] * (full ? 1.5 : 1)) / 10) * 10
 }
@@ -159,6 +158,15 @@ export function rentOf(s: TPState, tile: number): number {
   const x = isRush(s) ? 2 : 1
   if (t.k === 'stall') return x * STALL_RENT[STALLS.filter((i) => s.own[i] === o).length]
   return x * rentAt(t.price, s.lvl[tile], fullGroup(s, o, t.g))
+}
+/** Vì sao tiền thuê ra số đó, để người chơi đọc */
+export function rentWhy(s: TPState, tile: number): string {
+  const o = s.own[tile]
+  const t = TILES[tile]
+  const why = [t.k === 'stall' ? `chủ có ${STALLS.filter((i) => s.own[i] === o).length} hàng rong` : LEVEL_NAMES[s.lvl[tile]].toLowerCase()]
+  if (fullGroup(s, o, t.g)) why.push('đủ vùng ×1,5')
+  if (isRush(s)) why.push('cao điểm ×2')
+  return why.join(', ')
 }
 /** Giá trị ô kể cả nhà đã xây */
 export const tileValue = (s: TPState, tile: number) => TILES[tile].price + s.lvl[tile] * buildCost(tile)
@@ -281,7 +289,7 @@ function moveBy(s: TPState, seat: number, steps: number, now: number, lead: numb
     ev(s, 'salary', seat, { amt: SALARY })
     say(s, `@${seat} qua Xuất Phát, nhận ${SALARY} xu lương.`)
   }
-  land(s, seat, now, lead + Math.abs(steps) * STEP_MS + REST_MS)
+  land(s, seat, now, lead + Math.abs(steps) * stepMs(Math.abs(steps)) + REST_MS)
 }
 function jumpTo(s: TPState, seat: number, to: number, now: number, lead: number) {
   s.mv = { seat, from: s.pos[seat], to, dir: 0, at: now + lead, seq: s.seq }
@@ -366,12 +374,12 @@ function endDuel(s: TPState, now: number) {
   const amt = Math.round((base * (w > 0 ? 0.5 : w < 0 ? 1.5 : 1)) / 10) * 10
   s.duel = { payer, owner, amt, at: now }
   ev(s, 'duel', payer, { to: owner, amt, tile: s.tile })
-  say(s, w > 0 ? `@${payer} trả giá thành công, chỉ trả nửa tiền thuê.` : w < 0 ? `@${owner} thắng oẳn tù tì, tiền thuê tăng gấp rưỡi.` : 'Hoà, trả đúng giá thuê.')
+  say(s, `@${payer} vào ${TILES[s.tile].name} của @${owner}, thuê ${base} xu (${rentWhy(s, s.tile)}). ${w > 0 ? 'Thắng oẳn tù tì nên chỉ trả nửa.' : w < 0 ? 'Thua oẳn tù tì nên trả gấp rưỡi.' : 'Oẳn tù tì hoà nên trả đủ.'}`)
   settle(s, payer, owner, amt, now, DUEL_MS)
 }
 function settle(s: TPState, seat: number, to: number, amt: number, now: number, lead: number) {
   if (s.cash[seat] < amt) {
-    if (s.cash[seat] + liquid(s, seat) < amt) return bust(s, seat, to, now, lead)
+    if (s.cash[seat] + liquid(s, seat) < amt) return bust(s, seat, to, amt, now, lead)
     s.debt = amt
     s.debtTo = to
     say(s, `@${seat} thiếu tiền, phải bán bớt nhà đất.`)
@@ -382,12 +390,12 @@ function settle(s: TPState, seat: number, to: number, amt: number, now: number, 
   s.debt = 0
   s.debtTo = -1
   ev(s, 'pay', seat, { to, amt, tile: s.tile })
-  say(s, `@${seat} trả @${to} ${amt} xu tiền thuê ${TILES[s.tile].name}.`)
+  say(s, `@${seat} trả @${to} ${amt} xu tiền thuê.`)
   const i = s.tile
   if (s.own[i] === to && s.lvl[i] < MAX_LEVEL && s.cash[seat] >= takePrice(s, i)) return enter(s, 'take', now, lead)
   nextTurn(s, now, lead)
 }
-function bust(s: TPState, seat: number, to: number, now: number, lead: number) {
+function bust(s: TPState, seat: number, to: number, amt: number, now: number, lead: number) {
   const all = s.cash[seat] + liquid(s, seat)
   s.cash[seat] = 0
   s.cash[to] += all
@@ -406,7 +414,7 @@ function bust(s: TPState, seat: number, to: number, now: number, lead: number) {
   s.debt = 0
   s.debtTo = -1
   ev(s, 'bust', seat, { to, amt: all })
-  say(s, `@${seat} phá sản, @${to} nhận nốt ${all} xu.`)
+  say(s, `@${seat} phá sản: phải trả ${amt} xu mà cả tiền lẫn nhà đất chỉ còn ${all} xu. @${to} nhận hết.`)
   nextTurn(s, now, lead + 1200)
 }
 
@@ -490,19 +498,10 @@ function playCard(s: TPState, c: number, now: number) {
 /** Đang ở pha chọn điểm đến: đi từ Bến Xe thì mất tiền vé, bay thì không */
 export const fareOf = (s: TPState) => (s.pos[s.cur] === BUS ? BUS_FARE : 0)
 
-function rollDice(aim: number, rnd: () => number): [number, number] {
-  const d = () => Math.min(6, 1 + Math.floor(rnd() * 6))
-  let r: [number, number] = [d(), d()]
-  if (rnd() < AIM_CHANCE) {
-    const [lo, hi] = AIM_RANGES[aim]
-    for (let k = 0; k < 40 && (r[0] + r[1] < lo || r[0] + r[1] > hi); k++) r = [d(), d()]
-  }
-  return r
-}
-
-function doRoll(s: TPState, aim: number, now: number, rnd: () => number) {
+function doRoll(s: TPState, now: number, rnd: () => number) {
   const seat = s.cur
-  const [a, b] = rollDice(aim, rnd)
+  const d = () => Math.min(6, 1 + Math.floor(rnd() * 6))
+  const [a, b] = [d(), d()]
   const sum = a + b
   s.dice = [a, b]
   s.rollSeq++
@@ -579,7 +578,7 @@ function onTimeout(s: TPState, now: number, rnd: () => number): boolean {
   for (const p of waiting(s)) if (s.phase !== 'auction') s.idle[p]++
   switch (s.phase) {
     case 'roll':
-      doRoll(s, 1, now, rnd)
+      doRoll(s, now, rnd)
       break
     case 'buy':
       startAuction(s, now, 300)
@@ -670,9 +669,8 @@ export function apply(s0: TPState, seat: number, a: TPAction, rnd: () => number)
   switch (s.phase) {
     case 'roll':
       if (a.t === 'roll') {
-        if (![0, 1, 2].includes(a.aim)) return null
         deal()
-        doRoll(s, a.aim, now, rnd)
+        doRoll(s, now, rnd)
         return s
       }
       if (a.t === 'bail') {
@@ -744,8 +742,14 @@ export function apply(s0: TPState, seat: number, a: TPAction, rnd: () => number)
         if (s.cash[seat] < fare) return null
         s.cash[seat] -= fare
         ev(s, 'bus', seat, { amt: fare, tile: a.tile })
-        say(s, `@${seat} đi thẳng tới ${TILES[a.tile].name}.`)
-        jumpTo(s, seat, a.tile, now, 100)
+        if (fare) {
+          // xe chạy theo chiều bàn cờ nên qua Xuất Phát vẫn có lương
+          say(s, `@${seat} đi xe tới ${TILES[a.tile].name}, vé ${fare} xu.`)
+          moveBy(s, seat, (a.tile - s.pos[seat] + N) % N, now, 100)
+        } else {
+          say(s, `@${seat} bay thẳng tới ${TILES[a.tile].name}.`)
+          jumpTo(s, seat, a.tile, now, 100)
+        }
       }
       return s
     case 'debt':
@@ -793,12 +797,12 @@ function stopScore(s: TPState, seat: number, tile: number): number {
 
 /** Máy nghĩ bao lâu ở mỗi pha */
 const THINK: Record<Phase, [number, number]> = {
-  roll: [1400, 3400], buy: [1800, 4600], up: [1500, 3800], auction: [1300, 3300], duel: [1300, 3600], take: [1800, 4600], card: [1300, 3400], bus: [2400, 5500], debt: [1800, 4000], over: [0, 0],
+  roll: [2800, 5000], buy: [2800, 5600], up: [2500, 4800], auction: [1800, 4200], duel: [2000, 4400], take: [2800, 5600], card: [2000, 4000], bus: [3000, 6000], debt: [2500, 5000], over: [0, 0],
 }
 /** Lúc máy ra tay. Đang đấu giá thì tính lại từ lần trả giá gần nhất */
 function botAt(s: TPState, seat: number): number {
   const [lo, hi] = THINK[s.phase]
-  const from = s.phase !== 'auction' || s.by < 0 ? s.t0 : s.until > s.t0 + LIMIT.auction ? s.until - BID_EXTEND : s.t0 + 1300
+  const from = s.phase !== 'auction' || s.by < 0 ? s.t0 : s.until > s.t0 + LIMIT.auction ? s.until - BID_EXTEND : s.t0 + 1800
   // bị rút ngắn giờ thì vẫn phải kịp
   return Math.min(from + pace(lo, hi, s.t0, seat, s.bid, s.built ? 1 : 0), s.until - 1000)
 }
@@ -817,28 +821,13 @@ export function bot(s: TPState, seat: number, rnd: () => number, now?: number): 
   const i = s.tile
   switch (s.phase) {
     case 'roll': {
-      if (s.stuck[seat]) return cash > 500 ? { t: 'bail', now } : { t: 'roll', aim: 1, now }
+      if (s.stuck[seat]) return cash > 500 ? { t: 'bail', now } : { t: 'roll', now }
       if (!s.built) {
         const mine = TILES.map((_, k) => k).filter((k) => canBuild(s, seat, k) && cash - buildCost(k) >= 250 + s.round * 15)
         mine.sort((x, y) => (fullGroup(s, seat, TILES[y].g) ? 1000 : 0) + TILES[y].price - (fullGroup(s, seat, TILES[x].g) ? 1000 : 0) - TILES[x].price)
         if (mine.length) return { t: 'build', tile: mine[0], now }
       }
-      let aim = 1
-      let best = -Infinity
-      AIM_RANGES.forEach(([lo, hi], k) => {
-        let sum = 0
-        let w = 0
-        for (let d = lo; d <= hi; d++) {
-          const p = 6 - Math.abs(7 - d)
-          sum += p * stopScore(s, seat, (s.pos[seat] + d) % N)
-          w += p
-        }
-        if (sum / w + rnd() * 20 > best) {
-          best = sum / w + rnd() * 20
-          aim = k
-        }
-      })
-      return { t: 'roll', aim, now }
+      return { t: 'roll', now }
     }
     case 'buy':
       return cash - TILES[i].price >= 60 || valueTo(s, seat, i) > TILES[i].price * 1.4 ? { t: 'yes', now } : { t: 'no', now }
@@ -860,8 +849,10 @@ export function bot(s: TPState, seat: number, rnd: () => number, now?: number): 
     case 'card':
       return { t: 'pick', i: Math.min(2, Math.floor(rnd() * 3)), now }
     case 'bus': {
-      const k = TILES.map((_, x) => x).filter((x) => x !== s.pos[seat]).sort((x, y) => stopScore(s, seat, y) - stopScore(s, seat, x))[0]
-      return stopScore(s, seat, k) > fareOf(s) ? { t: 'go', tile: k, now } : { t: 'no', now }
+      const fare = fareOf(s)
+      const score = (x: number) => stopScore(s, seat, x) + (fare && x && x < s.pos[seat] ? SALARY : 0)
+      const k = TILES.map((_, x) => x).filter((x) => x !== s.pos[seat]).sort((x, y) => score(y) - score(x))[0]
+      return score(k) > fare ? { t: 'go', tile: k, now } : { t: 'no', now }
     }
     case 'debt':
       return { t: 'sell', tile: cheapestSale(s, seat), now }

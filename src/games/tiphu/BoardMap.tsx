@@ -1,55 +1,46 @@
 // Bàn cờ nhìn chéo: ô đất, nhà, quân chạy từng bước, máy quay bám theo quân trên màn hình nhỏ
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Countryside, House, Landmark, SEAT_COLORS, Token } from './Art'
-import { DEEP, SIDE, VIEW, inTile, isCorner, iso, quad, sideOf, standAt, stepTile, strip, textMatrix, type Pt } from './geo'
-import { EMOTES, JUMP_MS, STEP_MS, fullGroup, type Move, type TPState } from './logic'
-import { GROUPS, N, TILES } from './map'
-import { Life, Sea } from './Scenery'
+import { CH, COLS, CW, MID, ROWS, VIEW, cell, flat, inTile, standAt, stepTile, type Pt } from './geo'
+import { EMOTES, JUMP_MS, fullGroup, rentOf, stepMs, type Move, type TPState } from './logic'
+import { N, TILES, zoneOf } from './map'
+import { Life, Sky } from './Scenery'
 import './life.css'
 
-const TILE_Z = 7
-const SLAB = 26
-const BASE: Record<string, string> = {
-  start: '#FFE08A', land: '#FFF8E6', stall: '#FFE9CF', card: '#FDE3E0', tax: '#ECE6DA', jam: '#E3E6EA', pot: '#FFD9D2', bus: '#D9F0DD',
-}
+const BUYABLE = '#FFF6E0'
+const SPECIAL = '#DDE3EA'
 const mixDark = (c: string) => `color-mix(in srgb, ${c} 68%, #3a2412)`
-const tint = (c: string) => `color-mix(in srgb, ${c} 30%, #fffaf0)`
+const tint = (c: string) => `color-mix(in srgb, ${c} 58%, #fffaf0)`
 
-/** Một ô: mặt nổi lên khỏi đế, dải màu vùng ở phía trong, tên và giá nằm trên mặt ô */
-const TileFace = memo(function TileFace({ i, owner, pick, focus, set, onTap }: { i: number; owner: number; set: boolean; pick: boolean; focus: boolean; onTap: (i: number) => void }) {
+/** Một ô: đất chưa ai mua cùng một màu, có chủ thì cả ô mang màu chủ. Vùng nhận ra bằng biểu tượng và tên ở dải trên */
+const TileFace = memo(function TileFace({ i, owner, rent, pick, focus, set, onTap }: { i: number; owner: number; rent: number; set: boolean; pick: boolean; focus: boolean; onTap: (i: number) => void }) {
   const t = TILES[i]
-  const corner = isCorner(i)
-  const band = t.g >= 0 ? GROUPS[t.g].color : t.k === 'stall' ? '#E0803A' : null
-  const top = owner >= 0 ? tint(SEAT_COLORS[owner]) : BASE[t.k]
-  const edge = owner >= 0 ? SEAT_COLORS[owner] : '#D9BE8C'
-  // chữ đọc xuôi: hai cạnh gần thì dòng sau ra mép ngoài, hai cạnh xa thì ngược lại
-  const near = sideOf(i) % 3 === 0
-  const size = Math.min(9.6, 78 / t.name.length)
-  const all = strip(i, 0.02, 0.98)
-  // hai mặt bên nhìn thấy được: phía +y và phía +x
-  const xs = all.map((p) => p[0])
-  const ys = all.map((p) => p[1])
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
-  const side = (a: Pt, b: Pt) => [iso(...a, 0), iso(...b, 0), iso(...b, TILE_Z), iso(...a, TILE_Z)].map((p) => p.join(',')).join(' ')
+  const zone = zoneOf(i)
+  const [x, y] = flat(...cell(i))
+  const mid = x + CW / 2
+  const c = owner >= 0 ? SEAT_COLORS[owner] : t.price ? '#D9BE8C' : '#A9B4C0'
+  const box = { x: x + 2, width: CW - 4, rx: 10 }
   return (
     <g className={'tp-tile' + (pick ? ' tp-pick' : '') + (focus ? ' tp-focus' : '') + (set ? ' tp-set' : '')} onClick={() => onTap(i)} data-tile={i}>
-      <polygon points={side([x0, y1], [x1, y1])} fill={edge} />
-      <polygon points={side([x1, y1], [x1, y0])} fill={mixDark(edge)} />
-      <polygon className="tp-top" points={quad(all, TILE_Z)} fill={top} stroke={owner >= 0 ? SEAT_COLORS[owner] : '#CDB07A'} strokeWidth={owner >= 0 ? 2.4 : 1} />
-      {band && <polygon className="tp-band" points={quad(strip(i, 0.05, 0.3, 0.05), TILE_Z)} fill={band} stroke="rgba(58,42,20,.35)" strokeWidth={0.8} />}
-      <g transform={textMatrix(i, 0.5, near ? (corner ? 0.93 : 0.94) : corner ? 0.86 : 0.72, TILE_Z)} className="tp-name">
-        {corner ? (
-          <text className="big">{t.name}</text>
-        ) : t.price ? (
-          <>
-            <text y={-9.5} style={{ fontSize: size }}>{t.name}</text>
-            <text className="price">{t.price}</text>
-          </>
-        ) : (
-          <text y={-5} style={{ fontSize: size }}>{t.name}</text>
-        )}
-      </g>
-      {pick && <polygon className="tp-glow" points={quad(all, TILE_Z)} />}
+      <rect {...box} y={y + 6} height={CH - 8} fill={mixDark(c)} />
+      <rect {...box} className="tp-top" y={y + 2} height={CH - 11} fill={owner >= 0 ? tint(c) : t.price ? BUYABLE : SPECIAL} stroke={owner >= 0 ? mixDark(c) : c} strokeWidth={owner >= 0 ? 2.4 : 1.2} />
+      {zone && (
+        <>
+          <rect className="tp-band" x={x + 6} y={y + 6} width={CW - 12} height={15} rx={7} fill="rgba(58,36,18,.1)" />
+          <text className="tp-zone" x={mid} y={y + 17}>
+            {zone.icon} {zone.name}
+          </text>
+        </>
+      )}
+      <text className="tp-name" x={mid} y={y + (t.price ? 74 : 80)} style={{ fontSize: Math.min(16, 142 / t.name.length) }}>
+        {t.name}
+      </text>
+      {t.price > 0 && (
+        <text className="tp-price" x={mid} y={y + 87}>
+          {owner >= 0 ? `Thuê ${rent}` : `${t.price} xu`}
+        </text>
+      )}
+      {pick && <rect {...box} className="tp-glow" y={y + 2} height={CH - 11} />}
     </g>
   )
 })
@@ -65,9 +56,11 @@ interface Props {
   onTap: (i: number) => void
   /** true: khung hình thu gần và bám theo quân */
   follow: boolean
+  narrow: boolean
   active: number
 }
 
+const PHONE_RATIO = 0.85
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)
 
 /** Vị trí quân lúc `now`: [x, y, độ cao] */
@@ -80,15 +73,17 @@ function walkAt(mv: Move, now: number): [number, number, number] {
     return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, Math.sin(Math.PI * k) * 130]
   }
   const total = mv.dir > 0 ? (mv.to - mv.from + N) % N : (mv.from - mv.to + N) % N
-  const f = Math.min(total, dt / STEP_MS)
+  const f = Math.min(total, dt / stepMs(total))
   const i = Math.floor(f)
   const k = f - i
   const a = standAt(stepTile(mv.from, mv.dir, i)), b = standAt(stepTile(mv.from, mv.dir, Math.min(total, i + 1)))
   const e = ease(k)
   return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, Math.sin(Math.PI * k) * 20]
 }
-const moveMs = (mv: Move) =>
-  mv.dir === 0 ? JUMP_MS : (mv.dir > 0 ? (mv.to - mv.from + N) % N : (mv.from - mv.to + N) % N) * STEP_MS
+function moveMs(mv: Move) {
+  const n = mv.dir > 0 ? (mv.to - mv.from + N) % N : (mv.from - mv.to + N) % N
+  return mv.dir === 0 ? JUMP_MS : n * stepMs(n)
+}
 
 /** Hình động riêng của vài địa danh */
 const MOTION: Record<number, string> = { 1: 'tl-bob', 3: 'tl-bob', 5: 'tl-sway', 10: 'tl-sway', 13: 'tl-bob', 14: 'tl-jig', 17: 'tl-sway', 21: 'tl-jig', 22: 'tl-bob', 23: 'tl-bob' }
@@ -126,8 +121,8 @@ const FxArt = memo(function FxArt({ f }: { f: Fx }) {
   )
 })
 
-const tilePt = (i: number, z = TILE_Z): Pt => iso(...standAt(i), z)
-const housePt = (i: number): Pt => iso(...inTile(i, 0.5, 0.17), TILE_Z + 14)
+const tilePt = (i: number, z = 0): Pt => flat(...standAt(i), z)
+const housePt = (i: number): Pt => flat(...inTile(i, 0.72, 0.5))
 
 /** So hai trạng thái liền nhau để biết cần diễn gì trên bàn */
 function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'joy' | 'sad'> } {
@@ -142,7 +137,7 @@ function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'j
   const diff = s.order.map((q) => [q, s.cash[q] - p.cash[q]] as const).filter(([, d]) => d !== 0)
   const gain = diff.filter(([, d]) => d > 0)
   const lose = diff.filter(([, d]) => d < 0)
-  const head = (q: number): Pt => tilePt(s.pos[q], TILE_Z + 26)
+  const head = (q: number): Pt => tilePt(s.pos[q], 26)
   for (const [q, d] of diff) {
     fx.push({ id: id('t' + q), k: 'text', at: [head(q)[0], head(q)[1] - 34], text: (d > 0 ? '+' : '') + d.toLocaleString('vi-VN'), c: d > 0 ? '#1C7A3E' : '#C2321F' })
     if (Math.abs(d) >= 60) mood[q] = d > 0 ? 'joy' : 'sad'
@@ -158,7 +153,7 @@ function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'j
   return { fx, mood }
 }
 
-export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follow, active }: Props) {
+export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follow, narrow, active }: Props) {
   const [fx, setFx] = useState<Fx[]>([])
   const [mood, setMood] = useState<Record<number, 'joy' | 'sad'>>({})
   const [calm] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -206,9 +201,9 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
   const cam = useRef({ x: VIEW.x, y: VIEW.y, w: VIEW.w })
   const live = s.order.filter((p) => !s.out[p])
 
-  const data = useRef({ s, mv, follow, active })
+  const data = useRef({ s, mv, follow, narrow, active })
   useEffect(() => {
-    data.current = { s, mv, follow, active }
+    data.current = { s, mv, follow, narrow, active }
   })
 
   useEffect(() => {
@@ -216,7 +211,7 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
     let last = ''
     const tick = () => {
       raf = requestAnimationFrame(tick)
-      const { s, mv, follow, active } = data.current
+      const { s, mv, follow, narrow, active } = data.current
       const now = getNow()
       const walking = mv.seat >= 0 && now < mv.at + moveMs(mv)
       const where: Record<number, [number, number, number]> = {}
@@ -233,8 +228,8 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
         const el = refs.current[p]
         const w = where[p]
         if (!el || !w) continue
-        const [x, y] = iso(w[0], w[1], TILE_Z + w[2])
-        const [, gy] = iso(w[0], w[1], TILE_Z)
+        const [x, y] = flat(w[0], w[1], w[2])
+        const [, gy] = flat(w[0], w[1])
         const tr = `translate(${x.toFixed(1)} ${y.toFixed(1)})`
         if (el.getAttribute('transform') !== tr) {
           el.setAttribute('transform', tr)
@@ -243,14 +238,16 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
       }
       // máy quay
       const f = where[active]
-      let to = { x: VIEW.x, y: VIEW.y, w: VIEW.w }
+      // điện thoại: khung cao hơn bàn cờ, chừa chỗ trên dưới cho nút
+      const ratio = Math.max(VIEW.h / VIEW.w, narrow ? PHONE_RATIO : 0)
+      let to = { x: VIEW.x, y: VIEW.y - (VIEW.w * ratio - VIEW.h) / 2, w: VIEW.w }
       if (follow && f) {
         const w = VIEW.w / 1.75
-        const h = VIEW.h / 1.75
-        const [x, y] = iso(f[0], f[1])
+        const h = w * ratio
+        const [x, y] = flat(f[0], f[1])
         to = {
           x: Math.min(VIEW.x + VIEW.w - w, Math.max(VIEW.x, x - w / 2)),
-          y: Math.min(VIEW.y + VIEW.h - h, Math.max(VIEW.y, y - h * 0.6)),
+          y: Math.min(VIEW.y + VIEW.h + 40 - h, Math.max(VIEW.y - 40, y - h * 0.6)),
           w,
         }
       }
@@ -259,7 +256,7 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
       c.x += (to.x - c.x) * k
       c.y += (to.y - c.y) * k
       c.w += (to.w - c.w) * k
-      const vb = `${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.w.toFixed(1)} ${((c.w * VIEW.h) / VIEW.w).toFixed(1)}`
+      const vb = `${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.w.toFixed(1)} ${(c.w * ratio).toFixed(1)}`
       if (vb !== last) {
         last = vb
         svg.current?.setAttribute('viewBox', vb)
@@ -270,55 +267,54 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
   }, [getNow])
 
   const ground = useMemo(() => {
-    const L: Pt = [0, SIDE], F: Pt = [SIDE, SIDE], R: Pt = [SIDE, 0]
-    const e = 0.14
-    const face = (a: Pt, b: Pt) => [iso(...a, 0), iso(...b, 0), iso(...b, -SLAB), iso(...a, -SLAB)].map((p) => p.join(',')).join(' ')
-    const l: Pt = [L[0] - e, L[1] + e], f: Pt = [F[0] + e, F[1] + e], r: Pt = [R[0] + e, R[1] - e]
+    const [x, y] = flat(0, 0)
+    const [w, h] = [COLS * CW, ROWS * CH]
     return (
       <g pointerEvents="none">
-        <polygon points={quad([[-e, -e], r, f, l], -SLAB - 16)} fill="rgba(20,70,90,.28)" />
-        <polygon points={face(l, f)} fill="#B9762F" />
-        <polygon points={face(f, r)} fill="#8F5820" />
-        <polygon points={quad([[-e, -e], r, f, l])} fill="#D79A4B" stroke="#8F5820" strokeWidth={1.5} />
-        <polygon points={quad([[DEEP, DEEP], [SIDE - DEEP, DEEP], [SIDE - DEEP, SIDE - DEEP], [DEEP, SIDE - DEEP]])} fill="#A9D66B" stroke="#6E9A32" strokeWidth={3} />
-        <Countryside />
-        <Life calm={calm} />
+        <rect x={x - 4} y={y + 14} width={w + 18} height={h + 24} rx={20} fill="rgba(20,70,90,.28)" />
+        <rect x={x - 8} y={y - 8} width={w + 16} height={h + 36} rx={18} fill="#8F5820" />
+        <rect x={x - 8} y={y - 8} width={w + 16} height={h + 16} rx={18} fill="#D79A4B" stroke="#8F5820" strokeWidth={1.5} />
+        <clipPath id="tp-mid">
+          <rect x={MID.x + 3} y={MID.y + 3} width={MID.w - 6} height={MID.h - 6} rx={14} />
+        </clipPath>
+        <g clipPath="url(#tp-mid)">
+          <rect x={MID.x} y={MID.y} width={MID.w} height={MID.h} fill="#A9D66B" />
+          <Countryside />
+          <Life calm={calm} />
+          <rect className="tl-shade" x={MID.x} y={MID.y} width={MID.w} height={MID.h} />
+          <Sky />
+        </g>
       </g>
     )
   }, [calm])
 
-  const order = useMemo(() => TILES.map((_, i) => i).sort((a, b) => iso(...inTile(a, 0.5, 0.5))[1] - iso(...inTile(b, 0.5, 0.5))[1]), [])
+  const order = useMemo(() => TILES.map((_, i) => i).sort((a, b) => cell(a)[1] - cell(b)[1]), [])
 
   return (
     <svg ref={svg} className="tp-map" viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} role="img" aria-label="Bàn cờ Tỉ Phú Xuyên Việt">
-      <Sea />
       {ground}
       {TILES.map((_, i) => (
-        <TileFace key={i} i={i} owner={s.own[i]} set={s.own[i] >= 0 && fullGroup(s, s.own[i], TILES[i].g)} pick={picks.has(i)} focus={focus === i} onTap={onTap} />
+        <TileFace key={i} i={i} owner={s.own[i]} rent={rentOf(s, i)} set={s.own[i] >= 0 && fullGroup(s, s.own[i], TILES[i].g)} pick={picks.has(i)} focus={focus === i} onTap={onTap} />
       ))}
       <g pointerEvents="none">
         {order.map((i) => {
-          const [ax, ay] = iso(...inTile(i, i === 14 ? 0.32 : i === 7 ? 0.6 : 0.5, i === 7 || i === 14 ? 0.27 : isCorner(i) ? 0.48 : sideOf(i) % 3 === 0 ? 0.56 : 0.46), TILE_Z)
-          const [hx, hy] = iso(...inTile(i, 0.5, 0.17), TILE_Z)
-          const house = s.own[i] >= 0 && (
-            <g transform={`translate(${hx} ${hy}) scale(.82)`}>
-              <g key={s.own[i] + '-' + s.lvl[i]} className="tp-rise">
-                <House lvl={TILES[i].k === 'land' ? s.lvl[i] : 0} seat={s.own[i]} />
-              </g>
-            </g>
-          )
-          const art = (
-            <g transform={`translate(${ax} ${ay}) scale(${isCorner(i) ? 1.15 : 0.8})`}>
-              <g className={MOTION[i]}>
-                <Landmark tile={i} />
-              </g>
-            </g>
-          )
-          // vật ở xa vẽ trước
+          const mine = s.own[i] >= 0
+          const [ax, ay] = flat(...inTile(i, mine ? 0.3 : 0.5, 0.55))
+          const [hx, hy] = flat(...inTile(i, 0.72, 0.51))
           return (
             <g key={i}>
-              {hy < ay ? house : art}
-              {hy < ay ? art : house}
+              <g transform={`translate(${ax} ${ay}) scale(${mine ? 0.66 : 0.8})`}>
+                <g className={MOTION[i]}>
+                  <Landmark tile={i} />
+                </g>
+              </g>
+              {mine && (
+                <g transform={`translate(${hx} ${hy}) scale(.56)`}>
+                  <g key={s.own[i] + '-' + s.lvl[i]} className="tp-rise">
+                    <House lvl={TILES[i].k === 'land' ? s.lvl[i] : 0} seat={s.own[i]} />
+                  </g>
+                </g>
+              )}
             </g>
           )
         })}
@@ -338,7 +334,6 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, onTap, follo
             )}
           </g>
         ))}
-        <rect className="tl-shade" x={VIEW.x * 3} y={-1000} width={VIEW.w * 3} height={2600} />
         {fx.map((f) => (
           <FxArt key={f.id} f={f} />
         ))}

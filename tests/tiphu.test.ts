@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BUS_FARE, LIMIT, REVIVE_CASH, SETS_TO_WIN, START_CASH, TiPhu, alive, bot, deadline, duelWinner, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
+  BUS_FARE, LIMIT, REVIVE_CASH, SALARY, SETS_TO_WIN, START_CASH, TiPhu, alive, bot, deadline, duelWinner, minBid, rentOf, result, setsOf, takePrice, waiting, worth,
   type TPAction, type TPState,
 } from '../src/games/tiphu/logic'
 import { BUS, N, TILES, groupTiles } from '../src/games/tiphu/map'
@@ -97,7 +97,7 @@ describe('Tỉ Phú Xuyên Việt', () => {
   it('không đi được khi chưa tới lượt hoặc sai pha', () => {
     const s = fresh()
     const other = s.order[1]
-    expect(TiPhu.apply(s, other, { t: 'roll', aim: 1, now: T }, rng(1))).toBeNull()
+    expect(TiPhu.apply(s, other, { t: 'roll', now: T }, rng(1))).toBeNull()
     expect(TiPhu.apply(s, s.cur, { t: 'yes', now: T }, rng(1))).toBeNull()
     expect(TiPhu.apply(s, s.cur, { t: 'tick', now: s.until - 1 }, rng(1))).toBeNull()
     expect(TiPhu.apply(s, 5, { t: 'guess', g: 1, now: T }, rng(1))).toBeNull()
@@ -171,14 +171,14 @@ describe('Tỉ Phú Xuyên Việt', () => {
     let a = must(s, q, { t: 'hand', h: 0, now: T })
     a = must(a, p, { t: 'hand', h: 0, now: T })
     expect(a.phase).toBe('debt')
-    expect(a.debt).toBe(1350)
+    expect(a.debt).toBe(720)
     while (a.phase === 'debt') a = must(a, p, { t: 'sell', tile: a.own[26] === p ? 26 : 1, now: T })
-    expect(a.cash[q]).toBe(START_CASH + 1350)
+    expect(a.cash[q]).toBe(START_CASH + 720)
     // hết giờ thì tự bán
     let b = must(s, s.cur, { t: 'tick', now: s.until })
     expect(b.phase).toBe('debt')
     b = must(b, p, { t: 'tick', now: b.until })
-    expect(b.cash[q]).toBe(START_CASH + 1350)
+    expect(b.cash[q]).toBe(START_CASH + 720)
     s.own[26] = -1
     s.lvl[26] = 0
     s.cash[p] = 50
@@ -197,7 +197,7 @@ describe('Tỉ Phú Xuyên Việt', () => {
     s.luck[q] = 2
     let hit = false
     for (let k = 0; k < 60 && !hit; k++) {
-      const a = must(must(s, q, { t: 'guess', g: 3, now: T }), s.cur, { t: 'roll', aim: 2, now: T }, rng(k))
+      const a = must(must(s, q, { t: 'guess', g: 3, now: T }), s.cur, { t: 'roll', now: T }, rng(k))
       if (a.dice[0] + a.dice[1] <= 7) {
         expect(a.out[q]).toBe(true)
         continue
@@ -238,17 +238,25 @@ describe('Tỉ Phú Xuyên Việt', () => {
     expect(TiPhu.apply(s, 5, { t: 'emote', e: 1, now: T }, rng(1))).toBeNull()
   })
 
-  it('lực lắc làm nghiêng xúc xắc nhưng không chắc chắn', () => {
+  it('xúc xắc ngẫu nhiên đều, người chơi không can thiệp được', () => {
     const r = rng(9)
-    const mean = [0, 1, 2].map((aim) => {
-      let t = 0
-      for (let k = 0; k < 2000; k++) {
-        const d = TiPhu.apply(fresh(), fresh().cur, { t: 'roll', aim, now: T }, r)!.dice
-        t += d[0] + d[1]
-      }
-      return t / 2000
-    })
-    expect(mean[0]).toBeLessThan(6.2)
-    expect(mean[2]).toBeGreaterThan(7.8)
+    const seen = Array(13).fill(0)
+    for (let k = 0; k < 6000; k++) {
+      const [a, b] = TiPhu.apply(fresh(), fresh().cur, { t: 'roll', aim: 2, now: T } as TPAction, r)!.dice
+      seen[a + b]++
+    }
+    for (let sum = 2; sum <= 12; sum++) expect(Math.abs(seen[sum] / 6000 - (6 - Math.abs(7 - sum)) / 36)).toBeLessThan(0.02)
+  })
+
+  it('đi xe chạy theo chiều bàn cờ, qua Xuất Phát có lương; bay thì không', () => {
+    const s = at('bus', BUS)
+    const p = s.cur
+    const a = must(s, p, { t: 'go', tile: 10, now: T })
+    expect(a.cash[p]).toBe(START_CASH - BUS_FARE + SALARY)
+    expect([a.mv.dir, a.mv.to]).toEqual([1, 10])
+    const fly = at('bus', 16)
+    const b = must(fly, p, { t: 'go', tile: 10, now: T })
+    expect(b.cash[p]).toBe(START_CASH)
+    expect(b.mv.dir).toBe(0)
   })
 })
