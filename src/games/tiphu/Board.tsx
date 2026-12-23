@@ -5,7 +5,7 @@ import { Dice } from '../../Dice'
 import { sfx } from '../../sound'
 import type { BoardProps } from '../types'
 import { Avatar, Landmark, SEAT_COLORS } from './Art'
-import { BoardMap } from './BoardMap'
+import { BoardView } from './BoardView'
 import {
   BAIL, byRoad, CARD_MS, DICE_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, rentWhy, result, sellPrice, setsOf, stallRents, stepMs, tilesOf,
   takePrice, waiting, worth, type TPAction, type TPState,
@@ -148,7 +148,6 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   const me = s.order.includes(mySeat) ? mySeat : -1
   const act = (a: Act) => onAction({ ...a, now: getNow() } as TPAction)
   const [deed, setDeed] = useState(-1)
-  const [zoom, setZoom] = useState(true)
   const [narrow, setNarrow] = useState(() => window.innerWidth <= 700)
   const [mode, setMode] = useState<{ build: boolean; seq: number }>({ build: false, seq: -1 })
   useEffect(() => {
@@ -418,16 +417,11 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       </div>
 
       <div className="tp-stage">
-        <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} look={showDeed >= 0 ? showDeed : focus} goal={over || s.phase === 'over' ? -1 : s.mv.seat === s.cur ? s.mv.to : s.pos[s.cur]} onTap={onTap} follow={narrow && zoom && !picks.size && !over} narrow={narrow} active={s.cur} />
+        <BoardView s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} look={showDeed >= 0 ? showDeed : focus} goal={over || s.phase === 'over' ? -1 : s.mv.seat === s.cur ? s.mv.to : s.pos[s.cur]} onTap={onTap} narrow={narrow} active={s.cur} whole={picks.size > 0 || over} />
         <div className="tp-round">
           Vòng <b>{v.round}</b>/{v.rounds} · Hũ <b>{xu(v.pot)}</b>
           {isRush(v) && !over && <em>🔥 Cao điểm, thuê ×2</em>}
         </div>
-        {narrow && !picks.size && !over && (
-          <button className="tp-zoom" onClick={() => setZoom(!zoom)}>
-            {zoom ? 'Xem cả bàn' : 'Bám theo quân'}
-          </button>
-        )}
         <div className={'tp-dice' + (getNow() < s.rollAt + 1700 ? ' roll' : '')}>
           <Dice value={s.dice[0]} seq={s.rollSeq} color={SEAT_COLORS[s.cur]} size={narrow ? 34 : 50} bonus={false} />
           <Dice value={s.dice[1]} seq={s.rollSeq} color={SEAT_COLORS[s.cur]} size={narrow ? 34 : 50} bonus={false} />

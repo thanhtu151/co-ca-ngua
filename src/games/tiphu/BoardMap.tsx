@@ -2,9 +2,11 @@
 // Cố ý ít chi tiết: ô chỉ có tên và giá, giữa bàn để trống cho xúc xắc và thông báo, chỉ thứ đang diễn ra mới chuyển động.
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { House, Landmark, SEAT_COLORS, Token } from './Art'
-import { CH, COLS, CW, MID, ROWS, VIEW, cell, flat, inTile, standAt, stepTile, type Pt } from './geo'
-import { EMOTES, JUMP_MS, fullGroup, rentOf, stepMs, type Move, type TPState } from './logic'
+import { CH, COLS, CW, MID, ROWS, VIEW, cell, flat, inTile, type Pt } from './geo'
+import type { BoardCam } from './camera'
+import { EMOTES, fullGroup, rentOf } from './logic'
 import { N, groupTiles, worldOf } from './map'
+import { placeTokens, useFx, type Fx, type MapProps } from './motion'
 import './life.css'
 
 const BUYABLE = '#FFF6E0'
@@ -41,23 +43,6 @@ const TileFace = memo(function TileFace({ map, i, owner, rent, pick, focus, mate
   )
 })
 
-interface Props {
-  s: TPState // trạng thái đang hiển thị
-  mv: Move
-  emo: number[]
-  emoAt: number[]
-  getNow: () => number
-  picks: Set<number>
-  focus: number // ô cần chú ý: đang hỏi mua, đấu giá...
-  look: number // ô đang xem giấy tờ, viền nhạt ô cùng vùng
-  goal: number // ô quân đang tới hoặc đang đứng ở lượt này
-  onTap: (i: number) => void
-  /** true: khung hình thu gần và bám theo quân */
-  follow: boolean
-  narrow: boolean
-  active: number
-}
-
 /** Nền giữa bàn: một màu êm với một mảng đồi, phố hoặc hành tinh ở mép dưới */
 const SCENE = [
   { ground: '#D5E8BD', shade: '#C3DBA6', hills: 'M-373 483V430Q-290 360 -200 425Q-110 330 0 420Q110 360 200 430Q290 380 373 440V483Q373 497 359 497H-359Q-373 497 -373 483Z' },
@@ -65,48 +50,17 @@ const SCENE = [
   { ground: '#3B3A6B', shade: '#4A4A80', hills: 'M-373 483V470Q0 340 373 470V483Q373 497 359 497H-359Q-373 497 -373 483Z' },
 ]
 const PHONE_RATIO = 0.85
-const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)
-
-/** Vị trí quân lúc `now`: [x, y, độ cao] */
-function walkAt(mv: Move, now: number): [number, number, number] {
-  const dt = Math.max(0, now - mv.at)
-  if (mv.dir === 0) {
-    const k = Math.min(1, dt / JUMP_MS)
-    const a = standAt(mv.from), b = standAt(mv.to)
-    const e = ease(k)
-    return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, Math.sin(Math.PI * k) * 130]
-  }
-  const total = mv.dir > 0 ? (mv.to - mv.from + N) % N : (mv.from - mv.to + N) % N
-  const f = Math.min(total, dt / stepMs(total))
-  const i = Math.floor(f)
-  const k = f - i
-  const a = standAt(stepTile(mv.from, mv.dir, i)), b = standAt(stepTile(mv.from, mv.dir, Math.min(total, i + 1)))
-  const e = ease(k)
-  return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, Math.sin(Math.PI * k) * 20]
-}
-function moveMs(mv: Move) {
-  const n = mv.dir > 0 ? (mv.to - mv.from + N) % N : (mv.from - mv.to + N) % N
-  return mv.dir === 0 ? JUMP_MS : n * stepMs(n)
-}
-
-interface Fx {
-  id: string
-  k: 'coins' | 'burst' | 'poof' | 'land' | 'text'
-  at: Pt // điểm trên màn hình
-  to?: Pt
-  c?: string
-  n?: number
-  text?: string
-}
 const spread = (n: number, r: number) => Array.from({ length: n }, (_, i) => [Math.cos((i / n) * 6.283) * r, Math.sin((i / n) * 6.283) * r * 0.65 - 12] as Pt)
 const vars = (d: Pt, delay = 0) => ({ ['--dx']: `${d[0].toFixed(1)}px`, ['--dy']: `${d[1].toFixed(1)}px`, animationDelay: `${delay}s` }) as CSSProperties
 
 const FxArt = memo(function FxArt({ f }: { f: Fx }) {
+  const at = flat(...f.at)
+  const to = f.to && flat(...f.to)
   return (
-    <g transform={`translate(${f.at[0].toFixed(1)} ${f.at[1].toFixed(1)})`}>
-      {f.k === 'coins' && f.to &&
+    <g transform={`translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})`}>
+      {f.k === 'coins' && to &&
         Array.from({ length: f.n ?? 6 }, (_, i) => (
-          <g key={i} className="tl-coin" style={vars([f.to![0] - f.at[0] + ((i * 7) % 13) - 6, f.to![1] - f.at[1] + ((i * 5) % 9) - 4], i * 0.07)}>
+          <g key={i} className="tl-coin" style={vars([to[0] - at[0] + ((i * 7) % 13) - 6, to[1] - at[1] + ((i * 5) % 9) - 4], i * 0.07)}>
             <circle r={8} fill="#FFD54A" stroke="#A86F0C" strokeWidth={2} />
             <path d="M0 -4L4 0L0 4L-4 0Z" fill="#F2A81D" />
           </g>
@@ -122,42 +76,9 @@ const FxArt = memo(function FxArt({ f }: { f: Fx }) {
   )
 })
 
-const tilePt = (i: number, z = 0): Pt => flat(...standAt(i), z)
-const housePt = (i: number): Pt => flat(...inTile(i, 0.72, 0.5))
-
-/** So hai trạng thái liền nhau để biết cần diễn gì trên bàn */
-function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<number, 'joy' | 'sad'> } {
-  const fx: Fx[] = []
-  const mood: Record<number, 'joy' | 'sad'> = {}
-  const id = (x: string | number) => s.seq + ':' + x
-  s.own.forEach((o, i) => {
-    if (o >= 0 && o !== p.own[i]) fx.push({ id: id('b' + i), k: 'burst', at: housePt(i), c: SEAT_COLORS[o] })
-    else if (s.lvl[i] !== p.lvl[i] || (o < 0 && p.own[i] >= 0)) fx.push({ id: id('d' + i), k: 'poof', at: housePt(i) })
-  })
-  const diff = s.order.map((q) => [q, s.cash[q] - p.cash[q]] as const).filter(([, d]) => d !== 0)
-  const gain = diff.filter(([, d]) => d > 0)
-  const lose = diff.filter(([, d]) => d < 0)
-  const head = (q: number): Pt => tilePt(s.pos[q], 26)
-  for (const [q, d] of diff) {
-    fx.push({ id: id('t' + q), k: 'text', at: [head(q)[0], head(q)[1] - 34], text: (d > 0 ? '+' : '') + d.toLocaleString('vi-VN'), c: d > 0 ? '#1C7A3E' : '#C2321F' })
-    if (Math.abs(d) >= 60) mood[q] = d > 0 ? 'joy' : 'sad'
-  }
-  const coins = (d: number) => Math.min(7, 2 + Math.round(Math.abs(d) / 60))
-  // tiền chạy giữa hai người, từ trên trời rơi xuống, hoặc bỏ vào ô đất
-  if (gain.length && lose.length)
-    for (const [a, da] of lose) for (const [b, db] of gain) fx.push({ id: id(`c${a}-${b}`), k: 'coins', at: head(a), to: head(b), n: coins(Math.min(-da, db)) })
-  else {
-    for (const [b, d] of gain) fx.push({ id: id('g' + b), k: 'coins', at: [head(b)[0], head(b)[1] - 110], to: head(b), n: coins(d) })
-    for (const [a, d] of lose) fx.push({ id: id('l' + a), k: 'coins', at: head(a), to: s.tile >= 0 ? housePt(s.tile) : tilePt(s.pos[a]), n: coins(d) })
-  }
-  return { fx, mood }
-}
-
-export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, onTap, follow, narrow, active }: Props) {
+export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, onTap, narrow, active, cam: view }: MapProps & { cam: BoardCam }) {
   const [fx, setFx] = useState<Fx[]>([])
   const [mood, setMood] = useState<Record<number, 'joy' | 'sad'>>({})
-  const [calm] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const seen = useRef(s)
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
   useEffect(() => {
     const all = timers.current
@@ -170,40 +91,27 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, 
     }, ms)
     timers.current.add(t)
   }
-  const play = (list: Fx[]) => {
-    if (!list.length || document.hidden) return
-    setFx((f) => [...f.slice(-24), ...list])
-    later(() => setFx((f) => f.filter((x) => !list.includes(x))), 2300)
-  }
-  useEffect(() => {
-    const p = seen.current
-    seen.current = s
-    // người mới vào hoặc ván mới thì không diễn lại
-    if (p === s || calm || s.seq <= p.seq || s.seq - p.seq > 12) return
-    const h = happenings(p, s)
-    play(h.fx)
-    if (Object.keys(h.mood).length) {
-      setMood(h.mood)
-      later(() => setMood((m) => (m === h.mood ? {} : m)), 1500)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s, calm])
-  // quân đáp xuống ô cuối
-  const mvKey = mv.seq + ':' + mv.at
-  useEffect(() => {
-    const wait = mv.at + moveMs(mv) - getNow()
-    if (mv.seat < 0 || wait <= 0 || calm) return
-    later(() => play([{ id: 'land' + mvKey, k: 'land', at: tilePt(mv.to), c: SEAT_COLORS[mv.seat] }]), wait)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mvKey])
+  useFx(
+    s,
+    mv,
+    getNow,
+    (list) => {
+      setFx((f) => [...f.slice(-24), ...list])
+      later(() => setFx((f) => f.filter((x) => !list.includes(x))), 2300)
+    },
+    (m) => {
+      setMood(m)
+      later(() => setMood((x) => (x === m ? {} : x)), 1500)
+    },
+  )
   const svg = useRef<SVGSVGElement>(null)
   const refs = useRef<Record<number, SVGGElement | null>>({})
   const cam = useRef({ x: VIEW.x, y: VIEW.y, w: VIEW.w })
   const live = s.order.filter((p) => !s.out[p])
 
-  const data = useRef({ s, mv, follow, narrow, active })
+  const data = useRef({ s, mv, narrow, active })
   useEffect(() => {
-    data.current = { s, mv, follow, narrow, active }
+    data.current = { s, mv, narrow, active }
   })
 
   useEffect(() => {
@@ -211,19 +119,10 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, 
     let last = ''
     const tick = () => {
       raf = requestAnimationFrame(tick)
-      const { s, mv, follow, narrow, active } = data.current
+      const { s, mv, narrow, active } = data.current
       const now = getNow()
-      const walking = mv.seat >= 0 && now < mv.at + moveMs(mv)
-      const where: Record<number, [number, number, number]> = {}
-      const crowd: Record<number, number[]> = {}
+      const where = placeTokens(s, mv, now)
       const seats = s.order.filter((p) => !s.out[p])
-      for (const p of seats) if (!(walking && p === mv.seat)) (crowd[p === mv.seat ? mv.to : s.pos[p]] ??= []).push(p)
-      for (const [tile, list] of Object.entries(crowd))
-        list.forEach((p, k) => {
-          const [x, y] = standAt(Number(tile), k, list.length)
-          where[p] = [x, y, 0]
-        })
-      if (walking) where[mv.seat] = walkAt(mv, now)
       for (const p of seats) {
         const el = refs.current[p]
         const w = where[p]
@@ -240,19 +139,15 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, 
       const f = where[active]
       // điện thoại: khung cao hơn bàn cờ, chừa chỗ trên dưới cho nút
       const ratio = Math.max(VIEW.h / VIEW.w, narrow ? PHONE_RATIO : 0)
-      let to = { x: VIEW.x, y: VIEW.y - (VIEW.w * ratio - VIEW.h) / 2, w: VIEW.w }
-      if (follow && f) {
-        const w = VIEW.w / 1.75
-        const h = w * ratio
-        const [x, y] = flat(f[0], f[1])
-        to = {
-          x: Math.min(VIEW.x + VIEW.w - w, Math.max(VIEW.x, x - w / 2)),
-          y: Math.min(VIEW.y + VIEW.h + 40 - h, Math.max(VIEW.y - 40, y - h * 0.6)),
-          w,
-        }
-      }
+      const v = view.aim(f)
+      const w = VIEW.w / v.k
+      const h = w * ratio
+      const [fx0, fy0] = flat(v.x, v.y)
+      const to = v.k === 1 ? { x: VIEW.x, y: VIEW.y - (h - VIEW.h) / 2, w } : { x: fx0 - w / 2, y: fy0 - h / 2, w }
+      const px = Math.min(svg.current?.clientWidth || 1, (svg.current?.clientHeight || 1) / ratio)
+      view.sees(w / CW / px, w / CH / px, v.k, px, px * ratio)
       const c = cam.current
-      const k = 0.1
+      const k = view.held ? 0.6 : 0.12
       c.x += (to.x - c.x) * k
       c.y += (to.y - c.y) * k
       c.w += (to.w - c.w) * k
@@ -264,7 +159,7 @@ export function BoardMap({ s, mv, emo, emoAt, getNow, picks, focus, look, goal, 
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [getNow])
+  }, [getNow, view])
 
   const map = s.map
   const ground = useMemo(() => {
