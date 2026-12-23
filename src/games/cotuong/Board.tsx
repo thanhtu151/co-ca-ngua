@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Confetti } from '../../Confetti'
-import { isMuted, setMuted, sfx } from '../../sound'
+import { setMuted, sfx, useMuted } from '../../sound'
 import { getItem, setItem } from '../../storage'
 import type { BoardProps } from '../types'
 import { Field, unitsOf } from './Field'
@@ -59,7 +59,7 @@ export function CoTuongBoard({
   const me = sideOfSeat(s, mySeat)
   const view: Side = me === 1 ? 1 : 0
   const [look, setLook] = useState<Look>(() => (getItem(LOOK_KEY) === 'hinh' ? 'hinh' : 'han'))
-  const [mute, setMute] = useState(isMuted())
+  const mute = useMuted()
   const [hint, setHint] = useState<{ text: string; id: number } | null>(null)
   const [shout, setShout] = useState<{ text: string; id: number } | null>(null)
   const [sure, setSure] = useState(false)
@@ -414,10 +414,7 @@ export function CoTuongBoard({
             setLook(n)
             setItem(LOOK_KEY, n)
           }}>{look === 'han' ? 'Đổi sang quân hình vẽ' : 'Đổi sang quân chữ Hán'}</button>
-          <button className="btn xs ghost" onClick={() => {
-            setMuted(!mute)
-            setMute(!mute)
-          }}>{mute ? '🔇 Bật tiếng' : '🔊 Tắt tiếng'}</button>
+          <button className="btn xs ghost" onClick={() => setMuted(!mute)}>{mute ? '🔇 Bật tiếng' : '🔊 Tắt tiếng'}</button>
         </div>
         {s.minutes > 0 && !s.over && <p className="ct-foot">Mỗi bên {s.minutes} phút, mỗi nước tối đa {perMoveMs(s.minutes) / 60_000} phút.</p>}
       </div>

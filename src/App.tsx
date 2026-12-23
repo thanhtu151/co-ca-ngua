@@ -30,6 +30,8 @@ import { webglAvailable } from './board3d/webgl'
 const Board3D = lazy(() => import('./Board3D').then((m) => ({ default: m.Board3D })))
 import { Confetti } from './Confetti'
 import { COLORS } from './theme'
+import { MusicButton } from './MusicButton'
+import { setMusicPlace } from './music'
 import { ThemeButton } from './ThemeButton'
 import { connectLocal, connectOnline, createOnlineRoom, ensureAuth, friendlyError, getDb, onlineEnabled, CHAT_MAX, type ChatMsg, type Reaction, type RoomConn } from './net/store'
 import { AWAY_MS, isPureBot, toHuman, toMachine } from './net/life'
@@ -38,7 +40,7 @@ import { useIdle } from './net/useIdle'
 import { matcher, type Matcher } from './net/match'
 import { addBots, dropBots, useMatch } from './net/useMatch'
 import { MatchBox, OpenDoor, QuickButton } from './hub/MatchBox'
-import { isMuted, setMuted, sfx } from './sound'
+import { setMuted, sfx, useMuted } from './sound'
 import { GameStrip } from './hub/GameStrip'
 
 function getId() {
@@ -208,6 +210,7 @@ function Home(props: {
   return (
     <div className="home">
       <Bunting />
+      <MusicButton corner />
       <ThemeButton corner />
       <div className="home-card">
         <div className="mascots">
@@ -295,7 +298,12 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
   const [present, setPresent] = useState<Set<string>>(new Set())
   const [now, setNow] = useState(conn.now())
   const [floats, setFloats] = useState<FloatR[]>([])
-  const [muted, setMutedState] = useState(isMuted())
+  const muted = useMuted()
+  const inPlay = room?.status === 'playing'
+  useEffect(() => {
+    setMusicPlace(inPlay ? 'play' : 'lobby')
+    return () => setMusicPlace('lobby')
+  }, [inPlay])
   const [copied, setCopied] = useState(false)
   const boardRef = useRef<HTMLElement>(null)
   const [confirmEnd, setConfirmEnd] = useState(false)
@@ -683,6 +691,7 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
           )}
         </div>
         <div className="tools">
+          <MusicButton />
           <ThemeButton />
           {webglAvailable() && (
             <button
@@ -700,7 +709,6 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
           className="btn ghost sm"
           onClick={() => {
             setMuted(!muted)
-            setMutedState(!muted)
           }}
           title="Âm thanh"
         >

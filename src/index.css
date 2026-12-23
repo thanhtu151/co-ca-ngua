@@ -418,11 +418,23 @@ body {
 
 .theme-btn { line-height: 1; min-width: 40px; }
 .theme-btn.corner { position: absolute; top: 34px; right: 14px; z-index: 5; min-width: 44px; min-height: 44px; font-size: 1.15rem; }
+.music-btn { line-height: 1; min-width: 40px; }
+.music-btn span { position: relative; display: inline-block; }
+.music-btn.off span { opacity: 0.55; }
+.music-btn.off span::after { content: ''; position: absolute; left: -10%; right: -10%; top: 46%; height: 2.5px; border-radius: 2px; background: currentColor; transform: rotate(-45deg); }
+.music-btn.corner { position: absolute; top: 34px; right: 66px; z-index: 5; min-width: 44px; min-height: 44px; font-size: 1.15rem; }
 .home { position: relative; }
 @media (max-width: 600px) {
   .home:has(> .theme-btn) { padding-top: 84px; }
   /* phòng chờ: tên game xuống dòng dưới cho đủ chỗ; lúc đang chơi thì nhường chỗ cho bàn chơi, ẩn nút */
   .gh-room:has(.gh-lobby) .topbar { flex-wrap: wrap; }
   .gh-room:has(.gh-lobby) .topbar .title { order: 3; flex: 1 0 100%; }
-  .gh-room:has(.gh-play) .theme-btn { display: none; }
+  .gh-room:has(.gh-play) .theme-btn, .room .topbar .theme-btn, .gh-room:has(.gh-play) .code-label { display: none; }
+  /* có thêm nút nhạc: nút không bị bóp hay đẩy ra ngoài màn hình */
+  .topbar { padding-inline: 8px; }
+  .topbar .title { flex: 1 1 0; min-width: 0; gap: 4px; }
+  .topbar .tools { flex: none; gap: 5px; }
+  .topbar .btn { flex: none; white-space: nowrap; }
+  .topbar .tools .btn { padding-inline: 8px; }
+  .topbar .music-btn { min-width: 36px; }
 }

@@ -14,6 +14,8 @@ import { botWait as oqWait, oanquan, type OQAction, type OQState } from '../game
 import { OanQuanBoard } from '../games/oanquan/Board'
 import { HoMot, HoMotBoard, botWait as hmWait, type HMAction, type HMState } from '../games/homot'
 import { VD_USED_MAX, VeDoan, VeDoanBoard, botMove, deadline, inkOf, useBotArtist, normalizeStroke, strokeKey, type Stroke, type VDAction, type VDState } from '../games/vedoan'
+import { MusicButton } from '../MusicButton'
+import { setMusicPlace } from '../music'
 import { ThemeButton } from '../ThemeButton'
 import type { GameInfo } from './games'
 import { GameStrip } from './GameStrip'
@@ -713,6 +715,7 @@ function GameHome(props: {
   return (
     <div className="home gh-home" style={{ ['--gc' as string]: info.color }}>
       <Bunting />
+      {info.kind !== 'doannhac' && <MusicButton corner />}
       <ThemeButton corner />
       <div className="home-card">
         <div className="gh-hero" aria-hidden>
@@ -841,6 +844,13 @@ function GameRoomView({
     return () => clearTimeout(t)
   }, [pop])
   useEffect(() => (kind === 'vedoan' ? conn.onStrokes(setRawStrokes) : undefined), [conn, kind])
+
+  // nhạc nền nhỏ lại lúc chơi; Cướp Cờ nghe gọi số, Năm Mười nghe tiếng khúc khích nên nhỏ hơn nữa
+  const inPlay = room?.status === 'playing'
+  useEffect(() => {
+    setMusicPlace(kind === 'doannhac' ? 'off' : !inPlay ? 'lobby' : kind === 'cuopco' || kind === 'nammuoi' ? 'soft' : 'play')
+    return () => setMusicPlace('lobby')
+  }, [kind, inPlay])
 
   // giữ nguyên mảng khi danh sách không đổi, vì bàn chơi dùng nó trong vòng lặp hoạt cảnh
   const absentKey = room ? room.seats.flatMap((s, i) => (s && !s.bot && !present.has(s.id) ? [i] : [])).join() : ''
@@ -1438,10 +1448,11 @@ function GameRoomView({
             {info.emoji} {info.name}
           </h1>
           <span className="code">
-            Mã phòng <b>{code}</b>
+            <span className="code-label">Mã phòng </span><b>{code}</b>
           </span>
         </div>
         <div className="tools">
+          {kind !== 'doannhac' && <MusicButton />}
           <ThemeButton />
           <button
             className="btn sm"
