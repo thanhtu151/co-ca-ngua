@@ -49,7 +49,7 @@ export function moveMs(mv: Move) {
 
 export interface Fx {
   id: string
-  k: 'coins' | 'burst' | 'poof' | 'land' | 'text'
+  k: 'coins' | 'burst' | 'build' | 'poof' | 'land' | 'text'
   at: Spot3
   to?: Spot3
   c?: string
@@ -66,8 +66,10 @@ export function happenings(p: TPState, s: TPState): { fx: Fx[]; mood: Record<num
   const id = (x: string | number) => s.seq + ':' + x
   s.own.forEach((o, i) => {
     if (o >= 0 && o !== p.own[i]) fx.push({ id: id('b' + i), k: 'burst', at: housePt(i), c: SEAT_COLORS[o] })
+    else if (o >= 0 && s.lvl[i] > p.lvl[i]) fx.push({ id: id('u' + i), k: 'build', at: housePt(i), c: SEAT_COLORS[o] })
     else if (s.lvl[i] !== p.lvl[i] || (o < 0 && p.own[i] >= 0)) fx.push({ id: id('d' + i), k: 'poof', at: housePt(i) })
   })
+  for (const q of s.order) if (s.out[q] && !p.out[q]) fx.push({ id: id('x' + q), k: 'poof', at: tilePt(p.pos[q]) })
   const diff = s.order.map((q) => [q, s.cash[q] - p.cash[q]] as const).filter(([, d]) => d !== 0)
   const gain = diff.filter(([, d]) => d > 0)
   const lose = diff.filter(([, d]) => d < 0)

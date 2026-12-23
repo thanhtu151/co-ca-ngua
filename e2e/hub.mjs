@@ -2335,8 +2335,11 @@ async function playRich() {
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   // máy A bắt đầu ở bàn 3D: phóng bằng con lăn, bấm trúng ô, về cả bàn, rồi cả ba sang bàn phẳng
   await A.waitForSelector('.tp-view[data-dim="3d"] canvas', { timeout: 15000 })
+  await A.waitForSelector('.tp-view[data-cam="follow"]', { timeout: 3000 }) // mặc định nhìn gần, bấm bản đồ nhỏ thì về cả bàn
+  await A.click('.tp-mini')
+  await A.waitForSelector('.tp-view[data-cam="full"]', { timeout: 3000 })
   const box = await A.locator('.tp-view').boundingBox()
-  await sleep(600)
+  await sleep(2500)
   await A.mouse.click(box.x + box.width * 0.06, box.y + box.height * 0.8)
   assert(await A.waitForSelector('.tp-deed', { timeout: 4000 }), 'tỉ phú: bấm ô trên bàn 3D ra giấy tờ')
   await A.click('.tp-x')

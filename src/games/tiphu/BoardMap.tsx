@@ -65,7 +65,7 @@ const FxArt = memo(function FxArt({ f }: { f: Fx }) {
             <path d="M0 -4L4 0L0 4L-4 0Z" fill="#F2A81D" />
           </g>
         ))}
-      {f.k === 'burst' &&
+      {(f.k === 'burst' || f.k === 'build') &&
         spread(12, 52).map((d, i) => (
           <path key={i} className="tl-spark" style={vars(d)} d="M0 -8L2.4 -2.4L8 0L2.4 2.4L0 8L-2.4 2.4L-8 0L-2.4 -2.4Z" fill={i % 3 === 0 ? '#fff' : i % 3 === 1 ? '#FFD54A' : f.c} stroke="#3a2a14" strokeWidth={0.8} />
         ))}

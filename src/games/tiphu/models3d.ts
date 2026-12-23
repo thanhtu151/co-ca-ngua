@@ -1,6 +1,7 @@
 // Khối dựng bàn cờ Tỉ Phú 3D: địa danh, nhà, quân cờ. Mỗi hình gộp thành một lưới tô màu theo đỉnh, không phải tải ảnh nào.
 // Mỗi hình vẽ trong khung ngang 1, cao tới khoảng 1; chỗ đặt lên bàn mới thu nhỏ.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { addFace, addHead } from '../../look/head3d'
 import { Kit, type V3 } from '../../look/kit3d'
 import { lookOf } from '../../look/look'
@@ -385,12 +386,41 @@ export function token(seat: number) {
 
 export const coin = () => new Kit().add(new THREE.CylinderGeometry(0.1, 0.1, 0.035, 18), '#ffd54a', { ink: 0.01 }).build()
 
-/** Vài món đồ đặt sát mép trong bàn cho có không khí, giữa bàn để trống */
-export function scenery(map: number) {
-  const s = new Set3(1)
-  const spots: [number, number, number][] = [[-3.4, -1.45, 0.62], [-2.95, -1.6, 0.46], [3.4, -1.5, 0.56], [2.95, -1.62, 0.42], [-3.5, 1.45, 0.5]]
-  if (map === 0) spots.forEach(([x, z, h]) => tree(s, x, z, h, h > 0.5 ? '#4f9f5e' : '#69b36f'))
-  else if (map === 1) spots.forEach(([x, z, h], i) => tower(s, x, z, 0.32, h * 1.25, ['#a9c3d6', '#e8c9a4', '#c3b6d6', '#b9d3b4', '#e3b7a8'][i]))
-  else spots.forEach(([x, z, h], i) => s.ball(['#d98a62', '#8fb7e8', '#e5c27a', '#b79bdf', '#7fc4b4'][i], [x, h * 0.55, z], h * 0.38))
-  return s.kit.build()
+type Plate = [color: string, points: [number, number][]]
+/** Cảnh giữa bàn của từng bản đồ: vài mảng nền và vài địa danh phóng to. Chừa nửa dưới cho xúc xắc và thông báo */
+const DIORAMA: { plates: Plate[]; marks: [name: string, x: number, z: number, size: number][] }[] = [
+  {
+    plates: [
+      ['#8fc75f', [[-3.85, -1.85], [-1.6, -1.85], [-1.4, -1.1], [-2.6, -0.7], [-3.85, -0.95]]],
+      ['#5cc3ea', [[-3.95, 0.2], [-2.6, 0.55], [-1.2, 0.1], [0.3, 0.55], [2, 0.2], [3.95, 0.7], [3.95, 0.1], [2.1, -0.35], [0.4, 0], [-1.2, -0.45], [-2.6, -0.1], [-3.95, -0.5]]],
+      ['#f4e2a8', [[2.4, 0.95], [3.85, 1], [3.85, 1.85], [1.9, 1.85]]],
+    ],
+    marks: [['Sa Pa', -3.15, -0.95, 2.3], ['Ninh Bình', -1.75, -1.05, 1.8], ['Huế', 0, -0.95, 2.3], ['Hà Nội', 1.65, -0.95, 1.9], ['Đà Lạt', 3.2, -0.95, 2], ['Đà Nẵng', 1.2, 0.3, 3], ['Hạ Long', -2.7, 0.35, 1.9], ['Vũng Tàu', 3.3, 1.35, 1.8], ['Hội An', -3.2, 1.45, 2]],
+  },
+  {
+    plates: [
+      ['#b9d98a', [[-3.8, 0.75], [-2.2, 0.7], [-2, 1.8], [-3.8, 1.85]]],
+      ['#5cb8dc', [[-3.95, 0.35], [-1.8, 0.15], [0.4, 0.5], [2.2, 0.1], [3.95, 0.4], [3.95, -0.25], [2.1, -0.45], [0.4, -0.1], [-1.8, -0.45], [-3.95, -0.2]]],
+    ],
+    marks: [['Nhà Hát', -3.05, -0.95, 2.1], ['Bưu Điện', -1.35, -0.95, 2.1], ['Bến Thành', 0.45, -0.95, 2.1], ['Nam Sài Gòn', 1.95, -1, 1.9], ['Thủ Thiêm', 3.2, -0.95, 2.1], ['Cầu Ba Son', 1.3, 0.2, 2.9], ['Bạch Đằng', -2.3, 0.2, 2], ['Đầm Sen', -3.05, 1.45, 2], ['Bình Quới', 3.3, 1.45, 1.8]],
+  },
+  {
+    plates: [
+      ['#4b4a86', [[-2.6, -0.1], [-1.2, -1.2], [1.2, -1.2], [2.6, -0.1], [1.2, 0.9], [-1.2, 0.9]]],
+      ['#5e5ca3', [[-1.7, -0.1], [-0.8, -0.8], [0.8, -0.8], [1.7, -0.1], [0.8, 0.55], [-0.8, 0.55]]],
+    ],
+    marks: [['Sao Thổ', 0, -0.45, 2.6], ['Trái Đất', -2.6, -0.95, 1.9], ['Sao Hỏa', 2.35, -1.05, 1.5], ['Mặt Trăng', -3.5, -0.2, 1.1], ['Ngân Hà', 3.2, 0.1, 2], ['Sao Chổi', -3.1, 1.4, 1.9], ['Bắc Đẩu', 3.3, 1.45, 1.6]],
+  },
+]
+export function diorama(map: number) {
+  const { plates, marks } = DIORAMA[map]
+  const parts = marks.map(([name, x, z, size]) => landmark(name).scale(size, size, size).rotateX(-0.45).translate(x, 0.08, z))
+  return {
+    models: mergeGeometries(parts),
+    plates: plates.map(([color, points], i) => {
+      const line = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, z, 0)), true).getPoints(points.length * 9)
+      const shape = new THREE.Shape(line.map((p) => new THREE.Vector2(THREE.MathUtils.clamp(p.x, -3.96, 3.96), -THREE.MathUtils.clamp(p.y, -1.96, 1.96))))
+      return { color, geo: new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, 0.084 + i * 0.003, 0) }
+    }),
+  }
 }

@@ -4,6 +4,8 @@ import { webglAvailable } from '../../board3d/webgl'
 import { getItem, setItem } from '../../storage'
 import { BoardMap } from './BoardMap'
 import { BoardCam, MAX_ZOOM, type CamMode } from './camera'
+import { SEAT_COLORS } from './Art'
+import { cell } from './geo'
 import { useFx, type MapProps } from './motion'
 import type { Board3D } from './scene3d'
 
@@ -24,7 +26,7 @@ export function BoardView({ whole, ...p }: MapProps & { whole: boolean }) {
   const [ready, setReady] = useState(false)
   const [cam] = useState(() => new BoardCam())
   const [mode, setMode] = useState<CamMode>('full')
-  const [wish, setWish] = useState<'full' | 'follow'>(p.narrow ? 'follow' : 'full')
+  const [wish, setWish] = useState<'full' | 'follow'>(p.narrow || is3d ? 'follow' : 'full')
   const frame = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -57,6 +59,7 @@ export function BoardView({ whole, ...p }: MapProps & { whole: boolean }) {
         {(!is3d || !ready) && <BoardMap {...p} cam={cam} />}
         {is3d && <Scene {...p} cam={cam} ready={ready} onReady={setReady} onBack={back} />}
       </div>
+      {mode !== 'full' && <MiniMap {...p} onOpen={() => look('full')} />}
       <div className="tp-cam" role="group" aria-label="Góc nhìn">
         <button onClick={() => cam.zoom(1 / 1.45)} disabled={mode === 'full'} aria-label="Thu nhỏ bàn cờ">
           −
@@ -74,6 +77,27 @@ export function BoardView({ whole, ...p }: MapProps & { whole: boolean }) {
         )}
       </div>
     </>
+  )
+}
+
+/** Bản đồ nhỏ khi đang nhìn gần: đất của ai, ai đang ở đâu. Bấm vào thì về cả bàn */
+function MiniMap({ s, active, onOpen }: MapProps & { onOpen: () => void }) {
+  const seats = s.order.filter((q) => !s.out[q])
+  return (
+    <button className="tp-mini" onClick={onOpen} aria-label="Xem cả bàn">
+      <svg viewBox="0 0 180 108" aria-hidden>
+        {s.own.map((o, i) => {
+          const [x, y] = cell(i)
+          return <rect key={i} x={x * 18 + 1} y={y * 18 + 1} width={16} height={16} rx={4} fill={o < 0 ? '#FFF6E0' : SEAT_COLORS[o]} stroke="#3a2412" strokeWidth={1.2} />
+        })}
+        {[...seats.filter((q) => q !== active), ...seats.filter((q) => q === active)].map((q) => {
+          const [x, y] = cell(s.pos[q])
+          const same = seats.filter((o) => s.pos[o] === s.pos[q])
+          const dx = same.length > 1 ? (same.indexOf(q) / (same.length - 1) - 0.5) * 11 : 0
+          return <circle key={q} cx={x * 18 + 9 + dx} cy={y * 18 + 9} r={q === active ? 7 : 4.5} fill={SEAT_COLORS[q]} stroke={q === active ? '#2b1a0b' : '#fff'} strokeWidth={2.2} />
+        })}
+      </svg>
+    </button>
   )
 }
 

@@ -79,9 +79,30 @@ function newLines(p: string[], v: string[]): string[] {
   return []
 }
 /** Ghi tên người chơi vào chỗ @ghế */
-const withNames = (line: string, names: string[]) =>
-  line.split(/(@\d)/).map((x, k) => (/^@\d$/.test(x) ? <b key={k} style={{ color: SEAT_COLORS[Number(x[1])] }}>{names[Number(x[1])]}</b> : x))
+const withNames = (line: string, names: string[], tint = true) =>
+  line.split(/(@\d)/).map((x, k) => (/^@\d$/.test(x) ? <b key={k} style={tint ? { color: SEAT_COLORS[Number(x[1])] } : undefined}>{names[Number(x[1])]}</b> : x))
 const NEWS_MS = 6000
+interface Big {
+  text: string
+  color: string
+  alone: boolean // tự nó đủ nghĩa, khỏi kèm dòng nhật ký
+}
+/** Chuyện lớn vừa xảy ra, báo bằng chữ to: phá sản, đủ vùng, mua đất, xây nhà, trả tiền nhiều */
+function headline(p: TPState, v: TPState): Big | null {
+  const tiles = tilesOf(v)
+  const lost = v.order.find((q) => v.out[q] && !p.out[q])
+  if (lost !== undefined) return { text: `@${lost} phá sản!`, color: '#5b5560', alone: false }
+  const bought = v.own.findIndex((o, i) => o >= 0 && o !== p.own[i])
+  if (bought >= 0) {
+    const o = v.own[bought]
+    const full = tiles[bought].k === 'land' && fullGroup(v, o, tiles[bought].g)
+    return { text: full ? `@${o} đủ vùng ${zoneOf(v.map, bought)?.name}! ★` : `@${o} mua ${tiles[bought].name}!`, color: SEAT_COLORS[o], alone: !full }
+  }
+  const built = v.lvl.findIndex((l, i) => l > p.lvl[i] && v.own[i] >= 0)
+  if (built >= 0) return { text: `@${v.own[built]} xây ${LEVEL_NAMES[v.lvl[built]].toLowerCase()} ở ${tiles[built].name}!`, color: SEAT_COLORS[v.own[built]], alone: true }
+  const paid = v.order.map((q) => ({ q, d: p.cash[q] - v.cash[q] })).sort((a, b) => b.d - a.d)[0]
+  return paid && paid.d >= 100 ? { text: `@${paid.q} mất ${xu(paid.d)} xu`, color: '#C2321F', alone: false } : null
+}
 
 /** Giấy tờ của một ô */
 function Deed({ s, tile, names, onClose }: { s: TPState; tile: number; names: string[]; onClose?: () => void }) {
@@ -165,7 +186,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
 
   // ---------- âm thanh và số xu bay lên ----------
   const [floats, setFloats] = useState<{ id: string; seat: number; d: number }[]>([])
-  const [news, setNews] = useState<{ id: number; lines: string[] } | null>(null)
+  const [news, setNews] = useState<{ id: number; lines: string[]; big: Big | null } | null>(null)
   const newsId = news?.id
   useEffect(() => {
     if (newsId === undefined) return
@@ -178,7 +199,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
     old.current = v
     if (p === v) return
     const lines = newLines(p.log, v.log).filter((l) => !l.includes('đổ được')).slice(-2)
-    if (lines.length && v.seq > p.seq) setNews({ id: v.seq, lines })
+    if (lines.length && v.seq > p.seq) setNews({ id: v.seq, lines, big: headline(p, v) })
     const list = v.order.flatMap((q) => (v.cash[q] !== p.cash[q] ? [{ id: v.seq + ':' + q, seat: q, d: v.cash[q] - p.cash[q] }] : []))
     if (list.length) {
       setFloats((f) => [...f.slice(-8), ...list])
@@ -416,7 +437,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
         ))}
       </div>
 
-      <div className="tp-stage">
+      <div className="tp-stage" data-map={s.map}>
         <BoardView s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} look={showDeed >= 0 ? showDeed : focus} goal={over || s.phase === 'over' ? -1 : s.mv.seat === s.cur ? s.mv.to : s.pos[s.cur]} onTap={onTap} narrow={narrow} active={s.cur} whole={picks.size > 0 || over} />
         <div className="tp-round">
           Vòng <b>{v.round}</b>/{v.rounds} · Hũ <b>{xu(v.pot)}</b>
@@ -428,8 +449,13 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
         </div>
 
         {news && !duelOn && !cardOn && !over && phase !== 'card' && phase !== 'duel' && showDeed < 0 && (
-          <ul key={news.id} className="tp-news" role="status">
-            {news.lines.map((l, i) => (
+          <ul key={news.id} className={'tp-news' + (news.big ? ' big' : '')} role="status">
+            {news.big && (
+              <li className="tp-head" style={{ '--c': news.big.color } as CSSProperties}>
+                {withNames(news.big.text, names, false)}
+              </li>
+            )}
+            {!news.big?.alone && news.lines.map((l, i) => (
               <li key={i}>{withNames(l, names)}</li>
             ))}
           </ul>

@@ -8,15 +8,16 @@ import type { BoardCam } from './camera'
 import { COLS, ROWS, cell, inTile } from './geo'
 import { EMOTES, fullGroup, rentOf } from './logic'
 import { N, groupTiles, worldOf } from './map'
-import { coin, house, landmark, scenery, token } from './models3d'
+import { coin, diorama, house, landmark, token } from './models3d'
 import { placeTokens, type Fx, type MapProps, type Spot3 } from './motion'
 
 const FOV = 20
-const PITCH = { full: 1.1, near: 0.9 } // góc nhìn xuống, tính bằng radian
+const PITCH = { full: 1.1, near: 0.9, street: 0.52, far: 0.84 } // góc nhìn xuống, tính bằng radian
 const TOP = 0.16 // mặt ô cao hơn mặt bàn chừng này
 const LEAN = 0.5 // nhà cửa ngả về sau chừng này để mặt trước quay về phía người xem
 const PX = 256 // cỡ một ô trên tấm ảnh chữ
-const GROUND = ['#d5e8bd', '#e3e0d3', '#3b3a6b']
+const GROUND = ['#a9d977', '#dcd8c6', '#3b3a6b']
+const BIG = 1.35 // nhà và địa danh trên ô phóng to chừng này
 const MAX_COINS = 40
 const vec = ([x, y, z]: Spot3) => new THREE.Vector3(x - COLS / 2, TOP + z / 94, y - 0.15 - ROWS / 2)
 const mix = (c: string, to: string, k: number) => '#' + new THREE.Color(c).lerp(new THREE.Color(to), k).getHexString()
@@ -54,12 +55,14 @@ export class Board3D {
   private marks: (THREE.Mesh | null)[] = Array(N).fill(null)
   private markKey: string[] = Array(N).fill('')
   private table: THREE.MeshLambertMaterial
-  private props: THREE.Mesh | null = null
+  private middle: THREE.Mesh[] = []
   private pawns = new Map<number, Pawn>()
   private anims: Anim[] = []
   private coinGeo = coin()
   private coins: THREE.Mesh[] = []
   private ringGeo = new THREE.RingGeometry(0.175, 0.215, 32).rotateX(-Math.PI / 2)
+  private paperGeo = new THREE.BoxGeometry(0.09, 0.09, 0.015)
+  private paper = new THREE.MeshBasicMaterial()
   private puffGeo = new THREE.SphereGeometry(0.07, 10, 8)
   private resize: ResizeObserver
   private p: MapProps
@@ -67,7 +70,7 @@ export class Board3D {
   private opts: Opts
   private raf = 0
   private far = 18
-  private seen = { x: COLS / 2, y: ROWS / 2, k: 1 }
+  private seen = { x: COLS / 2, y: ROWS / 2, k: 1, pitch: PITCH.full }
   private drawn = { map: -1, face: '' }
   private dirty = true
   private lost = false
@@ -102,7 +105,7 @@ export class Board3D {
     this.scene.add(new THREE.HemisphereLight('#ffffff', '#cdb99a', 1.75), this.sun)
 
     // mặt bàn gỗ và nền giữa
-    const wood = new THREE.Mesh(new RoundedBoxGeometry(COLS + 0.24, 0.34, ROWS + 0.24, 3, 0.12), new THREE.MeshLambertMaterial({ color: '#b98f5c' }))
+    const wood = new THREE.Mesh(new RoundedBoxGeometry(COLS + 0.24, 0.34, ROWS + 0.24, 3, 0.12), new THREE.MeshLambertMaterial({ color: '#f0d9a0' }))
     wood.position.y = -0.17
     this.table = new THREE.MeshLambertMaterial()
     const mid = new THREE.Mesh(new RoundedBoxGeometry(COLS - 2.08, 0.1, ROWS - 2.08, 3, 0.05), this.table)
@@ -168,11 +171,19 @@ export class Board3D {
     if (fresh) {
       this.drawn.map = s.map
       this.table.color.set(GROUND[s.map])
-      if (this.props) {
-        this.scene.remove(this.props)
-        this.props.geometry.dispose()
+      for (const m of this.middle) {
+        this.scene.remove(m)
+        m.geometry.dispose()
+        if (m.material !== this.toon) (m.material as THREE.Material).dispose()
       }
-      this.props = this.solid(scenery(s.map))
+      const view = diorama(s.map)
+      this.middle = view.plates.map(({ color, geo }) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }))
+        m.receiveShadow = true
+        this.scene.add(m)
+        return m
+      })
+      this.middle.push(this.solid(view.models))
     }
     this.paint()
 
@@ -192,11 +203,12 @@ export class Board3D {
         const [x, y] = inTile(i, 0.5, 0.34)
         m.position.set(x - COLS / 2, TOP, y - ROWS / 2)
         m.rotation.x = -LEAN
+        m.scale.setScalar(BIG)
         const grown = m
         if (mine && !first && !this.calm)
           this.run(600, (k) => {
             const e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2
-            grown.scale.set(0.4 + 0.6 * e, Math.max(0.02, e), 0.4 + 0.6 * e)
+            grown.scale.set(0.4 + 0.6 * e, Math.max(0.02, e), 0.4 + 0.6 * e).multiplyScalar(BIG)
           })
         this.renderer.shadowMap.needsUpdate = true
       }
@@ -324,7 +336,8 @@ export class Board3D {
           this.scene.remove(m)
           m.material.dispose()
         })
-      } else this.puff(at, f.k === 'burst' ? ['#ffd54a', f.c ?? '#fff', '#ffffff'] : ['#efe3cb'], f.k === 'burst' ? 12 : 8)
+      } else if (f.k === 'burst' || f.k === 'build') this.party(at, f.c ?? '#ffd54a', f.k === 'burst' ? 80 : 50)
+      else this.puff(at, ['#efe3cb', '#cfc3ad'], 12)
     }
   }
   private toss(a: THREE.Vector3, b: THREE.Vector3, n: number) {
@@ -346,6 +359,45 @@ export class Board3D {
         this.coins.splice(this.coins.indexOf(m), 1)
       })
     }
+  }
+  /** Mua đất hoặc xây nhà: cột sáng màu chủ và pháo giấy tung lên */
+  private party(at: THREE.Vector3, color: string, n: number) {
+    if (this.level === 2) n = 24 // máy yếu thì ít giấy thôi
+    const tube = new THREE.CylinderGeometry(0.5, 0.42, 2.8, 28, 1, true)
+    const p = tube.attributes.position
+    tube.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => [1, 1, 1, p.getY(i) > 0 ? 0 : 1]).flat(), 4))
+    const light = new THREE.MeshBasicMaterial({ color, vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+    const beam = new THREE.Mesh(tube, light)
+    beam.position.set(at.x, 1.5, at.z)
+    const bits = new THREE.InstancedMesh(this.paperGeo, this.paper, n)
+    bits.frustumCulled = false
+    const tint = new THREE.Color()
+    const colors = [color, '#ffd54a', '#ffffff', '#ff7fb0', '#6fd3ff']
+    const fly = Array.from({ length: n }, (_, i) => {
+      bits.setColorAt(i, tint.set(colors[i % 5]))
+      const [a, v] = [Math.random() * Math.PI * 2, 0.4 + Math.random() * 1.6]
+      return { x: Math.cos(a) * v, z: Math.sin(a) * v * 0.8, y: 2.6 + Math.random() * 2.2, r: Math.random() * 6 }
+    })
+    this.scene.add(beam, bits)
+    const m = new THREE.Object3D()
+    this.run(2400, (k) => {
+      light.opacity = 0.8 * (1 - k) ** 2
+      beam.scale.set(1 + k * 0.4, 1, 1 + k * 0.4)
+      const t = k * 1.9
+      fly.forEach((f, i) => {
+        m.position.set(at.x + f.x * t, Math.max(0.12, at.y + 0.3 + f.y * t - 2.1 * t * t), at.z + f.z * t)
+        m.rotation.set(f.r + t * 7, f.r + t * 5, 0)
+        m.scale.setScalar(k > 0.8 ? (1 - k) * 5 : 1)
+        m.updateMatrix()
+        bits.setMatrixAt(i, m.matrix)
+      })
+      bits.instanceMatrix.needsUpdate = true
+    }, () => {
+      this.scene.remove(beam, bits)
+      tube.dispose()
+      light.dispose()
+      bits.dispose()
+    })
   }
   private puff(at: THREE.Vector3, colors: string[], n: number) {
     const mats = colors.map((color) => new THREE.MeshBasicMaterial({ color, transparent: true }))
@@ -470,15 +522,17 @@ export class Board3D {
     let busy = this.anims.length > 0
 
     // máy quay trôi êm tới chỗ muốn nhìn
-    const v = this.cam.aim(where[active])
+    const v = this.cam.mode === 'follow' ? this.street(where[active]) : { ...this.cam.aim(), pitch: 0 }
+    v.pitch ||= PITCH.full + (PITCH.near - PITCH.full) * Math.min(1, (v.k - 1) / 1.5)
     const c = this.seen
-    const soft = this.cam.held ? 0.6 : 0.12
-    const move = Math.abs(v.x - c.x) + Math.abs(v.y - c.y) + Math.abs(v.k - c.k)
+    const soft = this.cam.held ? 0.6 : this.cam.mode === 'follow' ? 0.075 : 0.12
+    const move = Math.abs(v.x - c.x) + Math.abs(v.y - c.y) + Math.abs(v.k - c.k) + Math.abs(v.pitch - c.pitch)
     if (move > 0.002) {
       busy = true
       c.x += (v.x - c.x) * soft
       c.y += (v.y - c.y) * soft
       c.k += (v.k - c.k) * soft
+      c.pitch += (v.pitch - c.pitch) * soft
     }
     for (const q of s.order) {
       const w = where[q]
@@ -506,11 +560,24 @@ export class Board3D {
     ;(this.glow.material as THREE.MeshBasicMaterial).opacity = this.calm ? 0.45 : 0.35 + 0.2 * Math.sin(pc / 160)
 
     const d = this.far / c.k
-    const pitch = PITCH.full + (PITCH.near - PITCH.full) * Math.min(1, (c.k - 1) / 1.5)
+    const pitch = c.pitch
     this.aim(c.x, c.y, d, pitch)
     const unit = (2 * d * Math.tan((FOV * Math.PI) / 360)) / (this.host.clientHeight || 1)
     this.cam.sees(unit, unit / Math.sin(pitch), c.k, this.host.clientWidth, this.host.clientHeight)
     this.renderer.render(this.scene, this.camera)
+  }
+
+  /** Nhìn gần, thấp như đứng trên phố. Quân ở dãy trên thì nâng máy quay để cảnh giữa bàn không che ô */
+  private street(token?: Spot3) {
+    const [x, y] = token ?? [this.cam.x, this.cam.y]
+    const up = Math.min(1, Math.max(0, 1 - y / (ROWS - 0.5)))
+    const wide = this.camera.aspect > 1.3
+    const k = wide ? 2.1 : 1.9
+    const side = COLS / 2 / k - 0.35
+    this.cam.x = Math.min(COLS - side, Math.max(side, x))
+    this.cam.y = y - 1.45 + up * 1.2
+    this.cam.k = k
+    return { x: this.cam.x, y: this.cam.y, k, pitch: PITCH.street + (PITCH.far - PITCH.street) * up }
   }
 
   /** Đặt quân vào chỗ, quay mặt theo hướng đi. Trả về true khi quân đang chuyển động */
@@ -574,7 +641,8 @@ export class Board3D {
       if (m.material) (m.material as THREE.Material).dispose()
       if (o instanceof THREE.InstancedMesh) o.dispose()
     })
-    for (const g of [this.coinGeo, this.ringGeo, this.puffGeo]) g.dispose()
+    for (const g of [this.coinGeo, this.ringGeo, this.puffGeo, this.paperGeo]) g.dispose()
+    this.paper.dispose()
     this.toon.gradientMap?.dispose()
     this.faceMap.dispose()
     this.sun.dispose()

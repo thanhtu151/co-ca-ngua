@@ -68,6 +68,13 @@
 .tp-cam button { min-width: 38px; min-height: 38px; padding: 2px 11px; border-radius: 999px; border: 2px solid var(--edge); background: rgba(255, 250, 240, .92); color: var(--ink); font-weight: 800; font-size: .82rem; white-space: nowrap; }
 .tp-cam button:disabled { opacity: .5; }
 :where([data-theme="dark"]) .tp-cam button { background: rgba(42, 35, 28, .92); }
+/* bàn 3D đặt trên nền trời của từng bản đồ */
+.tp-stage:has([data-dim='3d']) { background: linear-gradient(#8fdcf7, #4fb7e6); }
+.tp-stage[data-map='1']:has([data-dim='3d']) { background: linear-gradient(#ffd9a8, #ffefd2 45%, #9fd6ea); }
+.tp-stage[data-map='2']:has([data-dim='3d']) { background: radial-gradient(circle at 50% 30%, #4a3a86, #1b1638 80%); }
+.tp-mini { position: absolute; right: 10px; top: 10px; width: 208px; padding: 7px; border: 3px solid var(--edge); border-radius: 14px; background: rgba(255, 250, 240, .95); line-height: 0; }
+:where([data-theme="dark"]) .tp-mini { background: rgba(42, 35, 28, .95); }
+.tp-mini svg { width: 100%; height: auto; }
 /* bàn 3D chừa trống trên dưới nên chữ và nút dời ra đó, khỏi che ô đất */
 .tp-view[data-dim='3d'] ~ .tp-round { top: 10px; }
 .tp-view[data-dim='3d'] ~ .tp-cam { right: 10px; bottom: 10px; }
@@ -75,6 +82,13 @@
 .tp-dice.roll { transform: translate(-50%, -50%) scale(1.25); }
 
 .tp-news { position: absolute; left: 50%; top: 27%; translate: -50% 0; z-index: 3; width: max-content; max-width: min(60%, 520px); margin: 0; padding: 10px 18px; list-style: none; border-radius: 16px; border: 3px solid var(--edge); background: var(--card); color: var(--ink); font-size: 1.05rem; font-weight: 600; line-height: 1.35; text-align: center; box-shadow: 0 5px 0 rgba(58, 36, 18, .45); pointer-events: none; animation: tpPop .28s ease-out both; }
+.tp-news.big { padding: 0; border: 0; background: none; box-shadow: none; max-width: min(84%, 760px); display: grid; justify-items: center; gap: 8px; }
+.tp-news.big li:not(.tp-head) { margin: 0; padding: 7px 16px; border: 2px solid var(--edge); border-radius: 14px; background: var(--card); }
+/* bàn 3D: báo tin ở khoảng trời phía trên, khỏi che quân */
+.tp-view[data-dim='3d'] ~ .tp-news { top: 13%; }
+.tp-head { padding: 9px 28px 11px; border: 4px solid #3a2412; border-radius: 20px; background: linear-gradient(color-mix(in srgb, var(--c) 78%, #fff), var(--c)); box-shadow: 0 7px 0 #3a2412; color: #fff; font-size: clamp(1.3rem, 2.5vw, 2.2rem); font-weight: 900; line-height: 1.2; -webkit-text-stroke: 6px #3a2412; paint-order: stroke fill; animation: tpHead .5s cubic-bezier(.2, 1.8, .4, 1) both; }
+:where([data-theme="dark"]) .tp-news .tp-head b { filter: none; }
+@keyframes tpHead { from { transform: scale(.2) rotate(-6deg); } }
 .tp-news li + li { margin-top: 5px; padding-top: 5px; border-top: 1px dashed var(--line); }
 :where([data-theme="dark"]) .tp-news b { filter: brightness(1.3); }
 .tp-pop { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 4; }
@@ -194,6 +208,10 @@
   .tp-who small { font-size: .66rem; }
   .tp-stage { border-radius: 18px; }
   .tp-map, .tp-gl { aspect-ratio: 1 / .85; max-height: none; }
+  .tp-mini { right: 5px; top: 5px; width: 122px; padding: 4px; border-width: 2px; border-radius: 10px; }
+  .tp-news.big { width: auto; max-width: 94%; }
+  .tp-view[data-dim='3d'] ~ .tp-news { top: 26%; }
+  .tp-head { padding: 6px 16px 8px; border-width: 3px; border-radius: 15px; -webkit-text-stroke: 4px #3a2412; }
   .tp-cam, .tp-view[data-dim='3d'] ~ .tp-cam { right: 6px; bottom: 6px; gap: 4px; }
   .tp-cam button { min-width: 36px; min-height: 36px; padding: 2px 9px; font-size: .74rem; }
   .tp-dice { top: 50%; }
