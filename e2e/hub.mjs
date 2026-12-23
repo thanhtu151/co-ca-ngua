@@ -1300,6 +1300,7 @@ async function playShuttleDouble() {
   await cauUntil(B, (b) => b.world.n >= 2 && b.t > 3000, 'có pha cầu', 40000)
   const wa = await cauUntil(A, (b) => b.view?.triangles > 10000 && b.world.k >= 1 && b.world.n >= 1, 'A xem sân 3D qua pha hai', 60000)
   const wb = await cauUntil(B, (b) => b.world.k >= wa.world.k && b.evs.length >= wa.evs.length, 'B theo kịp')
+  assert(wa.view.cut === 0, 'cầu: góc nhìn trong sân luôn thấy trọn bốn góc sân')
   assert(!wb.view && JSON.stringify(wa.world.score) === JSON.stringify(wb.world.score) && wa.evs.length > 2, 'cầu: máy xem 3D và máy xem sân phẳng cùng một trận ' + JSON.stringify([wa.world.score, wa.evs.length]))
   await A.screenshot({ path: `${OUT}/caulong-double.png` })
   await B.screenshot({ path: `${OUT}/caulong-double-phone.png` })

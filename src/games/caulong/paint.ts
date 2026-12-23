@@ -18,16 +18,19 @@ function put(g: G, x: number, y: number, s: number, fn: () => void) {
 
 /** Tên, tia chạm vợt, chữ và cảm xúc */
 export function overlay(g: G, st: Stage, place: Place, hit: (x: number, y: number, z: number) => Spot) {
+  const b = st.ball
+  const fly = b && hit(b.x, b.y, b.z)
   for (const a of [...st.fans, ...st.actors]) {
     const at = place(a.p, 1.78 + (a.raise ? 0.38 : 0))
-    if (at) put(g, at.x, at.y, at.s, () => tag(g, a.label, a.tint, 0))
+    if (!at) continue
+    // cầu bay ngang bảng tên thì tên mờ đi
+    const hides = fly && Math.abs(fly.x - at.x) < 0.75 * at.s && Math.abs(fly.y - at.y) < 0.4 * at.s
+    g.globalAlpha = hides ? 0.25 : 1
+    put(g, at.x, at.y, at.s, () => tag(g, a.label, a.tint, 0))
+    g.globalAlpha = 1
   }
-  const b = st.ball
-  if (b) {
-    // cầu bay cao khỏi khung thì có mũi tên chỉ
-    const at = hit(b.x, b.y, b.z)
-    if (at.y < -UP - 0.05) skyArrow(g, Math.max(-VIEW_W / 2 + 0.4, Math.min(VIEW_W / 2 - 0.4, at.x)))
-  }
+  // cầu bay cao khỏi khung thì có mũi tên chỉ
+  if (fly && fly.y < -UP - 0.05) skyArrow(g, Math.max(-VIEW_W / 2 + 0.4, Math.min(VIEW_W / 2 - 0.4, fly.x)))
   if (b && b.age < 800) {
     const at = hit(b.x0, b.y0, b.z0)
     if (b.age < 260) put(g, at.x, at.y, at.s, () => spark(g, Math.max(0, b.age) / 260, b.smash))

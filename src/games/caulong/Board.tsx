@@ -853,7 +853,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
           </button>
         )}
         {title && (
-          <div key={title} className={`cl-title ${count > 0 && count <= 3 ? 'cl-count' : ''}`} role="status">
+          <div key={title} className={`cl-title ${count > 0 && count <= 3 ? 'cl-count' : over ? '' : 'cl-low'}`} role="status">
             {title}
             {sub && <small>{sub}</small>}
           </div>
