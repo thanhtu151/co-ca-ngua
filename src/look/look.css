@@ -1,0 +1,17 @@
+.lk { margin: 10px 0; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); text-align: left; }
+.lk-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px 6px 8px; border: 0; background: none; color: inherit; text-align: left; }
+.lk-now { flex: none; display: grid; place-items: center; width: 52px; height: 52px; }
+.lk-now svg { width: 52px; height: 52px; overflow: visible; }
+.lk-now i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 2px dashed var(--muted); color: var(--muted); font: 800 1.2rem/1 inherit; }
+.lk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lk-text small { color: var(--muted); }
+.lk-more { flex: none; color: var(--primary-d); font-weight: 700; text-decoration: underline; }
+.lk-panel { padding: 0 10px 10px; }
+.lk-row small { display: block; margin: 6px 0 4px; color: var(--muted); font-weight: 700; }
+.lk-row > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; }
+.lk-pick { aspect-ratio: 1; min-width: 0; padding: 3px; border: 2px solid var(--line); border-radius: 12px; background: #fff7e6; }
+:where([data-theme="dark"]) .lk-pick { background: #cdbb9c; }
+.lk-pick svg { display: block; width: 100%; height: 100%; }
+.lk-pick.on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+.lk-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lk-icon { flex: none; overflow: visible; vertical-align: middle; }

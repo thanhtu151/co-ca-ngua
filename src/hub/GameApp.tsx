@@ -49,6 +49,9 @@ import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import { BanBi, BanBiBoard, DEFAULT_TURNS, TURN_CHOICES, deadline as biDeadline, type BBiAction, type BBiState } from '../games/banbi'
 import { DEFAULT_ROUNDS as XD_ROUNDS, ROUND_CHOICES as XD_ROUND_CHOICES, XiDach, XiDachBoard, type XDAction, type XDState } from '../games/xidach'
+import { SeatHead } from '../look/Head'
+import { LookPicker } from '../look/LookPicker'
+import { useMyLook, useRoomLook } from '../look/useRoomLook'
 import './hub.css'
 
 const USED_KEY = 'xg-vd-used'
@@ -711,6 +714,7 @@ function GameHome(props: {
   onJoin: (code: string) => void
 }) {
   const [code, setCode] = useState(props.initialCode)
+  const [look, pickLook] = useMyLook()
   const { info } = props
   return (
     <div className="home gh-home" style={{ ['--gc' as string]: info.color }}>
@@ -728,6 +732,7 @@ function GameHome(props: {
           <span>Tên của bạn</span>
           <input value={props.name} maxLength={18} placeholder="Nhập tên hiển thị" onChange={(e) => props.setName(e.target.value)} />
         </label>
+        <LookPicker code={look} onPick={pickLook} accent={info.color} />
         {onlineEnabled ? (
           <>
             <QuickButton finding={props.finding} disabled={props.busy || !props.name.trim()} onClick={props.onQuick} />
@@ -865,6 +870,13 @@ function GameRoomView({
   const away = useAway(present, room ? [room.hostId, ...room.seats.flatMap((s) => (s && !s.bot ? [s.id] : []))] : [], now, connOk)
   const hostAway = !isHost && !!room && away(room.hostId) > 3000
   const { stand } = useLobby({ enabled: true, conn, room, seatCount: room ? seatCount(kind, room.opts) : 0, me: { id: myId, name: myName }, now, away, driver })
+
+  const myLook = useRoomLook(myId, room ?? null, (edit) =>
+    conn.mutate((r) => {
+      const opts = edit(r.seats, r.opts)
+      return opts ? { ...r, opts } : undefined
+    }),
+  )
 
   // năm mười: báo cho phòng biết trang này vẽ được bản đồ mới
   const unmarked = kind === 'nammuoi' && !!room && (isHost || mySeat >= 0) && room.opts[mapMark(myId)] !== true
@@ -1480,7 +1492,7 @@ function GameRoomView({
             <div className="gh-seats">
               {seatsShown.map((s, i) => (
                 <div key={i} className={'gh-seat' + (s ? ' on' : '')} style={{ ['--sc' as string]: teams && !waits(i) ? SIDE_COLORS[solo ? i : i % 2] : waterTeams ? SN_TEAM_COLORS[i % 2] : SEAT_COLORS[i] }}>
-                  <span className="gh-dot" />
+                  <SeatHead seat={i} accent="var(--sc)" size={40} none={<span className="gh-dot" />} />
                   {s ? (
                     <span className="gh-seat-name">
                       <b>
@@ -1546,6 +1558,7 @@ function GameRoomView({
                 </div>
               ))}
             </div>
+            {mySeat >= 0 && <LookPicker code={myLook.code} onPick={myLook.pick} accent={SEAT_COLORS[mySeat]} />}
             {kind === 'vedoan' && (
               <div className="gh-opts">
                 <label>

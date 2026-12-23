@@ -16,6 +16,7 @@
     "match": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/match.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "hex": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hex.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
     "hub": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 vite build && E2E_SCRIPT=e2e/hub.mjs npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/start.sh",
+    "look": "E2E_SCRIPT=e2e/look.mjs npm run cloud",
     "net": "npx -y firebase-tools@14.27.0 emulators:exec --only database,auth --project demo-cacangua ./e2e/net.sh",
     "cloud:build": "VITE_FIREBASE_EMULATOR=127.0.0.1:9000 VITE_CF_URL=http://127.0.0.1:8787 VITE_CF_GAMES=all vite build",
     "cloud": "npm run cloud:build && E2E_SCRIPT=${E2E_SCRIPT:-e2e/hub.mjs} ./e2e/cloud.sh",

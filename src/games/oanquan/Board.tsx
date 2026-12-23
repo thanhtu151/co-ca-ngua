@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { SeatHead } from '../../look/Head'
 import type { BoardProps } from '../types'
 import {
   CAPTURE_SLOW, QUAN_VALUE, SEAT_NAMES, cellCount, isQuanCell, mySide, ownerOf, rank, stepMs, traceMove,
@@ -156,7 +157,7 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
         {s.players.map((p) => (
           <div key={p} className={`oq-chip${!shown.over && shown.turn === p ? ' oq-active' : ''}${p === mySeat ? ' oq-me' : ''}`}
             style={{ ['--c' as string]: OQ_SEAT_COLORS[p] }}>
-            <span className="oq-dot" />
+            <SeatHead seat={p} accent={OQ_SEAT_COLORS[p]} size={26} none={<span className="oq-dot" />} />
             <span className="oq-name">{nameOf(p)}{seats[p]?.bot ? ' 🤖' : ''}</span>
             <b className="oq-pts">{shown.scores[p]}</b>
             {shown.capQuan[p] > 0 && <span className="oq-q" title="Số quan đã ăn">{shown.capQuan[p]} quan</span>}

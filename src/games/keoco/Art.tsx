@@ -1,4 +1,7 @@
 // Hình vẽ cho Kéo Co: tám con thú kéo dây và khung cảnh sân làng
+import { HeadArt } from '../../look/Head'
+import { lookOf } from '../../look/look'
+import { paintOf, skinOf } from '../../look/shapes'
 import { SIDE_COLORS, SIDE_DEEP } from './look'
 
 const INK = '#3a2412'
@@ -71,8 +74,34 @@ function Ears({ l }: { l: Look }) {
   }
 }
 
-/** Một con thú, chân ở gốc toạ độ, quay mặt sang phải (bên phải thì lật lại) */
+const Sweat = () => (
+  <g className="kc-sweat" fill="#8fd3f5" stroke="#3f8fbb" strokeWidth={1.5}>
+    <path d="M-34 -78 q-5 8 0 10 q5 -2 0 -10" />
+    <path d="M-44 -62 q-4 7 0 9 q4 -2 0 -9" />
+  </g>
+)
+
+/** Người chơi, chân ở gốc toạ độ, quay mặt sang phải (bên phải thì lật lại) */
 export function Critter({ seat, color, tired }: { seat: number; color: number; tired: boolean }) {
+  const look = lookOf(seat)
+  if (!look) return <Animal seat={seat} color={color} tired={tired} />
+  const { body } = paintOf(look)
+  return (
+    <g stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+      <ellipse cx={-12} cy={-3} rx={12} ry={7} fill={skinOf(look)} />
+      <ellipse cx={14} cy={-3} rx={12} ry={7} fill={skinOf(look)} />
+      <ellipse cx={0} cy={-26} rx={25} ry={24} fill={body} />
+      {/* áo màu phe */}
+      <path d="M-24.5 -30 Q0 -20 24.5 -30 Q24 -10 14 -5 Q0 1 -14 -5 Q-24 -10 -24.5 -30 Z" fill={SIDE_COLORS[color]} />
+      <g transform="translate(2 -58)">
+        <HeadArt look={look} accent={SIDE_COLORS[color]} mood={tired ? 'open' : 'ok'} turn={0.2} strain />
+      </g>
+      <Sweat />
+    </g>
+  )
+}
+
+function Animal({ seat, color, tired }: { seat: number; color: number; tired: boolean }) {
   const l = LOOKS[seat % LOOKS.length]
   const panda = seat % LOOKS.length === 7
   return (
@@ -112,17 +141,15 @@ export function Critter({ seat, color, tired }: { seat: number; color: number; t
         <circle cx={27} cy={-36} r={3.4} />
       </g>
       {/* mồ hôi */}
-      <g className="kc-sweat" fill="#8fd3f5" stroke="#3f8fbb" strokeWidth={1.5}>
-        <path d="M-34 -78 q-5 8 0 10 q5 -2 0 -10" />
-        <path d="M-44 -62 q-4 7 0 9 q4 -2 0 -9" />
-      </g>
+      <Sweat />
     </g>
   )
 }
 
 export function Arms({ seat }: { seat: number }) {
   const l = LOOKS[seat % LOOKS.length]
-  const c = seat % LOOKS.length === 7 ? l.earIn : l.body
+  const look = lookOf(seat)
+  const c = look ? skinOf(look) : seat % LOOKS.length === 7 ? l.earIn : l.body
   return (
     <g fill={c} stroke={INK} strokeWidth={3}>
       <ellipse cx={24} cy={-22} rx={11} ry={7} transform="rotate(8 24 -22)" />
