@@ -512,7 +512,11 @@ describe('database rules', () => {
     await assertFails(mv('mallory', 2))
     await assertFails(mv('bob', 1, { x: 40 }))
     await assertFails(mv('bob', 1, { t: 9e6 }))
-    await assertFails(mv('bob', 1, { z: 1 }))
+    await assertFails(mv('bob', 1, { zz: 1 }))
+    await assertSucceeds(mv('bob', 1, { z: -1.2, b: 1 })) // luật sân thật
+    await assertFails(mv('bob', 1, { z: 9, b: 1 }))
+    await assertSucceeds(ev('bob', { z: 1.1, r: -6.2 }))
+    await assertFails(ev('bob', { z: 1.1, r: -60 }))
     await assertFails(mv('bob', 1, {}, 'gcau/CAULG/rkhac'))
     await assertSucceeds(ev('bob'))
     await assertSucceeds(ev('alice', { s: 2, c: 8 }))

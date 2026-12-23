@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Bunting } from '../App'
+import { ThemeButton } from '../ThemeButton'
 import { GAMES, gameHref } from './games'
 import './hub.css'
 
@@ -11,6 +12,7 @@ export function HubHome() {
   return (
     <div className="home gh-hub">
       <Bunting />
+      <ThemeButton corner />
       <header className="gh-hub-head">
         <div className="gh-hub-emojis" aria-hidden>
           {GAMES.map((g, i) => (

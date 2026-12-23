@@ -30,6 +30,7 @@ import { webglAvailable } from './board3d/webgl'
 const Board3D = lazy(() => import('./Board3D').then((m) => ({ default: m.Board3D })))
 import { Confetti } from './Confetti'
 import { COLORS } from './theme'
+import { ThemeButton } from './ThemeButton'
 import { connectLocal, connectOnline, createOnlineRoom, ensureAuth, friendlyError, getDb, onlineEnabled, CHAT_MAX, type ChatMsg, type Reaction, type RoomConn } from './net/store'
 import { AWAY_MS, isPureBot, toHuman, toMachine } from './net/life'
 import { useAway, useLobby } from './net/useLobby'
@@ -207,6 +208,7 @@ function Home(props: {
   return (
     <div className="home">
       <Bunting />
+      <ThemeButton corner />
       <div className="home-card">
         <div className="mascots">
           {[0, 1, 2, 3].map((s) => (
@@ -681,6 +683,7 @@ function RoomView({ conn, myId, myName, match, onLeave, onMove, onRematch, onIdl
           )}
         </div>
         <div className="tools">
+          <ThemeButton />
           {webglAvailable() && (
             <button
               className={'btn ghost sm view-btn' + (view3d ? ' on' : '')}

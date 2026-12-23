@@ -276,12 +276,14 @@ rules = {"rules": {
        "m": {"$seat": {".write": "auth != null && newData.exists() && " + bround + " && " + bpilot("$seat"),
          ".validate": "$seat.matches(/^[0-7]$/) && newData.hasChildren(['x', 'a', 'j', 'w', 'h', 't', 'k'])",
          "x": small(-7, 7), "a": small(-1, 1), "j": small(-1, 100000000), "w": small(-1, 100000000), "h": small(0, 1), "k": small(0, 99), "t": btime,
+         "z": small(-4, 4), "b": small(-1, 1), # luật sân thật: vị trí và hướng chạy theo bề ngang
          "$o": no}},
        "e": {"$id": {".write": "auth != null && !data.exists() && newData.exists() && " + bround + " && " + bpilot("newData.child('s').val()"),
          ".validate": "$id.length <= 24 && (newData.hasChildren(['s', 't', 'k', 'n', 'x', 'y', 'u', 'v', 'c', 'q']) || newData.hasChildren(['s', 't', 'f', 'to']))",
          "s": small(0, 7), "t": btime, "k": small(0, 99), "n": small(0, 999),
          "f": small(0, 6), "to": small(-1, 7), # cảm xúc, ném cà chua, tặng hoa, cổ vũ
          "x": small(-7, 7), "y": small(0, 4), "u": small(-45, 45), "v": small(-45, 45), "c": small(0, 8), "q": small(0, 1),
+         "z": small(-5, 5), "r": small(-45, 45), # luật sân thật: chỗ chạm và vận tốc theo bề ngang
          "$o": no}},
        "$o": no}}},
   # cướp cờ: như tạt lon, m = tin di chuyển, e = nhật ký giật cờ, về vạch, bị chạm, hò reo, ném bột, chuyền, trêu
