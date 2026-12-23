@@ -1,0 +1,69 @@
+import { useState } from 'react'
+import { GAMES } from '../hub/games'
+import { gbSeconds, monthlyCost, type HourUse } from '../net/usage'
+
+const HOUR = 3600_000
+const usd = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' USD'
+const num = (n: number) => Math.round(n).toLocaleString('vi-VN')
+const label = (hour: number) => {
+  const h = (hour + 7) % 24
+  return `${h}–${h + 1} giờ`
+}
+
+/** Mức dùng Cloudflare 24 giờ gần nhất, theo giờ và theo game, kèm chi phí ước tính */
+export function UsageCard({ usage, now }: { usage: HourUse[]; now: number }) {
+  const [kind, setKind] = useState('')
+  const last = Math.floor(now / HOUR)
+  const recent = usage.filter((u) => u.hour > last - 24)
+  const rows = recent.filter((u) => u.kind === kind).sort((a, b) => a.hour - b.hour)
+  const max = Math.max(1, ...rows.map((r) => r.msgs))
+  const busiest = rows.find((r) => r.msgs === max)
+  const sum = (k: 'msgs' | 'ms') => rows.reduce((s, r) => s + r[k], 0)
+  // tính từ giờ đầu tiên có số liệu, để mới đo vài giờ thì không bị chia cho cả ngày
+  const first = Math.min(...recent.map((u) => u.hour))
+  const hours = recent.length ? Math.max(1, now / HOUR - first) : 0
+  const cost = monthlyCost(sum('msgs'), sum('ms'), hours)
+  const kinds = GAMES.filter((g) => recent.some((u) => u.kind === g.kind))
+  return (
+    <section className="ad-card" data-testid="usage">
+      <div className="ad-plays-head">
+        <h2>Mức dùng Cloudflare theo giờ</h2>
+        <select className="ad-usage-pick" aria-label="Chọn game" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">Mọi game</option>
+          {kinds.map((g) => <option key={g.kind} value={g.kind}>{g.name}</option>)}
+        </select>
+      </div>
+      {rows.length ? (
+        <>
+          <p className="ad-usage-sum">
+            Nếu cả tháng đều như {num(hours)} giờ này: <b>{usd(cost.full)}</b>{kind ? ' cho riêng game này' : ''}, chưa trừ phần có sẵn trong gói.
+            {!kind && <> Trừ rồi thì trả thêm <b>{usd(cost.over)}</b> ngoài 5 USD tiền gói.</>}
+          </p>
+          <div className="ad-scroll">
+            <table className="ad-usage">
+              <thead><tr><th>Giờ</th><th className="ad-barcol">Tin mỗi phút</th><th>Lúc bận nhất</th><th>Đông nhất</th><th>GB-giây</th></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.hour} className={r === busiest ? 'top' : ''} data-hour={r.hour}>
+                    <th scope="row">{label(r.hour)}</th>
+                    <td className="ad-barcol">
+                      <div className="ad-bar"><i style={{ width: `${(r.msgs / max) * 100}%` }} /><b>{num(r.msgs / 60)}</b></div>
+                    </td>
+                    <td>{num(r.top / 5)}</td>
+                    <td>{r.peak} người</td>
+                    <td>{num(gbSeconds(r.ms))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p>Chưa có số liệu. Các phòng báo 5 phút một lần.</p>
+      )}
+      <p className="muted">
+        Giờ Việt Nam, hàng tô vàng là giờ bận nhất. “Lúc bận nhất” là số tin mỗi phút của 5 phút cao điểm. GB-giây do phòng tự ước tính, số tính tiền thật xem trong bảng điều khiển Cloudflare.
+      </p>
+    </section>
+  )
+}

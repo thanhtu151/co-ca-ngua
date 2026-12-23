@@ -2,9 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { GAMES, HUB_PATH } from '../hub/games'
 import { friendlyError, onlineEnabled } from '../net/store'
 import { CLOUD_NAME, lock, unlock, watchLive, type LiveState } from './live'
-import { setFallback } from '../net/cloud'
+import { NET, cloudGame, setFallback, setGameOff } from '../net/cloud'
 import { whyDenied, type GameCount, type LiveRoom } from './stats'
 import { PlaysCard } from './PlaysCard'
+import { UsageCard } from './UsageCard'
 import './admin.css'
 
 /** Gói Firebase miễn phí (Spark) cho 100 kết nối cùng lúc mỗi project */
@@ -97,6 +98,8 @@ export function AdminPage() {
 
       <PlaysCard plays={live.plays} now={now} partial={live.projects.some((p) => p.name === CLOUD_NAME && p.locked)} />
 
+      {live.fallback !== null && <UsageCard usage={live.usage} now={now} />}
+
       <section className="ad-card">
         <h2>Phòng đang có người</h2>
         {rooms.length ? (
@@ -140,13 +143,13 @@ export function AdminPage() {
             <div key={p.name} className="ad-quota">
               <p>
                 {live.projects.length > 1 && <b>{p.name === '[DEFAULT]' ? 'Firebase' : `Project riêng ${p.name.slice(2)}`}: </b>}
-                {p.locked ? 'chưa đặt adminKey ở project này nên không xem được.' : <><b>{p.connections}</b> trên {FREE_CONNECTIONS} kết nối miễn phí{pct >= 80 ? '. ⚠️ Sắp đầy, người vào sau có thể không chơi được.' : ''}</>}
+                {p.locked ? NET === 'cf' ? 'chưa mở khoá trên máy này nên thiếu các phòng ở đó. Bấm “Khoá máy này” rồi nhập lại mật khẩu.' : 'chưa đặt adminKey ở project này nên không xem được.' : <><b>{p.connections}</b> trên {FREE_CONNECTIONS} kết nối miễn phí{pct >= 80 ? '. ⚠️ Sắp đầy, người vào sau có thể không chơi được.' : ''}</>}
               </p>
               {!p.locked && <div className={pct >= 80 ? 'ad-meter hot' : 'ad-meter'}><i style={{ width: pct + '%' }} /></div>}
             </div>
           )
         })}
-        {live.fallback !== null && <Fallback on={live.fallback} />}
+        {live.fallback !== null && <Fallback on={live.fallback} off={live.off} />}
         <p className="muted">Chỉ đếm người đã vào phòng online. Người mới mở trang chủ của game và người chơi một máy với bot không nằm trong các số này.</p>
       </section>
     </main>
@@ -154,7 +157,7 @@ export function AdminPage() {
 }
 
 /** Công tắc khẩn: Cloudflare trục trặc thì cho phòng mới về Firebase, không cần deploy */
-function Fallback({ on }: { on: boolean }) {
+function Fallback({ on, off }: { on: boolean; off: string[] }) {
   const [asking, setAsking] = useState(false)
   const flip = () => {
     setFallback(!on)
@@ -174,6 +177,20 @@ function Fallback({ on }: { on: boolean }) {
       ) : (
         <button className="btn sm" onClick={() => setAsking(true)}>{on ? 'Dùng lại Cloudflare' : 'Đưa phòng mới về Firebase'}</button>
       )}
+      <p className="ad-switch-title"><b>Hoặc tắt riêng từng game</b> <span className="muted">(bấm để đổi, chỉ áp dụng cho phòng mới)</span></p>
+      <ul className="ad-switches">
+        {GAMES.filter((g) => cloudGame(g.kind)).map((g) => {
+          const here = !on && !off.includes(g.kind)
+          return (
+            <li key={g.kind}>
+              <button role="switch" aria-checked={here} disabled={on} data-switch={g.kind} onClick={() => setGameOff(g.kind, here)}>
+                <span><span aria-hidden>{g.emoji}</span> {g.name}</span>
+                <b>{here ? 'Cloudflare' : 'Firebase'}</b>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }

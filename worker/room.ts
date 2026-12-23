@@ -6,6 +6,7 @@ import { uidOf } from '../src/net/uid'
 import { applyWrites, RULES, type Change, type Write } from './core'
 import type { Env } from './index'
 import type { RoomInfo } from './registry'
+import { SLOT_MS } from '../src/net/usage'
 
 /**
  * Gói miễn phí chỉ cho ghi ổ 100.000 dòng mỗi ngày, nên ghi thật thưa. Giữa hai lần ghi, bản chụp phòng nằm trong
@@ -22,6 +23,8 @@ const REPORT_MS = 60_000
 /** Mốc chống gửi dồn dập: mất cũng không sao, không đáng ghi ổ */
 const TRIVIAL = ['limits', 'chatlimit']
 const ALL = () => true
+/** Không có tin nào chừng này thì Cloudflare cho phòng ngủ và thôi tính tiền thời gian chạy */
+const NAP_MS = 10_000
 /** Dòng trên ổ gom mọi nhánh nhỏ của phòng (ván, ghế, ai đang ở đây…); mỗi nhánh trong KEEP một dòng riêng */
 const MAIN = '.room'
 /** Trình duyệt gửi ping mỗi 20 giây; im quá lâu coi như đã rớt mạng (tab ẩn bị trình duyệt hãm còn 1 lần/phút) */
@@ -53,6 +56,19 @@ interface Snap {
   n: number
   /** JSON của Saved; null: phòng to quá, xem trên ổ */
   data: Uint8Array | null
+  use?: Use
+}
+
+/** Mức dùng chưa báo cho sổ chung */
+interface Use {
+  /** số tin nhận được */
+  msgs: number
+  /** thời gian phòng thức, ước tính */
+  ms: number
+  /** đông nhất trong phòng */
+  n: number
+  /** khung 5 phút đang đếm */
+  slot: number
 }
 interface Saved {
   code: string
@@ -99,6 +115,9 @@ export class Room extends DurableObject<Env> {
   private big = false
   /** nội dung phòng đổi từ lần chụp trước */
   private moved = false
+  private use: Use = { msgs: 0, ms: 0, n: 0, slot: 0 }
+  /** lúc có việc gần nhất, để đếm thời gian thức */
+  private busyAt = 0
   private sessions = new WeakMap<WebSocket, Session>()
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -120,6 +139,8 @@ export class Room extends DurableObject<Env> {
     // còn tên người trên ổ mà không rõ đã báo gì cho sổ chung: báo lại từ đầu
     if (getAt(this.tree, ['presence']) || getAt(this.tree, ['gpresence'])) this.told = '?'
     for (const ws of ctx.getWebSockets()) this.adopt(ws)
+    this.use.ms += NAP_MS // thức dậy lần nào cũng chờ thêm chừng này mới ngủ lại
+    this.busyAt = Date.now()
   }
 
   /** Lấy lại bản chụp trong phần đính kèm nếu mới hơn bản đang có */
@@ -128,6 +149,7 @@ export class Room extends DurableObject<Env> {
     if (!snap || snap.n <= this.snapN) return
     this.snapN = snap.n
     this.big = !snap.data
+    if (snap.use) this.use = { ...snap.use }
     if (!snap.data) return
     const s = JSON.parse(new TextDecoder().decode(snap.data)) as Saved
     this.code = s.code
@@ -152,7 +174,7 @@ export class Room extends DurableObject<Env> {
     const data = new TextEncoder().encode(JSON.stringify(saved))
     this.big = data.length > SNAP_MAX
     this.moved = false
-    const snap: Snap = { n: ++this.snapN, data: this.big ? null : data }
+    const snap: Snap = { n: ++this.snapN, data: this.big ? null : data, use: { ...this.use } }
     for (const ws of this.ctx.getWebSockets()) {
       const s = this.session(ws)
       if (s) this.save(ws, { ...s, snap })
@@ -188,6 +210,7 @@ export class Room extends DurableObject<Env> {
     if (typeof raw !== 'string' || raw.length > MAX_MSG) return ws.close(1009, 'too big')
     const s = this.session(ws)
     if (!s) return
+    this.use.msgs++
     let m: ClientMsg
     try {
       m = JSON.parse(raw)
@@ -348,11 +371,28 @@ export class Room extends DurableObject<Env> {
     }
     const turned = this.report(now)
     const empty = !this.live().length
+    this.meter(now)
     if (empty || turned || now - this.flushed > (this.big ? BIG_SAVE_MS : SAVE_MS)) this.flush(now)
     // những nhánh không nằm trong bản chụp phải xuống ổ trước khi phòng ngủ
     else if (quiet) this.flush(now, this.big ? ALL : (k) => k in KEEP)
-    if (this.moved) this.stamp()
+    if (this.moved || quiet) this.stamp()
     if (empty && this.tree !== null) this.sleep(now)
+  }
+
+  /** Đo mức dùng cho trang quản trị: báo sổ chung 5 phút một lần, mọi phòng cùng lúc để sổ chung còn được ngủ */
+  private meter(now: number) {
+    const n = this.live().length
+    this.use.n = Math.max(this.use.n, n)
+    this.use.ms += Math.min(now - this.busyAt, NAP_MS)
+    this.busyAt = now
+    const slot = Math.floor(now / SLOT_MS)
+    this.use.slot ||= slot
+    if (slot === this.use.slot && n) return
+    const kind = getAt(this.tree, ['rooms', this.code]) ? 'cangua' : getAt(this.tree, ['grooms', this.code, 'kind'])
+    const { msgs, ms, n: most, slot: then } = this.use
+    this.use = { msgs: 0, ms: 0, n, slot }
+    this.moved = true
+    if (typeof kind === 'string' && msgs) this.ctx.waitUntil(this.registry().used(kind, then, msgs, ms, most).catch(() => {}))
   }
 
   /** Không còn ai: ghi mốc để tính ngày xoá. Mỗi lần ghi, mỗi lần hẹn giờ đều tính một dòng nên mốc còn mới thì thôi. */

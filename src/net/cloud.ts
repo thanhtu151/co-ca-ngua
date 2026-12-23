@@ -2,6 +2,7 @@
 // Giữ một bản sao dữ liệu phòng, ghi thì hiện ngay tại máy mình rồi mới đợi máy chủ duyệt (giống Firebase).
 import { clean, getAt, overlaps, same, setAt, split, type Node } from './tree'
 import { uidOf } from './uid'
+import type { HourUse } from './usage'
 
 export const cloudUrl = ((import.meta.env.VITE_CF_URL as string | undefined) || '').replace(/\/$/, '')
 const cloudGames = ((import.meta.env.VITE_CF_GAMES as string | undefined) || '').split(',').map((s) => s.trim())
@@ -13,7 +14,7 @@ export const isCloudCode = (code: string) => !!cloudUrl && code.length === CLOUD
  * Nơi tạo phòng mới, chọn lúc build: VITE_NET=fb thì mọi game ở Firebase, cf thì mọi game ở Cloudflare.
  * Không đặt thì theo danh sách VITE_CF_GAMES ("all" hoặc "keoco,noitu,…").
  */
-const NET = ((import.meta.env.VITE_NET as string | undefined) || '').trim()
+export const NET = ((import.meta.env.VITE_NET as string | undefined) || '').trim()
 export function placedOnCloud(kind: string, net: string, games: string[]): boolean {
   if (net === 'fb') return false
   return net === 'cf' || games.includes('all') || games.includes(kind)
@@ -21,21 +22,25 @@ export function placedOnCloud(kind: string, net: string, games: string[]): boole
 
 /** Công tắc khẩn ở trang quản trị đang bật, hoặc máy chủ Cloudflare không trả lời: phòng mới tạm về Firebase */
 let fallback = false
+/** Game bị tắt riêng ở trang quản trị: phòng mới về Firebase */
+let turnedOff: string[] = []
 let askedAt = 0
 let asking: Promise<void> | null = null
 const NET_FRESH_MS = 30_000
 const NET_RETRY_MS = 5000
 
 /** Gọi trước khi tạo hoặc tìm phòng, để biết công tắc khẩn đang thế nào */
-export function checkNet(): Promise<void> {
-  if (!cloudUrl || NET === 'fb' || Date.now() - askedAt < (fallback ? NET_RETRY_MS : NET_FRESH_MS)) return Promise.resolve()
+export function checkNet(now = false): Promise<void> {
+  if (!cloudUrl || NET === 'fb' || (!now && Date.now() - askedAt < (fallback ? NET_RETRY_MS : NET_FRESH_MS))) return Promise.resolve()
   return (asking ||= (async () => {
     const stop = new AbortController()
     const late = setTimeout(() => stop.abort(), 3000)
     try {
       const res = await fetch(cloudUrl + '/net', { signal: stop.signal })
       if (!res.ok) throw new Error('net ' + res.status)
-      fallback = (await res.json()).fb === true
+      const net = await res.json()
+      fallback = net.fb === true
+      turnedOff = Array.isArray(net.off) ? net.off : []
     } catch {
       fallback = true
     }
@@ -45,8 +50,12 @@ export function checkNet(): Promise<void> {
   })())
 }
 
+/** Có công tắc nào đang đưa phòng mới về Firebase không */
+export const divertsToFirebase = () => fallback || turnedOff.length > 0
+/** Bản build này có đặt game đó ở Cloudflare không (chưa tính công tắc) */
+export const cloudGame = (kind: string) => !!cloudUrl && placedOnCloud(kind, NET, cloudGames)
 /** Game này có tạo phòng mới trên Cloudflare không */
-export const cloudHosts = (kind: string) => !!cloudUrl && !fallback && placedOnCloud(kind, NET, cloudGames)
+export const cloudHosts = (kind: string) => cloudGame(kind) && !fallback && !turnedOff.includes(kind)
 
 const PING_MS = 20_000
 const PONG_MS = 10_000
@@ -446,6 +455,9 @@ export interface CloudAdmin {
   plays: Record<string, Record<string, number>>
   /** công tắc khẩn: phòng mới tạm về Firebase */
   fb: boolean
+  /** các game bị tắt riêng */
+  off: string[]
+  usage: HourUse[]
 }
 const TOKEN = 'xg_admin'
 
@@ -481,14 +493,15 @@ export const lockCloud = () => localStorage.removeItem(TOKEN)
 /** Kết nối quản trị đã mở khoá, để gửi lệnh */
 let adminWs: WebSocket | null = null
 /** Bật/tắt công tắc khẩn; máy chủ báo lại cho mọi trang quản trị đang mở */
-export function setFallback(fb: boolean): boolean {
-  if (adminWs?.readyState !== 1) return false
-  adminWs.send(JSON.stringify({ t: 'net', fb }))
-  return true
+export const setFallback = (fb: boolean) => command({ t: 'net', fb })
+/** Tắt riêng một game: phòng mới của game đó về Firebase */
+export const setGameOff = (kind: string, off: boolean) => command({ t: 'off', kind, off })
+function command(x: object) {
+  if (adminWs?.readyState === 1) adminWs.send(JSON.stringify(x))
 }
 
 export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
-  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {}, plays: {}, fb: false }
+  const s: CloudAdmin = { access: 'checking', connected: false, rooms: {}, plays: {}, fb: false, off: [], usage: [] }
   let ws: WebSocket | null = null
   let closed = false
   let tries = 0
@@ -509,9 +522,14 @@ export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
         s.rooms = m.rooms
         s.plays = m.plays || {}
         s.fb = m.fb === true
+        s.off = m.off || []
+        s.usage = m.usage || []
         adminWs = w
       } else if (m.t === 'net') {
         s.fb = m.fb === true
+        s.off = m.off || []
+      } else if (m.t === 'usage') {
+        s.usage = m.usage
       } else if (m.t === 'play') {
         s.plays = { ...s.plays, [m.kind]: { ...s.plays[m.kind], [m.day]: m.n } }
       } else if (m.t === 'room') {
@@ -531,9 +549,11 @@ export function watchCloudAdmin(cb: (s: CloudAdmin) => void): () => void {
   }
   open()
   const ping = setInterval(() => ws?.readyState === 1 && ws.send('p'), 25_000)
+  const more = setInterval(() => s.access === 'open' && command({ t: 'usage' }), 300_000)
   return () => {
     closed = true
     clearInterval(ping)
+    clearInterval(more)
     clearTimeout(retry)
     ws?.close()
   }

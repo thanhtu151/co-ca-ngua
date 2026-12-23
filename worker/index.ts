@@ -15,7 +15,7 @@ export interface Env {
 const ORIGIN = /^(https:\/\/((co-ca-ngua|xom-game)(-[a-z0-9-]+)?)\.vercel\.app|https:\/\/([a-z0-9-]+\.)?xom-game\.pages\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/
 
 /** Công tắc khẩn, nhớ vài giây để không phải hỏi sổ chung mỗi lần có người mở trang */
-let net = { fb: false, at: 0 }
+let net = { fb: false, off: [] as string[], at: 0 }
 const NET_MS = 3000
 
 export default {
@@ -23,8 +23,8 @@ export default {
     const url = new URL(req.url)
     if (url.pathname === '/') return new Response('Xóm Game: máy chủ đang chạy.', { headers: { 'content-type': 'text/plain; charset=utf-8' } })
     if (url.pathname === '/net') {
-      if (Date.now() - net.at > NET_MS) net = { fb: await env.REGISTRY.get(env.REGISTRY.idFromName('all'), { locationHint: 'apac' }).fallback(), at: Date.now() }
-      return Response.json({ fb: net.fb }, { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } })
+      if (Date.now() - net.at > NET_MS) net = { ...(await env.REGISTRY.get(env.REGISTRY.idFromName('all'), { locationHint: 'apac' }).switches()), at: Date.now() }
+      return Response.json({ fb: net.fb, off: net.off }, { headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } })
     }
     if (url.pathname === '/match') {
       const origin = req.headers.get('Origin') || ''

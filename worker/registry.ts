@@ -2,6 +2,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { dayOf } from '../src/net/day'
 import type { Node } from '../src/net/tree'
+import { HOUR_SLOTS, SLOT_MS, type HourUse } from '../src/net/usage'
 import type { Env } from './index'
 
 export interface RoomInfo {
@@ -17,6 +18,10 @@ export interface RoomInfo {
 }
 
 const STALE_MS = 86400_000
+/** Giữ số liệu mức dùng 14 ngày, gửi cho trang quản trị 48 giờ gần nhất */
+const USAGE_KEEP = (14 * 86400_000) / SLOT_MS
+const USAGE_SHOW = (48 * 3600_000) / SLOT_MS
+const KIND = /^[a-z]{2,20}$/
 
 async function sign(secret: string): Promise<string> {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
@@ -34,6 +39,7 @@ export class Registry extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'))
     this.put('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID')
     this.put('CREATE TABLE IF NOT EXISTS plays (day INTEGER, kind TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, kind)) WITHOUT ROWID')
+    this.put('CREATE TABLE IF NOT EXISTS usage (slot INTEGER, kind TEXT, msgs INTEGER NOT NULL, ms INTEGER NOT NULL, peak INTEGER NOT NULL, PRIMARY KEY (slot, kind)) WITHOUT ROWID')
     this.put('CREATE TABLE IF NOT EXISTS flags (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID')
   }
 
@@ -46,9 +52,31 @@ export class Registry extends DurableObject<Env> {
     }
   }
 
-  /** Công tắc khẩn đang bật: phòng mới tạm về Firebase */
-  fallback(): boolean {
-    return this.ctx.storage.sql.exec("SELECT v FROM flags WHERE k = 'fb'").toArray()[0]?.v === '1'
+  /** Công tắc ở trang quản trị. `fb`: mọi phòng mới về Firebase; `off`: chỉ các game này về Firebase */
+  switches(): { fb: boolean; off: string[] } {
+    const on = this.ctx.storage.sql.exec<{ k: string }>("SELECT k FROM flags WHERE v = '1'").toArray().map((r) => r.k)
+    return { fb: on.includes('fb'), off: on.filter((k) => k.startsWith('off:')).map((k) => k.slice(4)) }
+  }
+
+  /** Một phòng vừa báo mức dùng trong một khung 5 phút */
+  used(kind: string, slot: number, msgs: number, ms: number, most: number): void {
+    let peak = 0
+    for (const r of this.ctx.storage.sql.exec<{ info: string }>('SELECT info FROM rooms')) {
+      const i = JSON.parse(r.info) as RoomInfo
+      if (i.kind === kind) peak += Object.keys(i.people).length
+    }
+    this.put(
+      'INSERT INTO usage VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET msgs = msgs + excluded.msgs, ms = ms + excluded.ms, peak = MAX(peak, excluded.peak)',
+      slot, kind, msgs, Math.round(ms), Math.max(peak, most),
+    )
+  }
+
+  private usage(): HourUse[] {
+    const from = Math.floor(Date.now() / SLOT_MS) - USAGE_SHOW
+    const per = `SELECT slot / ${HOUR_SLOTS} AS hour, kind, SUM(msgs) AS msgs, SUM(ms) AS ms, MAX(peak) AS peak, MAX(msgs) AS top FROM usage WHERE slot > ? GROUP BY 1, 2`
+    // tổng mọi game tính riêng: các game đông nhất ở những lúc khác nhau
+    const all = `SELECT slot / ${HOUR_SLOTS} AS hour, '' AS kind, SUM(m) AS msgs, SUM(t) AS ms, MAX(p) AS peak, MAX(m) AS top FROM (SELECT slot, SUM(msgs) AS m, SUM(ms) AS t, SUM(peak) AS p FROM usage WHERE slot > ? GROUP BY slot) GROUP BY 1`
+    return [per, all].flatMap((q) => this.ctx.storage.sql.exec(q, from).toArray() as unknown as HourUse[])
   }
 
   /** Mỗi người 3 phòng trong 24 giây; mỗi địa chỉ mạng 60 phòng trong 10 phút (cả công ty chung một địa chỉ) */
@@ -124,17 +152,18 @@ export class Registry extends DurableObject<Env> {
 
   private welcome(ws: WebSocket, token: string) {
     this.put('DELETE FROM rooms WHERE at < ?', Date.now() - STALE_MS)
+    this.put('DELETE FROM usage WHERE slot < ?', Math.floor(Date.now() / SLOT_MS) - USAGE_KEEP)
     const rooms: Record<string, RoomInfo> = {}
     for (const r of this.ctx.storage.sql.exec<{ code: string; info: string }>('SELECT code, info FROM rooms')) rooms[r.code] = JSON.parse(r.info)
     const plays: Record<string, Record<string, number>> = {}
     for (const r of this.ctx.storage.sql.exec<{ day: number; kind: string; n: number }>('SELECT day, kind, n FROM plays')) (plays[r.kind] ||= {})[r.day] = r.n
-    ws.send(JSON.stringify({ t: 'in', token, rooms, plays, fb: this.fallback() }))
+    ws.send(JSON.stringify({ t: 'in', token, rooms, plays, ...this.switches(), usage: this.usage() }))
   }
 
   /** Người ở ngoài cửa gửi mật khẩu; đúng thì nhận mã nhớ máy rồi nối lại bằng mã đó */
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (typeof raw !== 'string' || raw.length > 500) return
-    if (this.ctx.getTags(ws).includes('in')) return this.command(raw)
+    if (this.ctx.getTags(ws).includes('in')) return this.command(ws, raw)
     const ip = String(ws.deserializeAttachment())
     const key = this.env.ADMIN_KEY || ''
     const right = key.length >= 10 && (await sign(raw)) === (await sign(key))
@@ -145,16 +174,21 @@ export class Registry extends DurableObject<Env> {
   }
 
   /** Lệnh từ trang quản trị đã mở khoá */
-  private command(raw: string) {
-    let m: { t?: string; fb?: unknown }
+  private command(ws: WebSocket, raw: string) {
+    let m: { t?: string; fb?: unknown; kind?: unknown; off?: unknown }
     try {
       m = JSON.parse(raw)
     } catch {
       return
     }
-    if (m.t !== 'net' || typeof m.fb !== 'boolean') return
-    this.put("INSERT OR REPLACE INTO flags VALUES ('fb', ?)", m.fb ? '1' : '0')
-    this.tell(JSON.stringify({ t: 'net', fb: this.fallback() }))
+    if (m.t === 'usage') return ws.send(JSON.stringify({ t: 'usage', usage: this.usage() }))
+    if (m.t === 'net' && typeof m.fb === 'boolean') this.flag('fb', m.fb)
+    else if (m.t === 'off' && typeof m.kind === 'string' && KIND.test(m.kind) && typeof m.off === 'boolean') this.flag('off:' + m.kind, m.off)
+    else return
+    this.tell(JSON.stringify({ t: 'net', ...this.switches() }))
+  }
+  private flag(k: string, on: boolean) {
+    this.put('INSERT OR REPLACE INTO flags VALUES (?, ?)', k, on ? '1' : '0')
   }
 
   webSocketClose(ws: WebSocket) {

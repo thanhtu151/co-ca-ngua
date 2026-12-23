@@ -68,3 +68,20 @@
 @media (max-width: 560px) {
   .ad-plays li { grid-template-columns: 142px minmax(0, 1fr) auto; gap: 6px; font-size: .88rem; }
 }
+
+/* Tắt riêng từng game */
+.ad-switch-title { padding-top: 12px; }
+.ad-switches { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.ad-switches button { width: 100%; min-height: 44px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font-size: .9rem; text-align: left; }
+.ad-switches button:focus-visible { outline: 3px solid #2a78d6; outline-offset: 2px; }
+.ad-switches button b { color: #1d5fae; }
+.ad-switches button[aria-checked='false'] { background: #fff4d9; }
+.ad-switches button[aria-checked='false'] b { color: #8a4b00; }
+
+/* Mức dùng Cloudflare theo giờ */
+.ad-usage-pick { max-width: 100%; min-height: 40px; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font: inherit; font-size: .9rem; }
+.ad-usage td, .ad-usage thead th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ad-usage td.ad-barcol { text-align: left; }
+.ad-usage .top th, .ad-usage .top td { font-weight: 700; background: #fff4d9; }
+.ad-usage-sum { margin-bottom: 10px !important; }
+@media (max-width: 560px) { .ad-usage thead th:nth-child(n + 2) { white-space: normal; vertical-align: bottom; } }

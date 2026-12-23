@@ -62,16 +62,19 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
 - Bật cho web (biến môi trường lúc build): `VITE_CF_URL=https://xom-game.<tên miền phụ>.workers.dev`, rồi chọn nơi tạo phòng mới bằng `VITE_NET`:
   - để trống: theo danh sách `VITE_CF_GAMES`, như `keoco,noitu,cangua` hoặc `all` (web thật đang dùng cách này);
     - Đang bật trên web: `cangua,tiphu,oanquan,homot,baucua,noitu,masoi,giandiep,vedoan`.
-    - Đã chơi thử tới hết ván trên máy chủ thử, thêm vào được: `covua,cotuong,xidach`.
-    - Cũng đã chơi thử đạt, nhưng chờ xem chi phí thật rồi mới thêm: `keoco,baobo,datbom,tatlon,bancung,caulong,cuopco,banbi,nammuoi,sungnuoc`.
+    - Bật thêm từ 23/12: `covua,cotuong,xidach`, và `banbi` để đo chi phí 24 giờ.
+    - Đã chơi thử đạt, chờ số đo rồi mới thêm: `keoco,baobo,datbom,tatlon,bancung,caulong,cuopco,nammuoi,sungnuoc`.
       Phòng đang chơi thì máy chủ không ngủ được: khoảng 450 GB-giây mỗi giờ mỗi phòng (0,0056 USD sau khi hết phần có sẵn trong gói).
   - `fb`: mọi game ở Firebase; `cf`: mọi game ở Cloudflare.
 - Quay lại Firebase:
   - Nhanh nhất, không cần deploy: `/admin` → Mức dùng máy chủ → **Đưa phòng mới về Firebase**. Người mở trang sau đó dùng Firebase ngay, trang đang mở sẵn thì trong khoảng 30 giây. Máy chủ Cloudflare không trả lời thì trang tự về Firebase.
+  - Tắt riêng một game: cùng chỗ đó, bấm vào tên game. Chỉ phòng mới của game đó về Firebase, cũng không cần deploy.
   - Lâu dài: đặt `VITE_NET=fb` rồi build lại. Giữ nguyên `VITE_CF_URL` để phòng đang mở chơi nốt.
   - Cả hai cách chỉ đổi chỗ của phòng mới, phòng đang chơi ở đâu thì ở nguyên đó. Firebase miễn phí chỉ chịu 100 kết nối cùng lúc.
 - Bản web có `/net` cần worker mới: **deploy worker trước**, nếu không trang tưởng máy chủ hỏng và tạo phòng ở Firebase.
 - Hạn mức miễn phí mỗi ngày: 100.000 yêu cầu (20 tin nhắn tính là 1), 100.000 dòng ghi ổ, làm mới lúc 7 giờ sáng giờ Việt Nam. Gói trả phí: 50 triệu dòng, 1 triệu yêu cầu, 400.000 GB-giây mỗi tháng, vượt thì tính thêm tiền. Mỗi phòng đang chơi ghi khoảng 1 dòng mỗi phút, cộng vài dòng khi có người vào ra hay ván đổi trạng thái; giữa hai lần ghi, bản chụp phòng nằm trong phần đính kèm của kết nối (xem `worker/room.ts`). Máy chủ khởi động lại đột ngột thì ván lùi về tối đa khoảng 1 phút.
+- `/admin` đọc đúng nơi theo `VITE_NET`: `cf` chỉ đọc Cloudflare (đọc thêm Firebase khi có công tắc đang bật), `fb` chỉ đọc Firebase, để trống thì đọc cả hai.
+- Đo chi phí: `/admin` → **Mức dùng Cloudflare theo giờ**, xem chung hoặc từng game. Mỗi phòng tự đếm số tin, thời gian thức (ước tính) và số người, báo sổ chung 5 phút một lần (`src/net/usage.ts`). CPU và số tính tiền thật chỉ có trong bảng điều khiển Cloudflare.
 - Thử phòng ngủ rồi dậy, khởi động lại: `e2e/nap.mjs`. `worker/dev.ts` in từng dòng ghi (`ROW …`) để đo hạn mức.
 - Thử trên máy: `npm run cloud` (mọi game), `ONLY=keoco npm run cloud`, `E2E_SCRIPT=e2e/rooms.mjs npm run cloud`.
 
