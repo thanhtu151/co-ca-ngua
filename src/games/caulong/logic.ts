@@ -36,6 +36,8 @@ export interface CLState {
   longest: number
   /** 1 = luật sân thật (chạy bốn hướng, giao chéo ô, biên dọc). Chỉ bật khi cả phòng mở bản mới, xem allKnow. */
   real?: 1
+  /** 1 = chủ phòng không cho dùng tự chạy đón cầu */
+  hand?: 1
   seq: number
 }
 /** Dấu "trang này biết luật sân thật" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế. Trang bản cũ không ghi. */
@@ -88,6 +90,7 @@ export function newState(seats: number[], rnd: () => number, options?: Record<st
     wins: zeros(),
     longest: 0,
     ...(options?.real ? { real: 1 as const } : {}),
+    ...(options?.auto === 0 ? { hand: 1 as const } : {}),
     seq: 0,
   }
 }
@@ -116,6 +119,7 @@ export function normalize(raw: unknown): CLState {
     wins: dense(o.wins, SEATS),
     longest: num(o.longest),
     ...(o.real === 1 ? { real: 1 as const } : {}),
+    ...(o.hand === 1 ? { hand: 1 as const } : {}),
     seq: num(o.seq),
   }
 }

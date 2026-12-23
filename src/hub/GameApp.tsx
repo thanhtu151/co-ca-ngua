@@ -299,6 +299,8 @@ const KINDS: Record<GameKind, KindCfg> = {
         <li>Ai được điểm thì giao cầu. Đánh đôi: đội đang giao mà ghi điểm thì hai người đổi ô, người cũ giao tiếp; bên kia giành lại quyền giao thì đứng yên ô cũ.</li>
         <li>Chạy theo mũi tên tới vòng tròn, đó là chỗ đón cầu. Hiện chữ “Đánh!” thì vung vợt; vung quá sớm thì cầu dễ bay lệch. Giữ hướng trái, phải lúc đánh để lái cầu.</li>
         <li>Máy tính: bốn phím mũi tên hoặc W A S D để chạy theo hướng đang nhìn, phím cách đánh mạnh, C đánh nhẹ, X nhảy. Điện thoại: cần chạy bên trái, ba nút bên phải.</li>
+        <li>Nút 🏃 hoặc phím R bật tắt tự chạy: nhân vật tự chạy tới chỗ đón cầu với tốc độ như thường, bạn lo đánh và giữ hướng ngang để chọn góc. Bấm tiến hoặc lùi là giành lại đôi chân tới hết đường cầu đó. Chủ phòng có thể không cho dùng.</li>
+        <li>Nút đánh sáng là đánh được, vòng quanh nút khép sát là đúng nhịp nhất. Trên điện thoại, vuốt ngang trên nút đánh để chọn góc.</li>
         <li>Nút 🎥 đổi góc nhìn: sau lưng, góc nhìn thứ nhất, toàn sân, vẽ phẳng.</li>
         <li>Trong phòng còn ai mở trang bản cũ thì cả phòng chơi luật cũ (chỉ chạy tới lui) tới khi người đó tải lại trang.</li>
         <li>Đánh mạnh: cầu cao thì phông sâu, cầu thấp thì hất bổng, đang nhảy thì đập. Đánh nhẹ: bỏ nhỏ sát lưới.</li>
@@ -2013,6 +2015,7 @@ function GameRoomView({
                     ['Sân', 'mode', 'double', [['double', 'Đánh đôi (4 người)'], ['single', 'Đánh đơn (2 người)']]],
                     ['Thắng khi', 'target', DEFAULT_TARGET, TARGETS.map((n) => [n, `chạm ${n} điểm`])],
                     ['Sức máy', 'level', CL_LEVEL, CL_LEVELS.map((n, i) => [i, n])],
+                    ['Tự chạy đón cầu', 'auto', 1, [[1, 'Ai muốn thì bật'], [0, 'Không cho dùng']]],
                   ] as [string, string, string | number, [string | number, string][]][]
                 ).map(([label, key, def, choices]) => (
                   <label key={key}>

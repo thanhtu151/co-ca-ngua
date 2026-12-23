@@ -1164,7 +1164,8 @@ async function playShuttle() {
   const [ra, rb, wa, wb] = [await groom(A), await groom(B), await cauNow(A), await cauNow(B)]
   assert(JSON.stringify(ra.g) === JSON.stringify(rb.g), 'cầu: hai máy cùng tỉ số ' + JSON.stringify(ra.g.score))
   assert(JSON.stringify(wa.stats) === JSON.stringify(wb.stats) && JSON.stringify(wa.stats.score) === JSON.stringify(ra.g.score), 'cầu: hai máy dựng ra cùng một trận')
-  assert(!!wa.real === !process.env.OLD_BASE && (!wa.real || wa.evs.some((e) => e.r)), wa.real ? 'cầu: cả phòng mở bản mới thì chơi luật sân thật' : 'cầu: có người mở bản cũ thì cả phòng chơi luật cũ')
+  // OLD_REAL: bản cũ đem thử đã biết luật sân thật (từ PR 44), chỉ chưa có tự chạy
+  assert(!!wa.real === (!process.env.OLD_BASE || !!process.env.OLD_REAL) && (!wa.real || wa.evs.some((e) => e.r)), wa.real ? 'cầu: cả phòng mở bản mới thì chơi luật sân thật' : 'cầu: có người mở bản cũ thì cả phòng chơi luật cũ')
   const by = (i) => wa.evs.filter((e) => e.s === i && e.n > 0).length
   log('  cú đánh', wa.evs.length, 'đỡ được', by(0), by(1), 'dài nhất', ra.g.longest, 'kiểu', [...new Set(wa.evs.map((e) => e.c))].sort().join(), [...seen].join(' '))
   assert(by(0) > 1 && by(1) > 1, 'cầu: cả phím lẫn cảm ứng đều đỡ được cầu')
@@ -1179,6 +1180,60 @@ async function playShuttle() {
   await sleep(800)
   assert((await groom(B)).status === 'lobby', 'cầu: về phòng chờ')
   for (const P of [A, B]) await P.context().close()
+}
+
+/** Một mình trên điện thoại đấu với máy, không đụng cần chạy: nhân vật tự chạy, chỉ vuốt nút đánh */
+async function playShuttleAuto() {
+  log('== Cầu Lông: tự chạy đón cầu, vuốt nút để chọn góc ==')
+  const P = await player('Tự chạy', { width: 360, height: 640 }, true)
+  await P.goto(BASE + '/cau-long')
+  await P.fill('input[placeholder="Nhập tên hiển thị"]', 'An')
+  await P.click('text=Tạo phòng mới')
+  await P.waitForSelector('.code b', { timeout: 20000 })
+  await P.locator('text=Thêm máy').first().click()
+  await sleep(500)
+  await P.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await cauUntil(P, (b) => b.t > 300, 'vào trận tự chạy')
+  const cdp = await P.context().newCDPSession(P)
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
+  const r = await P.locator('.cl-strong').boundingBox()
+  const at = { x: r.x + r.width / 2, y: r.y + r.height / 2, id: 1 }
+  let ring = 9, tip = '', shot = false
+  const sides = new Map() // chỗ rơi của từng cú đỡ
+  const end = Date.now() + 90_000
+  const mine = (b) => b.evs.filter((e) => e.s === 0 && e.n > 0)
+  let b = await cauNow(P)
+  while (Date.now() < end && !(mine(b).length >= 3 && tip)) {
+    const ui = await P.evaluate(() => { const a = document.querySelector('.cl-acts'); return { hit: a?.dataset.hit === '1', ring: Number(a?.style.getPropertyValue('--ring') || 2), sub: document.querySelector('.cl-title small')?.textContent ?? '' } })
+    b = await cauNow(P)
+    ring = Math.min(ring, ui.ring)
+    if (b.world.flight?.s === 0 && b.world.n > 1) sides.set(b.world.k + ':' + b.world.n, b.world.flight.side)
+    if (ui.ring > 0.3 && ui.ring < 0.9 && !shot) { shot = true; await P.screenshot({ path: `${OUT}/caulong-ring-phone.png` }) }
+    if (b.world.done?.team === 1 && ui.sub) tip = ui.sub
+    if (ui.hit && (!b.world.n || mine(b).length < 3)) {
+      // sân nhìn ngang: vuốt xuống là đánh về phía dưới màn hình (z dương)
+      await touch('touchStart', [at])
+      await touch('touchMove', [{ ...at, y: at.y + 26 }])
+      await touch('touchEnd', [])
+      await sleep(120)
+    }
+    await sleep(20)
+  }
+  assert(mine(b).length >= 3, 'cầu: không đụng cần chạy vẫn đỡ được cầu ' + mine(b).length)
+  assert(sides.size >= 2 && [...sides.values()].every((z) => z > 0.4), 'cầu: vuốt trên nút thì cầu bay về phía đó ' + JSON.stringify([...sides.values()]))
+  assert(ring < 0.3, 'cầu: vòng quanh nút khép dần tới nhịp đánh ' + ring)
+  assert(tip.length > 12, 'cầu: mất điểm thì nói vì sao: ' + tip)
+  await P.locator('.cl-auto').tap()
+  assert((await P.locator('.cl-auto').textContent()).includes('tắt') && (await P.evaluate(() => localStorage.getItem('ccn_cau_tuchay'))) === '0', 'cầu: tắt được tự chạy và nhớ lựa chọn')
+  await P.click('text=Huỷ ván, về phòng chờ')
+  await P.click('text=Bấm lần nữa để huỷ ván')
+  await P.waitForSelector('.gh-opts select')
+  await P.selectOption('.gh-opts select >> nth=3', '0')
+  await sleep(400)
+  await P.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await cauUntil(P, (x) => x.t > 100, 'ván cấm tự chạy')
+  assert((await groom(P)).g.hand === 1 && (await P.locator('.cl-auto').count()) === 0, 'cầu: chủ phòng không cho thì không có nút tự chạy')
+  await P.context().close()
 }
 
 /** Người chờ sân cổ vũ, ném cà chua, tặng hoa; hết trận thì vào thay người thua */
@@ -2899,7 +2954,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'giandiep') await Promise.all([playSpy(0), playSpy(4)])
   if (!process.env.ONLY || process.env.ONLY === 'datbom') await Promise.all([playBombs(), playBombsDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tatlon') await Promise.all([playCans(), playCansDrop()])
-  if (!process.env.ONLY || process.env.ONLY === 'caulong') await Promise.all([playShuttle(), playShuttleDouble(), playShuttleQueue()])
+  if (!process.env.ONLY || process.env.ONLY === 'caulong') await Promise.all([playShuttle(), playShuttleDouble(), playShuttleQueue(), playShuttleAuto()])
   if (!process.env.ONLY || process.env.ONLY === 'cuopco') await Promise.all([playFlag(), playFlagDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])

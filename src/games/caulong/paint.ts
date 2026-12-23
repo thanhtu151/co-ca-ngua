@@ -1,6 +1,7 @@
 // Vẽ một khung hình "Cầu Lông" bằng canvas 2D: trọn cả sân khi máy không chạy 3D, hoặc chỉ phần chữ và bong bóng phủ lên sân 3D.
+import { TEAM_COLORS } from './look'
 import { DOWN, UP, VIEW_W, bubble, floatText, mark, net, player, shade, shuttle, skyArrow, spark, splat, tag, thrown } from './art'
-import { SHORT } from './world'
+import { HALF, SHORT, WIDE } from './world'
 import { flatLane, type Actor, type Spot, type Stage } from './stage'
 
 type G = CanvasRenderingContext2D
@@ -39,7 +40,51 @@ export function overlay(g: G, st: Stage, place: Place, hit: (x: number, y: numbe
     if (f.kind === 'emote') put(g, at.x + 0.66 * at.s, at.y, at.s, () => bubble(g, f.text, 0, f.p))
     else put(g, at.x, at.y, at.s, () => floatText(g, f.text, f.color, f.p))
   }
+  if (st.map) court(g, st)
   if (st.guide) guide(g, st.guide, st.small ? 1.5 : 1)
+}
+
+/** Sơ đồ sân nhìn từ trên xuống, phía mình ở dưới */
+function court(g: G, st: Stage) {
+  const k = st.small ? 0.3 : 0.23
+  const [w, h] = [(WIDE + 0.45) * 2 * k, (HALF + 0.6) * 2 * k]
+  put(g, -VIEW_W / 2 + w / 2 + 0.18, DOWN - h / 2 - 0.18, 1, () => {
+    const f = -st.mySide
+    const at = (x: number, z: number): [number, number] => [f * z * k, -f * x * k]
+    const dot = (x: number, z: number, r: number, fill: string) => {
+      g.beginPath()
+      g.arc(...at(x, z), r * k, 0, Math.PI * 2)
+      g.fillStyle = fill
+      g.fill()
+      g.stroke()
+    }
+    g.fillStyle = 'rgba(31,110,72,.88)'
+    g.strokeStyle = '#3a2412'
+    g.lineWidth = 0.05
+    g.fillRect(-w / 2, -h / 2, w, h)
+    g.strokeRect(-w / 2, -h / 2, w, h)
+    g.strokeStyle = 'rgba(255,255,255,.75)'
+    g.lineWidth = 0.025
+    g.strokeRect(-st.wide * k, -HALF * k, st.wide * 2 * k, HALF * 2 * k)
+    g.beginPath()
+    g.moveTo(-w / 2, 0)
+    g.lineTo(w / 2, 0)
+    g.lineWidth = 0.05
+    g.stroke()
+    g.strokeStyle = '#3a2412'
+    g.lineWidth = 0.025
+    for (const a of st.actors) dot(a.x, a.z, a.me ? 0.6 : 0.45, a.me ? '#ffe45c' : TEAM_COLORS[a.team])
+    if (st.mark) {
+      g.beginPath()
+      g.arc(...at(st.mark.x, st.mark.z), 0.7 * k, 0, Math.PI * 2)
+      g.strokeStyle = '#ffe45c'
+      g.lineWidth = 0.05
+      g.stroke()
+      g.strokeStyle = '#3a2412'
+      g.lineWidth = 0.025
+    }
+    if (st.ball) dot(st.ball.x, st.ball.z, 0.32, '#fff')
+  })
 }
 
 /** Mũi tên chỉ hướng chạy tới chỗ đón cầu; tới nơi thì báo đánh */
@@ -55,6 +100,16 @@ function guide(g: G, w: NonNullable<Stage['guide']>, s: number) {
     g.arc(0, 0, w.hit ? 0.42 : 0.34, 0, Math.PI * 2)
     g.fill()
     g.stroke()
+    if (w.ring >= 0) {
+      // vòng khép sát là đúng nhịp
+      g.beginPath()
+      g.arc(0, 0, 0.42 + w.ring * 0.75, 0, Math.PI * 2)
+      g.lineWidth = 0.07
+      g.strokeStyle = w.hit ? '#ff8a1f' : '#ffe45c'
+      g.stroke()
+      g.lineWidth = 0.05
+      g.strokeStyle = '#3a2412'
+    }
     if (ready) {
       g.fillStyle = '#3a2412'
       g.font = `800 ${w.hit ? 0.25 : 0.2}px "Be Vietnam Pro", system-ui, sans-serif`
