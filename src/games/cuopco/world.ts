@@ -90,7 +90,6 @@ export interface Match {
 }
 
 export const maxRounds = (need: number) => need * 4
-export const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by)
 export const mates = (m: Match, team: number) => m.players.filter((p) => m.team[p] === team).sort((a, b) => a - b)
 export const numbers = (m: Match) => Math.max(mates(m, 0).length, mates(m, 1).length)
 /** Số n (từ 1) của mỗi đội là ai; đội ít người thì một người giữ nhiều số */

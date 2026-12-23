@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CuopCo, matchOf, normalize, winnerOf, type CCState } from '../src/games/cuopco/logic'
-import { Brain, CHEER_CUT, DASH_WAIT, DUST_MS, JAM_MS, Pilot, predict, type Ctx, type MoveMsg, type NewEv, type Pt } from '../src/games/cuopco/sim'
+import type { Pt } from '../src/lib/motion'
+import { Brain, CHEER_CUT, DASH_WAIT, DUST_MS, JAM_MS, Pilot, predict, type Ctx, type MoveMsg, type NewEv } from '../src/games/cuopco/sim'
 import { EXTRA_MS, FLAG, GRACE_MS, H, LIMIT_MS, LINE, LOB_MS, MAX_PASS, POWER, SHOW_MS, Sim, W, maxRounds, numbersOf, seatsOf, spawnOf, type Ev, type Match } from '../src/games/cuopco/world'
 
 function rng(seed: number) {

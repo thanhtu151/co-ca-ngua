@@ -1,7 +1,8 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng, đổi dáng hay dừng; máy khác tự đoán đoạn đường ở giữa.
 import { BOT_RUN } from '../../lib/pace'
-import { NEAR, Paths, TRUNK, dist, r2, sees, settle, type Pt, type VMap } from './map'
+import { angleOf, dirOf, dist, toward, type Pt } from '../../lib/motion'
+import { NEAR, Paths, TRUNK, r2, sees, settle, type VMap } from './map'
 import { MOTES, MOTE_WAIT, RATTLE_WAIT, TAUNTS, TAUNT_WAIT, TOMATO_WAIT, giggleAt, hidersOf, limitOf, openAt, stageOf, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (0..31, -1 đứng yên), v = tốc độ, k = lượt tìm, c = dáng đang giả (0 = người) */
@@ -15,11 +16,6 @@ export interface MoveMsg {
   c: number
 }
 export type NewEv = Omit<Ev, 'id'>
-
-export const DIRS = 32
-const TURN = (Math.PI * 2) / DIRS
-export const angleOf = (a: number) => a * TURN
-export const dirOf = (x: number, y: number) => ((Math.round(Math.atan2(y, x) / TURN) % DIRS) + DIRS) % DIRS
 
 export const RUN = 3.6
 export const SEEKER_RUN = 4.6
@@ -91,8 +87,6 @@ export interface Target extends Pt {
 
 export class Pilot {
   seat: number
-  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
-  pace = 1
   p: Pt
   a = -1
   k: number
@@ -111,7 +105,8 @@ export class Pilot {
     this.form = form
   }
 
-  step(ctx: Ctx, t: number, dt: number, want: Pt | null) {
+  /** pace = hệ số tốc độ; máy chơi chạy chậm hơn người một chút */
+  step(ctx: Ctx, t: number, dt: number, want: Pt | null, pace = 1) {
     const w = ctx.world()
     if (w.k !== this.k) {
       this.k = w.k
@@ -129,9 +124,9 @@ export class Pilot {
     // bị thấy, đã xong phần mình, hoặc chưa tới giờ thì hiện nguyên hình
     if (this.form && (fly || w.status[this.seat] === 'seen' || stage === 'break' || stage === 'over')) this.form = 0
     const free = seeker ? stage === 'seek' && t >= w.stun : stage === 'count' || stage === 'seek'
-    this.a = free && want ? dirOf(want.x, want.y) : -1
+    this.a = free && want ? dirOf(Math.atan2(want.y, want.x)) : -1
     if (this.a >= 0) this.face = angleOf(this.a)
-    const v = this.pace * (fly ? FLY : seeker ? SEEKER_RUN : this.form ? SHUFFLE : RUN) * (t < this.dashUntil && !this.form ? DASH : 1)
+    const v = pace * (fly ? FLY : seeker ? SEEKER_RUN : this.form ? SHUFFLE : RUN) * (t < this.dashUntil && !this.form ? DASH : 1)
     if (this.a >= 0) this.p = walk(map, this.p, this.a, v, dt, fly)
     if (stage === 'seek' && free) {
       const home = dist(this.p, map.post) < HOME_R
@@ -278,7 +273,6 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number) {
-    me.pace = BOT_RUN
     const w = ctx.world()
     const map = ctx.map(w.k)
     if (this.k !== w.k || this.paths?.map !== map) {
@@ -307,8 +301,8 @@ export class Brain {
       else this.goal = this.hide(ctx, w, me, t)
     }
     const g = this.goal
-    const far = g ? dist(g, me.p) : 0
-    me.step(ctx, t, dt, !g || far < 0.12 ? null : isFly(w, me.seat) ? { x: g.x - me.p.x, y: g.y - me.p.y } : this.paths.step(me.p, g))
+    const want = !g || dist(g, me.p) < 0.12 ? null : isFly(w, me.seat) ? toward(me.p, g) : this.paths.step(me.p, g)
+    me.step(ctx, t, dt, want, BOT_RUN)
   }
 
   private hide(ctx: Ctx, w: World, me: Pilot, t: number): Pt | null {

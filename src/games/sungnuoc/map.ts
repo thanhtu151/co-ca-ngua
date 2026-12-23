@@ -1,14 +1,12 @@
 // Các bản đồ: nhà, tường, cây, lu nước, bụi cây, ao. Mọi thứ đối xứng qua tâm để hai phía công bằng.
 // Bản đồ chỉ là số thứ tự trong trạng thái trận, mỗi máy tự dựng ra nên không tốn thêm tin nào.
 // Chỉ thêm bản đồ mới vào cuối danh sách, đừng xếp lại hay sửa hình bản đồ cũ khi còn trang chưa tải lại.
+import { dist, type Pt } from '../../lib/motion'
+
 export const W = 26
 export const H = 18
 export const BODY = 0.34 // bán kính người
 
-export interface Pt {
-  x: number
-  y: number
-}
 export type Kind = 'house' | 'wall' | 'stall' | 'crate' | 'pond' | 'fence' | 'school' | 'bench' | 'table' | 'drum' | 'stack' | 'cart' | 'tree' | 'jar'
 /** Vật cản: hình chữ nhật nới thêm r ở mọi phía, nên w = h = 0 là hình tròn và ao là chữ nhật bo góc */
 export interface Block extends Pt {
@@ -37,7 +35,6 @@ const pts = (...list: number[][]): Pt[] => both(list.map(([x, y]) => ({ x, y }))
 const discs = (...list: number[][]): Disc[] => both(list.map(([x, y, r]) => ({ x, y, r })))
 const xy = (list: Pt[]) => list.map((p) => [p.x, p.y])
 
-export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
 /** Đứng cách mép nước chừng này thì múc được */
 const REACH = 0.85
 const edgeOf = (p: Pt, b: Block) => Math.hypot(p.x - Math.min(b.x + b.w, Math.max(b.x, p.x)), p.y - Math.min(b.y + b.h, Math.max(b.y, p.y))) - b.r

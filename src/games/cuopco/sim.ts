@@ -1,10 +1,8 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
 import { BOT_RUN } from '../../lib/pace'
-import { angleOf, dirOf, type Pt } from '../tatlon/sim'
-import { EXTRA_MS, FLAG, GRACE_MS, H, LIMIT_MS, LINE, LOB_MS, MAX_PASS, POWER, SAYS, W, dist, isHome, spawnOf, type Ev, type Match, type World } from './world'
-
-export { angleOf, type Pt }
+import { angleOf, dirOf, dist, toward, type Pt } from '../../lib/motion'
+import { EXTRA_MS, FLAG, GRACE_MS, H, LIMIT_MS, LINE, LOB_MS, MAX_PASS, POWER, SAYS, W, isHome, spawnOf, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (0..31, -1 đứng yên), v = tốc độ, k = lượt, c = 1 đang vươn tay (nhử) */
 export interface MoveMsg {
@@ -69,8 +67,6 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 
 export class Pilot {
   seat: number
-  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
-  pace = 1
   p: Pt
   a = -1
   k: number
@@ -92,7 +88,8 @@ export class Pilot {
     this.k = k
   }
 
-  step(ctx: Ctx, t: number, dt: number, want: Pt | null) {
+  /** pace = hệ số tốc độ; máy chơi chạy chậm hơn người một chút */
+  step(ctx: Ctx, t: number, dt: number, want: Pt | null, pace = 1) {
     const w = ctx.world()
     const m = ctx.match
     const team = m.team[this.seat]
@@ -108,17 +105,17 @@ export class Pilot {
     const on = w.on.includes(this.seat)
     if (!live) this.early = !!want
     else if (!want || t >= w.start + JAM_MS) this.early = false
-    this.a = live && on && want && !this.early ? dirOf(want.x, want.y) : -1
+    this.a = live && on && want && !this.early ? dirOf(Math.atan2(want.y, want.x)) : -1
     const holding = w.holder === this.seat
     for (const b of w.bags) {
       if (t < b.land || this.bags.has(b.id)) continue
       this.bags.add(b.id)
-      if (!on || !live || t > b.land + 300 || m.team[b.s] === team || dist(b.x, b.y, this.p.x, this.p.y) > DUST_R) continue
+      if (!on || !live || t > b.land + 300 || m.team[b.s] === team || dist(b, this.p) > DUST_R) continue
       this.dustUntil = t + DUST_MS
       this.dashUntil = -Infinity
       this.tell(ctx, { e: 'u', x: r2(this.p.x), y: r2(this.p.y) }, t)
     }
-    const v = this.pace * (holding ? HOLD_RUN : RUN) * (t < this.dashUntil ? DASH : 1) * (t < this.dustUntil ? DUST_SLOW : 1)
+    const v = pace * (holding ? HOLD_RUN : RUN) * (t < this.dashUntil ? DASH : 1) * (t < this.dustUntil ? DUST_SLOW : 1)
     if (this.a >= 0) this.p = bound({ x: this.p.x + (Math.cos(angleOf(this.a)) * v * dt) / 1000, y: this.p.y + (Math.sin(angleOf(this.a)) * v * dt) / 1000 }, team)
     if (live && holding) {
       const { x, y } = this.p
@@ -127,7 +124,7 @@ export class Pilot {
         const o = w.on.find((p) => {
           if (m.team[p] === team) return false
           const q = ctx.pos(p)
-          return dist(x, y, q.x, q.y) < TAG_R
+          return dist(this.p, q) < TAG_R
         })
         if (o !== undefined) this.tell(ctx, { e: 'b', x: r2(x), y: r2(y), o }, t)
       }
@@ -150,14 +147,14 @@ export class Pilot {
     return this.dashAt + DASH_WAIT - Math.min(CHEER_MAX, n) * CHEER_CUT
   }
   canGrab(w: World) {
-    return w.holder < 0 && w.on.includes(this.seat) && dist(this.p.x, this.p.y, FLAG.x, FLAG.y) < REACH
+    return w.holder < 0 && w.on.includes(this.seat) && dist(this.p, FLAG) < REACH
   }
 
   /** Đồng đội đứng gần nhất để chuyền cờ, -1 nếu không chuyền được */
   passTo(ctx: Ctx, t: number): number {
     const w = ctx.world()
     if (w.holder !== this.seat || w.passes >= MAX_PASS || t < w.grabAt + GRACE_MS) return -1
-    const d = (p: number) => dist(ctx.pos(p).x, ctx.pos(p).y, this.p.x, this.p.y)
+    const d = (p: number) => dist(ctx.pos(p), this.p)
     const near = w.on.filter((p) => p !== this.seat && ctx.match.team[p] === ctx.match.team[this.seat]).sort((a, b) => d(a) - d(b))[0]
     return near !== undefined && d(near) < PASS_R ? near : -1
   }
@@ -166,7 +163,7 @@ export class Pilot {
     const w = ctx.world()
     const m = ctx.match
     const foes = w.on.filter((p) => m.team[p] !== m.team[this.seat])
-    const d = (p: number) => (p === w.holder ? -1 : dist(ctx.pos(p).x, ctx.pos(p).y, FLAG.x, FLAG.y))
+    const d = (p: number) => (p === w.holder ? -1 : dist(ctx.pos(p), FLAG))
     const p = foes.sort((a, b) => d(a) - d(b))[0]
     if (p === undefined) return null
     const q = ctx.pos(p)
@@ -214,7 +211,7 @@ export class Pilot {
     if (old && old.k === this.k) {
       if (t - old.t < SEND_GAP) return
       const g = predict(old, t, ctx.match.team[this.seat])
-      const off = dist(g.x, g.y, this.p.x, this.p.y)
+      const off = dist(g, this.p)
       if (old.a === this.a && old.c === c && off < 0.25 && (this.a < 0 ? off < 0.03 : old.v === r2(v) && t - old.t < HEARTBEAT)) return
     } else if (this.a < 0 && !c) return // chưa rời chỗ thì khỏi báo
     this.sent = { x: r2(this.p.x), y: r2(this.p.y), a: this.a, v: r2(v), t: Math.floor(t), k: this.k, c }
@@ -246,7 +243,6 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number) {
-    me.pace = BOT_RUN
     const w = ctx.world()
     if (this.k !== w.k) {
       this.k = w.k
@@ -259,7 +255,7 @@ export class Brain {
     this.chat(ctx, w, me, t)
     const on = w.on.includes(me.seat)
     if (t < w.start || w.over || !on) {
-      me.step(ctx, t, dt, null)
+      me.step(ctx, t, dt, null, BOT_RUN)
       if (!on && t >= this.nextCheer) {
         this.nextCheer = t + 1_400 + this.rnd() * 2_200
         me.act(ctx, t)
@@ -275,8 +271,7 @@ export class Brain {
       this.goal = this.think(ctx, w, me, t)
     }
     const g = this.goal
-    const far = g ? dist(g.x, g.y, me.p.x, me.p.y) : 0
-    me.step(ctx, t, dt, far < 0.12 ? null : { x: g!.x - me.p.x, y: g!.y - me.p.y })
+    me.step(ctx, t, dt, g && dist(g, me.p) >= 0.12 ? toward(me.p, g) : null, BOT_RUN)
   }
 
   /** Thắng thua gì cũng nói một câu, ai trêu thì đáp lại */
@@ -300,6 +295,7 @@ export class Brain {
 
   private think(ctx: Ctx, w: World, me: Pilot, t: number): Pt | null {
     const m = ctx.match
+    const at = me.p
     const team = m.team[me.seat]
     const home = team ? 1 : -1 // hướng về vạch nhà
     const foes = w.on.filter((p) => m.team[p] !== team).map((p) => ({ p, q: ctx.pos(p) }))
@@ -312,30 +308,30 @@ export class Brain {
     }
     if (this.seen >= 0) {
       if (this.seen === me.seat) {
-        const near = foes.sort((a, b) => dist(a.q.x, a.q.y, me.p.x, me.p.y) - dist(b.q.x, b.q.y, me.p.x, me.p.y))[0]
-        const d = near ? dist(near.q.x, near.q.y, me.p.x, me.p.y) : 9
+        const near = foes.sort((a, b) => dist(a.q, at) - dist(b.q, at))[0]
+        const d = near ? dist(near.q, at) : 9
         // sắp bị bắt mà đồng đội đang trống thì chuyền
         const pal = d < 1.7 ? me.passTo(ctx, t) : -1
         if (pal >= 0) {
           const q = ctx.pos(pal)
-          if (Math.min(...foes.map((f) => dist(f.q.x, f.q.y, q.x, q.y))) > d + 0.4 && this.rnd() < 0.6) me.act(ctx, t)
+          if (Math.min(...foes.map((f) => dist(f.q, q))) > d + 0.4 && this.rnd() < 0.6) me.act(ctx, t)
         }
         // chạy về, lách ra xa người đuổi
-        const dodge = near && d < 2.4 ? Math.sign(me.p.y - near.q.y || this.side) * 1.4 : 0
-        return { x: me.p.x + home * 3, y: Math.min(H - 0.6, Math.max(1.4, me.p.y + dodge)) }
+        const dodge = near && d < 2.4 ? Math.sign(at.y - near.q.y || this.side) * 1.4 : 0
+        return { x: at.x + home * 3, y: Math.min(H - 0.6, Math.max(1.4, at.y + dodge)) }
       }
       // đồng đội cầm cờ: chạy song song về nhà để đón chuyền
-      if (m.team[this.seen] === team) return { x: me.p.x + home * 2, y: ctx.pos(this.seen).y > me.p.y ? Math.max(1.6, me.p.y - 0.4) : Math.min(H - 0.6, me.p.y + 0.4) }
+      if (m.team[this.seen] === team) return { x: at.x + home * 2, y: ctx.pos(this.seen).y > at.y ? Math.max(1.6, at.y - 0.4) : Math.min(H - 0.6, at.y + 0.4) }
       const q = ctx.pos(this.seen)
-      const d = dist(q.x, q.y, me.p.x, me.p.y)
+      const d = dist(q, at)
       if (d > 0.9 && d < 2.6) me.act(ctx, t)
       // đón đầu về phía vạch của người đó
       return { x: q.x - home * Math.min(1.2, d * 0.45), y: q.y }
     }
 
     // chưa ai giật: tới gần rồi rình
-    const mine = dist(me.p.x, me.p.y, FLAG.x, FLAG.y)
-    const theirs = Math.min(9, ...foes.map((f) => dist(f.q.x, f.q.y, FLAG.x, FLAG.y)))
+    const mine = dist(at, FLAG)
+    const theirs = Math.min(9, ...foes.map((f) => dist(f.q, FLAG)))
     const free = theirs > mine + 1.1 // bên kia còn xa: cứ thế mà giật
     if (foes.some((f) => ctx.reaching(f.p)) && t > this.fooled + 1_200) {
       // người kia vươn tay: đôi khi tưởng thật mà lao theo
@@ -351,8 +347,8 @@ export class Brain {
       return FLAG
     }
     // thấy bao bột sắp rơi trúng chỗ mình thì đôi khi né kịp
-    const bag = w.bags.find((b) => m.team[b.s] !== team && b.land > t && b.land - t < 450 && dist(b.x, b.y, me.p.x, me.p.y) < DUST_R)
-    if (bag && me.seat % 2 === Math.floor(bag.t) % 2) return { x: me.p.x + home, y: me.p.y + this.side }
+    const bag = w.bags.find((b) => m.team[b.s] !== team && b.land > t && b.land - t < 450 && dist(b, at) < DUST_R)
+    if (bag && me.seat % 2 === Math.floor(bag.t) % 2) return { x: at.x + home, y: at.y + this.side }
     if (mine < 1.9 && this.rnd() < 0.006) me.say(ctx, t, 1 + Math.floor(this.rnd() * 2))
     if (mine < 1.9 && this.rnd() < 0.05) me.feint(ctx, t)
     if (this.rnd() < 0.06) this.side *= -1

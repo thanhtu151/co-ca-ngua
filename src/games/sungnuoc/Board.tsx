@@ -8,8 +8,9 @@ import { GRASS, PAD, solidsOf, balloon, bubble, bush, edge, floatText, ground, i
 import { Brain } from './brain'
 import { COLORS, DEEP, TEAMS, TEAM_COLORS, TEAM_DEEP } from './look'
 import { SETTLE_MS, matchOf, ranking, teamGame, teamScore, winTeam, winners, type SNAction, type SNState } from './logic'
-import { H, MAPS, W, dist, type Field, type Pt } from './map'
-import { AIMS, Pilot, GIFT_BELOW, RANGE, Spray, angleOf, assist, hiddenFrom, predict, spraying, type Ctx, type Input, type MoveMsg, type NewEv } from './sim'
+import { angleOf, bearing, dist, type Pt } from '../../lib/motion'
+import { H, MAPS, W, type Field } from './map'
+import { AIMS, Pilot, GIFT_BELOW, RANGE, Spray, assist, hiddenFrom, predict, spraying, type Ctx, type Input, type MoveMsg, type NewEv } from './sim'
 import { MAX_BALLOONS, MOODS, MOOD_MS, SEATS, SPLASH_R, Sim, THROW_R, foes, isSafe, isUp, itemAt, type Ev, type World } from './world'
 import './sungnuoc.css'
 
@@ -177,7 +178,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
         return { go: dir, aim, fire: true }
       }
       const c = cursor(L)
-      if (c && !space.current) return { go: dir, aim: Math.atan2(c.y - pilot.p.y, c.x - pilot.p.x), fire: !!mouse.current?.down }
+      if (c && !space.current) return { go: dir, aim: bearing(pilot.p, c), fire: !!mouse.current?.down }
       if (space.current) return { go: dir, aim: assist(pilot.p, facing, 0.6, targets(L, w, pilot.seat, t, pilot.p)) ?? facing, fire: true }
       return { go: dir, aim: null, fire: false }
     },

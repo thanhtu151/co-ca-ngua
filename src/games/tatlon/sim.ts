@@ -1,7 +1,8 @@
 // Di chuyển và điều khiển nhân vật. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế
 // mất kết nối), rồi chỉ gửi tin khi đổi hướng hay dừng; máy khác tự đoán đoạn đường ở giữa.
 import { BOT_RUN } from '../../lib/pace'
-import { BORROW_MS, GRACE_MS, H, HOME, LINE, MAX_KICKS, MAX_THROW, MIN_THROW, SETUP_MS, SKID, W, canPos, canStop, dist, handOf, spawnOf, type Ev, type Match, type World } from './world'
+import { angleOf, bearing, dirOf, dist, toward, type Pt } from '../../lib/motion'
+import { BORROW_MS, GRACE_MS, H, HOME, LINE, MAX_KICKS, MAX_THROW, MIN_THROW, SETUP_MS, SKID, W, canPos, canStop, handOf, spawnOf, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng (0..31, -1 đứng yên), v = tốc độ, k = lượt canh, c = 1 đang ngắm */
 export interface MoveMsg {
@@ -13,16 +14,7 @@ export interface MoveMsg {
   k: number
   c: number
 }
-export interface Pt {
-  x: number
-  y: number
-}
 export type NewEv = Omit<Ev, 'id'>
-
-export const DIRS = 32
-const TURN = (Math.PI * 2) / DIRS
-export const angleOf = (a: number) => a * TURN
-export const dirOf = (x: number, y: number) => ((Math.round(Math.atan2(y, x) / TURN) % DIRS) + DIRS) % DIRS
 
 export const RUN = 4.1
 export const KEEPER_RUN = 4.65
@@ -64,14 +56,12 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 
 export class Pilot {
   seat: number
-  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
-  pace = 1
   p: Pt
   a = -1
   k: number
   /** Lúc bắt đầu ngắm, -1 = không ngắm */
-  charge = -1
-  phase = 0
+  private charge = -1
+  private phase = 0
   /** Hướng ngắm (rad) */
   aim = -Math.PI / 2
   dashUntil = -Infinity
@@ -87,7 +77,8 @@ export class Pilot {
     this.k = k
   }
 
-  step(ctx: Ctx, t: number, dt: number, want: Pt | null) {
+  /** pace = hệ số tốc độ; máy chơi chạy chậm hơn người một chút */
+  step(ctx: Ctx, t: number, dt: number, want: Pt | null, pace = 1) {
     let w = ctx.world()
     if (w.k !== this.k) {
       this.k = w.k
@@ -100,22 +91,22 @@ export class Pilot {
     const live = t >= w.start && t < ctx.match.dur
     const keeper = w.keeper === this.seat
     if (this.charge >= 0 && !this.canThrow(w, t)) this.charge = -1
-    this.a = live && want && this.charge < 0 ? dirOf(want.x, want.y) : -1
-    const v = this.speed(w, t)
+    this.a = live && want && this.charge < 0 ? dirOf(Math.atan2(want.y, want.x)) : -1
+    const v = this.speed(w, t, pace)
     if (this.a >= 0) this.p = bound({ x: this.p.x + (Math.cos(angleOf(this.a)) * v * dt) / 1000, y: this.p.y + (Math.sin(angleOf(this.a)) * v * dt) / 1000 }, keeper)
     if (live) {
       const { x, y } = this.p
       const c = w.can
       const cp = canPos(c, t)
-      const atCan = !c.up && c.holder < 0 && !cp.flying && dist(x, y, c.x, c.y) < REACH + 0.1
+      const atCan = !c.up && c.holder < 0 && !cp.flying && dist(this.p, c) < REACH + 0.1
       if (keeper) {
         if (atCan) this.tell(ctx, { e: 'l' }, t)
-        if (c.holder !== this.seat || dist(x, y, HOME.x, HOME.y) > 0.7) this.setting = -1
+        if (c.holder !== this.seat || dist(this.p, HOME) > 0.7) this.setting = -1
         else if (this.setting < 0) this.setting = t
         else if (t - this.setting >= SETUP_MS) this.tell(ctx, { e: 'd' }, t)
       } else {
         w.shoes[this.seat].forEach((h, i) => {
-          if (h.out && t >= h.t2 && dist(x, y, h.x, h.y) < REACH) this.tell(ctx, { e: 'n', i }, t)
+          if (h.out && t >= h.t2 && dist(this.p, h) < REACH) this.tell(ctx, { e: 'n', i }, t)
         })
         w = ctx.world()
         if (atCan && c.kicks < MAX_KICKS && this.a >= 0) {
@@ -127,15 +118,15 @@ export class Pilot {
           else if (!handOf(w, this.seat) && t >= w.emptyAt[this.seat] + BORROW_MS) this.tell(ctx, { e: 'm', x: r2(x) }, t)
         } else if (w.can.up && t >= w.can.upAt + GRACE_MS) {
           const q = ctx.pos(w.keeper)
-          if (dist(x, y, q.x, q.y) < TAG_R) this.tell(ctx, { e: 'b', x: r2(x), y: r2(y) }, t)
+          if (dist(this.p, q) < TAG_R) this.tell(ctx, { e: 'b', x: r2(x), y: r2(y) }, t)
         }
       }
     }
     this.report(ctx, t, v)
   }
 
-  private speed(w: World, t: number) {
-    const base = this.pace * (w.keeper === this.seat ? KEEPER_RUN * (w.can.holder === this.seat ? CARRY : 1) : RUN)
+  private speed(w: World, t: number, pace: number) {
+    const base = pace * (w.keeper === this.seat ? KEEPER_RUN * (w.can.holder === this.seat ? CARRY : 1) : RUN)
     return t < this.dashUntil ? base * DASH : base
   }
 
@@ -150,12 +141,20 @@ export class Pilot {
     return t >= w.start && w.k === this.k && w.keeper !== this.seat && this.p.y >= LINE && handOf(w, this.seat) > 0
   }
 
+  get aiming(): boolean {
+    return this.charge >= 0
+  }
+  /** Thôi ngắm, không ném nữa */
+  cancel() {
+    this.charge = -1
+  }
+
   /** Bắt đầu ngắm; trả false nếu lúc này không ném được */
   hold(w: World, t: number, rnd: () => number): boolean {
     if (this.charge >= 0 || !this.canThrow(w, t)) return false
     this.charge = t
     this.phase = rnd() * Math.PI * 2
-    this.aim = Math.atan2(HOME.y - this.p.y, HOME.x - this.p.x)
+    this.aim = bearing(this.p, HOME)
     return true
   }
 
@@ -192,7 +191,7 @@ export class Pilot {
     if (old && old.k === this.k) {
       if (t - old.t < SEND_GAP) return
       const g = predict(old, t, ctx.world().keeper === this.seat)
-      const off = dist(g.x, g.y, this.p.x, this.p.y)
+      const off = dist(g, this.p)
       if (old.a === this.a && old.c === c && off < 0.25 && (this.a < 0 ? off < 0.03 : old.v === r2(v) && t - old.t < HEARTBEAT)) return
     }
     this.sent = { x: r2(this.p.x), y: r2(this.p.y), a: this.a, v: r2(v), t: Math.floor(t), k: this.k, c }
@@ -219,7 +218,6 @@ export class Brain {
   }
 
   step(ctx: Ctx, me: Pilot, t: number, dt: number) {
-    me.pace = BOT_RUN
     const w = ctx.world()
     if (this.k !== w.k) {
       this.k = w.k
@@ -227,18 +225,19 @@ export class Brain {
       this.throwAt = -1
       this.spot = -1
       this.nextThink = w.start + 500 + this.rnd() * 900
-      me.charge = -1
+      me.cancel()
     }
-    if (me.charge >= 0) {
-      me.step(ctx, t, dt, null)
-      if (me.charge >= 0 && t >= this.letGo) {
-        me.charge = -1
+    if (me.aiming) {
+      me.step(ctx, t, dt, null, BOT_RUN)
+      if (me.aiming && t >= this.letGo) {
+        me.cancel()
+        const from = me.p
         // sai số gần với người chơi tầm trung
-        const d = dist(me.p.x, me.p.y, HOME.x, HOME.y)
+        const d = dist(from, HOME)
         const n = () => this.rnd() + this.rnd() + this.rnd() - 1.5
-        const ang = Math.atan2(HOME.y - me.p.y, HOME.x - me.p.x) + n() * 0.24
+        const ang = bearing(from, HOME) + n() * 0.24
         const far = Math.min(MAX_THROW, Math.max(MIN_THROW, d - SKID * 0.2 + n() * 2.6))
-        me.fling(ctx, t, me.p.x + Math.cos(ang) * far, me.p.y + Math.sin(ang) * far)
+        me.fling(ctx, t, from.x + Math.cos(ang) * far, from.y + Math.sin(ang) * far)
         this.throwAt = -1
         this.spot = -1
         this.goal = null
@@ -251,15 +250,14 @@ export class Brain {
       this.goal = w.keeper === me.seat ? this.keep(ctx, w, me, t) : this.play(ctx, w, me, t)
     }
     const g = this.goal
-    const near = !g || dist(g.x, g.y, me.p.x, me.p.y) < 0.12
-    me.step(ctx, t, dt, near ? null : { x: g!.x - me.p.x, y: g!.y - me.p.y })
+    me.step(ctx, t, dt, g && dist(g, me.p) >= 0.12 ? toward(me.p, g) : null, BOT_RUN)
   }
 
   private keep(ctx: Ctx, w: World, me: Pilot, t: number): Pt | null {
     const c = w.can
     if (!c.up) {
       const to = c.holder === me.seat ? HOME : { x: c.x, y: c.y }
-      if (c.holder !== me.seat && dist(to.x, to.y, me.p.x, me.p.y) > 2.2) me.dash(w, t)
+      if (c.holder !== me.seat && dist(to, me.p) > 2.2) me.dash(w, t)
       return to
     }
     // ai đang ở ngoài vạch thì đuổi, ưu tiên người gần và còn xa vạch
@@ -269,14 +267,14 @@ export class Brain {
       if (p === me.seat) continue
       const q = ctx.pos(p)
       if (q.y >= LINE - 0.1) continue
-      const d = dist(q.x, q.y, me.p.x, me.p.y) - (LINE - q.y) * 0.5
+      const d = dist(q, me.p) - (LINE - q.y) * 0.5
       if (d < top) {
         top = d
         best = { x: q.x, y: Math.min(LINE - 0.4, q.y + 0.35) }
       }
     }
     if (best) {
-      const d = dist(best.x, best.y, me.p.x, me.p.y)
+      const d = dist(best, me.p)
       if (d > 0.9 && d < 2.8 && this.rnd() < 0.5) me.dash(w, t)
       return best
     }
@@ -289,28 +287,29 @@ export class Brain {
 
   private play(ctx: Ctx, w: World, me: Pilot, t: number): Pt | null {
     const c = w.can
+    const at = me.p
     const q = ctx.pos(w.keeper)
-    const home = { x: me.p.x, y: LINE + 0.7 }
-    const outside = me.p.y < LINE
+    const home = { x: at.x, y: LINE + 0.7 }
+    const outside = at.y < LINE
     // còn bao lâu (giây) thì lon được dựng lại
-    const calm = c.up ? 0 : (c.holder >= 0 ? dist(q.x, q.y, HOME.x, HOME.y) : dist(q.x, q.y, c.x, c.y) + dist(c.x, c.y, HOME.x, HOME.y)) / (KEEPER_RUN * 0.9) + SETUP_MS / 1000
+    const calm = c.up ? 0 : (c.holder >= 0 ? dist(q, HOME) : dist(q, c) + dist(c, HOME)) / (KEEPER_RUN * 0.9) + SETUP_MS / 1000
     // lon nằm không, mình tới trước được thì sút cho xa
-    const kick = !c.up && c.holder < 0 && c.kicks < MAX_KICKS && this.brave > 0.5 && dist(me.p.x, me.p.y, c.x, c.y) < dist(q.x, q.y, c.x, c.y)
+    const kick = !c.up && c.holder < 0 && c.kicks < MAX_KICKS && this.brave > 0.5 && dist(at, c) < dist(q, c)
     const mine = w.shoes[me.seat].filter((h) => h.out)
-    const cost = (h: Pt) => (dist(me.p.x, me.p.y, h.x, h.y) + Math.max(0, LINE - h.y)) / (RUN * BOT_RUN)
+    const cost = (h: Pt) => (dist(at, h) + Math.max(0, LINE - h.y)) / (RUN * BOT_RUN)
     const get = [...mine].sort((a, b) => cost(a) - cost(b))[0]
     if (kick) return { x: c.x, y: c.y - 0.3 }
     if (outside) {
-      const chased = calm < 0.6 && dist(q.x, q.y, me.p.x, me.p.y) < 3
+      const chased = calm < 0.6 && dist(q, at) < 3
       if (chased) me.dash(w, t)
-      if (get && t >= get.t1 && (cost(get) < calm + this.brave || (!chased && dist(q.x, q.y, get.x, get.y) > dist(me.p.x, me.p.y, get.x, get.y) + 1.5 - this.brave))) return get
+      if (get && t >= get.t1 && (cost(get) < calm + this.brave || (!chased && dist(q, get) > dist(at, get) + 1.5 - this.brave))) return get
       return home
     }
     if (get && t >= get.t1) {
       if (get.y >= LINE) return get
       if (!c.up && cost(get) < calm + this.brave) return get
       // lén nhặt khi người canh ở xa
-      if (c.up && !handOf(w, me.seat) && dist(q.x, q.y, get.x, get.y) > 3.2 - this.brave && this.rnd() < 0.18 + this.brave * 0.45) return get
+      if (c.up && !handOf(w, me.seat) && dist(q, get) > 3.2 - this.brave && this.rnd() < 0.18 + this.brave * 0.45) return get
     }
     if (handOf(w, me.seat) && c.up) {
       if (this.throwAt < 0) this.throwAt = t + 1_200 + this.rnd() * 3_200

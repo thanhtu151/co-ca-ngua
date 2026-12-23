@@ -1,6 +1,7 @@
 // Nhân vật và tia nước. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế mất kết nối),
 // chỉ gửi tin khi đổi hướng, đổi hướng ngắm, bóp hay nhả cò. Tia nước do từng máy tự dựng từ các tin đó.
-import { dist, type Field, type Pt } from './map'
+import { angleOf, bearing, dirOf, dist, type Pt } from '../../lib/motion'
+import type { Field } from './map'
 import { MOOD_GAP, SPLASH_R, SPOT_R, THROW_R, foes, isSafe, isUp, itemAt, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng chạy (0..31, -1 đứng yên), v = tốc độ, f = hướng súng (0..63), g = 1 đang bắn, h = độ ướt, w = nước trong súng, k = áo thứ mấy */
@@ -18,11 +19,7 @@ export interface MoveMsg {
 }
 export type NewEv = Omit<Ev, 'id'>
 
-export const DIRS = 32
 export const AIMS = 64
-const step = (n: number) => (Math.PI * 2) / n
-export const angleOf = (a: number, n = DIRS) => a * step(n)
-export const dirOf = (rad: number, n = DIRS) => ((Math.round(rad / step(n)) % n) + n) % n
 /** Góc lệch có dấu từ a tới b */
 export const turnTo = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 
@@ -66,7 +63,7 @@ export function assist(from: Pt, ang: number, cone: number, targets: Pt[], range
   for (const q of targets) {
     const d = dist(from, q)
     if (d > range || d < 0.05) continue
-    const to = Math.atan2(q.y - from.y, q.x - from.x)
+    const to = bearing(from, q)
     const off = Math.abs(turnTo(ang, to))
     if (off > cone || off * 2 + d / 4 >= top) continue
     top = off * 2 + d / 4
@@ -90,8 +87,6 @@ export interface Input {
 
 export class Pilot {
   seat: number
-  /** Hệ số tốc độ chạy; máy chơi chạy chậm hơn người một chút */
-  pace = 1
   p: Pt
   k: number
   a = -1
@@ -121,7 +116,8 @@ export class Pilot {
     }
   }
 
-  step(ctx: Ctx, t: number, dt: number, input: Input) {
+  /** pace = hệ số tốc độ; máy chơi chạy chậm hơn người một chút */
+  step(ctx: Ctx, t: number, dt: number, input: Input, pace = 1) {
     const w = ctx.world()
     if (w.downs[this.seat] !== this.k) {
       this.k = w.downs[this.seat]
@@ -138,7 +134,7 @@ export class Pilot {
     else if (this.a >= 0) this.aim = angleOf(this.a)
     if (this.empty && this.water >= 12) this.empty = false
     this.firing = live && input.fire && !this.empty
-    const v = RUN * this.pace * (this.firing ? FIRING : 1)
+    const v = RUN * pace * (this.firing ? FIRING : 1)
     if (this.a >= 0) this.p = ctx.match.map.walk(this.p, (Math.cos(angleOf(this.a)) * v * dt) / 1000, (Math.sin(angleOf(this.a)) * v * dt) / 1000)
     this.filling = false
     if (live) {

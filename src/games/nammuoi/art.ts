@@ -1,6 +1,7 @@
 // Vẽ "Năm Mười" trên canvas. Đơn vị là mét xóm: gọi hàm khi ngữ cảnh đã được phóng để 1 = một đơn vị.
 import { INK, box, line, noise, oval, paint, poly } from '../tatlon/art'
-import { H, W, type Block, type Pt, type VMap } from './map'
+import type { Pt } from '../../lib/motion'
+import { H, W, type Block, type VMap } from './map'
 
 type G = CanvasRenderingContext2D
 export const VIEW_W = 14

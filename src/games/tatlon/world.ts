@@ -105,7 +105,6 @@ export interface Match {
   dur: number
 }
 
-export const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by)
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 export const flyMs = (d: number) => 240 + d * 65
 const SKID_MS = 260
@@ -125,7 +124,7 @@ export function canStop(x: number, y: number, dx: number, dy: number, d: number)
 
 /** Lúc và chỗ dép quẹt trúng lon đang dựng, null nếu trượt. Bay cao quá thì qua đầu lon. */
 export function hitAt(x0: number, y0: number, u: number, v: number): { d: number; x: number; y: number } | null {
-  const len = dist(x0, y0, u, v)
+  const len = Math.hypot(u - x0, v - y0)
   if (len < 0.01) return null
   const dx = (u - x0) / len
   const dy = (v - y0) / len
@@ -295,7 +294,7 @@ export class Sim {
     if (e.e === 'q' && h && !h.out) {
       const x0 = clamp(e.x ?? HOME.x, 0, W)
       const y0 = clamp(e.y ?? H, LINE - 0.1, H)
-      const far = dist(x0, y0, e.u ?? x0, e.v ?? y0)
+      const far = Math.hypot((e.u ?? x0) - x0, (e.v ?? y0) - y0)
       const d = clamp(far, MIN_THROW, MAX_THROW)
       const dx = far ? ((e.u ?? x0) - x0) / far : 0
       const dy = far ? ((e.v ?? y0) - y0) / far : -1

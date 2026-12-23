@@ -7,8 +7,9 @@ import { PAD, TOP, VIEW_H, VIEW_W, aimLine, burst, floatText, ground, kid, ping,
 import { Face, Stamp } from './Stamp'
 import { COLORS, DEEP } from './look'
 import { SETTLE_MS, matchOf, ranking, winnerOf, type TLAction, type TLState } from './logic'
-import { Brain, DASH_WAIT, Pilot, angleOf, predict, type Ctx, type MoveMsg, type NewEv, type Pt } from './sim'
-import { BORROW_MS, DOUBLE_MS, HOME, KEEP_MS, LINE, SEATS, SKID, SWITCH_MS, Sim, canPos, dist, handOf, hitAt, shoePos, spawnOf, type Ev, type World } from './world'
+import { angleOf, bearing, dist, type Pt } from '../../lib/motion'
+import { Brain, DASH_WAIT, Pilot, predict, type Ctx, type MoveMsg, type NewEv } from './sim'
+import { BORROW_MS, DOUBLE_MS, HOME, KEEP_MS, LINE, SEATS, SKID, SWITCH_MS, Sim, canPos, handOf, hitAt, shoePos, spawnOf, type Ev, type World } from './world'
 import './tatlon.css'
 
 export type TatLonBoardProps = BoardProps<TLState, TLAction> & {
@@ -162,7 +163,7 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
           } else {
             const go = wish()
             // đang ngắm thì phím trái phải chỉnh hướng
-            if (pilot.charge >= 0 && go && !pad.current) pilot.aim += (go.x * NUDGE * dt) / 1000
+            if (pilot.aiming && go && !pad.current) pilot.aim += (go.x * NUDGE * dt) / 1000
             pilot.step(ctx, t, dt, go)
           }
         }
@@ -180,7 +181,7 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
     if (!L || !pilot || !playing) return
     const w = L.sim.at(L.simT)
     if (pilot.hold(w, L.simT, Math.random)) {
-      if (aim) pilot.aim = Math.atan2(aim.y - pilot.p.y, aim.x - pilot.p.x)
+      if (aim) pilot.aim = bearing(pilot.p, aim)
       sfx.step()
     } else if (pilot.dash(w, L.simT)) sfx.turn()
   }, [])
@@ -191,13 +192,12 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
   }, [ctxAt])
   const steerAim = (f: (p: Pilot) => number | null) => {
     const pilot = live.current?.pilots.get(me)
-    if (!pilot || pilot.charge < 0) return
+    if (!pilot?.aiming) return
     const a = f(pilot)
     if (a !== null) pilot.aim = a
   }
   const cancel = useCallback(() => {
-    const pilot = live.current?.pilots.get(cur.current.me)
-    if (pilot) pilot.charge = -1
+    live.current?.pilots.get(cur.current.me)?.cancel()
   }, [])
 
   // ---- phím
@@ -405,8 +405,8 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
         let v = L.shown.get(p)
         if (!v || v.k !== w.k) L.shown.set(p, (v = { ...goal, dir: p === w.keeper ? Math.PI / 2 : -Math.PI / 2, walk: 0, k: w.k }))
         const a = own ? own.a : msg && msg.k === w.k ? msg.a : -1
-        const charging = own ? own.charge >= 0 : !!msg && msg.k === w.k && msg.c === 1
-        const far = dist(goal.x, goal.y, v.x, v.y)
+        const charging = own ? own.aiming : !!msg && msg.k === w.k && msg.c === 1
+        const far = dist(goal, v)
         const k = own || far > 3 ? 1 : 1 - Math.exp(-dt * 16)
         v.x += (goal.x - v.x) * k
         v.y += (goal.y - v.y) * k
@@ -417,8 +417,8 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
         const dash = own ? L.simT < own.dashUntil : !!msg && moving && msg.v > 7
         const holds = c.holder === p
         const pose = {
-          dir: win === p ? Math.PI / 2 : v.dir, walk: v.walk, shoes: p === w.keeper ? 2 : handOf(w, p), aim: charging, tin: holds && dist(v.x, v.y, HOME.x, HOME.y) > 0.7,
-          bend: holds && dist(v.x, v.y, HOME.x, HOME.y) <= 0.7, keeper: p === w.keeper, happy: win === p, dash,
+          dir: win === p ? Math.PI / 2 : v.dir, walk: v.walk, shoes: p === w.keeper ? 2 : handOf(w, p), aim: charging, tin: holds && dist(v, HOME) > 0.7,
+          bend: holds && dist(v, HOME) <= 0.7, keeper: p === w.keeper, happy: win === p, dash,
         }
         const { x, y, dir } = v
         items.push({
@@ -449,7 +449,7 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
       }
       items.sort((a, b) => a.y - b.y).forEach((i) => i.fn())
 
-      if (pilot && pilot.charge >= 0) {
+      if (pilot?.aiming) {
         const m = pilot.mark(L.simT)
         aimLine(g, pilot.p.x, pilot.p.y - 0.2, m.ang, m.far, SKID, c.up && !!hitAt(pilot.p.x, pilot.p.y, m.u, m.v))
       }
@@ -564,7 +564,7 @@ export function TatLonBoard({ state: s, seats, mySeat, now, getNow, driver, abse
           onPointerMove={(e) => {
             if (e.pointerType !== 'mouse' || !e.currentTarget.hasPointerCapture(e.pointerId)) return
             const q = spot(e)
-            steerAim((p) => Math.atan2(q.y - p.p.y, q.x - p.p.x))
+            steerAim((p) => bearing(p.p, q))
           }}
           onPointerUp={(e) => e.pointerType === 'mouse' && letFly()}
           onPointerCancel={cancel}
