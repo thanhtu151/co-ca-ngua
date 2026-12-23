@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import type { BoardProps } from '../types'
 import type { GArena } from '../../net/groom'
 import { sfx } from '../../sound'
-import { PAD, SOLIDS, balloon, bubble, bush, edge, floatText, ground, item, jar, jet, kid, miniMap, oval, pointer, puddle, raincoat, shield, sight, splash, tag, target, type G } from './art'
+import { GRASS, PAD, solidsOf, balloon, bubble, bush, edge, floatText, ground, item, jar, jet, kid, miniMap, oval, pointer, puddle, raincoat, shield, sight, splash, tag, target, type G } from './art'
 import { Brain } from './brain'
 import { COLORS, DEEP, TEAMS, TEAM_COLORS, TEAM_DEEP } from './look'
 import { SETTLE_MS, matchOf, ranking, teamGame, teamScore, winTeam, winners, type SNAction, type SNState } from './logic'
-import { BUSHES, H, JARS, SPAWNS, SPOTS, W, bushAt, dist, nearJar, type Pt } from './map'
+import { H, MAPS, W, dist, type Field, type Pt } from './map'
 import { AIMS, Pilot, GIFT_BELOW, RANGE, Spray, angleOf, assist, hiddenFrom, predict, spraying, type Ctx, type Input, type MoveMsg, type NewEv } from './sim'
 import { MAX_BALLOONS, MOODS, MOOD_MS, SEATS, SPLASH_R, Sim, THROW_R, foes, isSafe, isUp, itemAt, type Ev, type World } from './world'
 import './sungnuoc.css'
@@ -90,7 +90,8 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
   }, [absent, now])
 
   // ---- mở đường riêng của trận
-  const roster = s.players.join() + '|' + s.team.join()
+  const map = MAPS[s.map]
+  const roster = s.players.join() + '|' + s.team.join() + '|' + s.map
   useEffect(() => {
     const net = arena(s.rid)
     const t = getNow() - s.t0
@@ -118,7 +119,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
     const own = L.pilots.get(p)
     if (own && own.k === w.downs[p]) return own.p
     const msg = L.moves.get(p)
-    return msg && msg.k === w.downs[p] ? predict(msg, Math.min(t, L.sim.m.dur)) : SPAWNS[w.spawn[p]]
+    return msg && msg.k === w.downs[p] ? predict(L.sim.m.map, msg, Math.min(t, L.sim.m.dur)) : L.sim.m.map.spawns[w.spawn[p]]
   }, [])
   /** Súng, độ ướt của một ghế lúc này */
   const lookOf = useCallback((L: Live, w: World, p: number, t: number) => {
@@ -146,7 +147,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       L.sim.m.players
         .filter((p) => foes(L.sim.m, seat, p) && isUp(w, p, t) && !isSafe(w, p, t))
         .map((p) => ({ q: where(L, w, p, t), fire: lookOf(L, w, p, t).fire }))
-        .filter(({ q, fire }) => !hiddenFrom(from, q, fire))
+        .filter(({ q, fire }) => !hiddenFrom(L.sim.m.map, from, q, fire))
         .map(({ q }) => q),
     [where, lookOf],
   )
@@ -343,7 +344,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
   useEffect(() => {
     let raf = 0
     let prev = performance.now()
-    let art: { u: number; k: number; base: HTMLCanvasElement; solids: HTMLCanvasElement[]; mini: HTMLCanvasElement } | null = null
+    let art: { u: number; map: Field; list: ReturnType<typeof solidsOf>; k: number; base: HTMLCanvasElement; solids: HTMLCanvasElement[]; mini: HTMLCanvasElement } | null = null
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const sheet = (w: number, h: number, k: number, draw: (g: G) => void) => {
       const c = document.createElement('canvas')
@@ -376,6 +377,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       const t = at - s.t0
       const w = L.sim.at(t)
       const m = L.sim.m
+      const { map } = m
       const pilot = L.pilots.get(me)
       const eye = me >= 0 ? where(L, w, me, t) : null
       const dead = me >= 0 && playing && !isUp(w, me, t)
@@ -403,19 +405,20 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       const cam = L.cam
 
       const u = px / vw
-      if (art?.u !== u) {
+      if (art?.u !== u || art.map !== map) {
         const k = Math.min(u, 84)
+        const list = solidsOf(map)
         art = {
-          u, k,
-          base: sheet(fullW, fullH, k, ground),
-          solids: SOLIDS.map((o) => sheet(o.w, o.h, u, o.draw)),
+          u, k, map, list,
+          base: sheet(fullW, fullH, k, (g) => ground(g, map)),
+          solids: list.map((o) => sheet(o.w, o.h, u, o.draw)),
           mini: sheet(W + 2, H + 2, u * 0.12, (g) => {
             g.translate(1, 1)
-            miniMap(g)
+            miniMap(g, map)
           }),
         }
       }
-      const { base, k, solids, mini } = art
+      const { base, k, list, solids, mini } = art
 
       // tiếng: mỗi việc kêu một lần, kể cả khi tin tới trễ
       for (const f of w.fx) {
@@ -449,7 +452,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       const oy = cam.y + Math.cos(pt / 13) * sh
       const g = cv.getContext('2d')!
       g.setTransform(1, 0, 0, 1, 0, 0)
-      g.fillStyle = '#8fbf5f'
+      g.fillStyle = GRASS[map.theme]
       g.fillRect(0, 0, px, py)
       g.setTransform(u, 0, 0, u, -ox * u, -oy * u)
       g.drawImage(base, -PAD, -PAD, base.width / k, base.height / k)
@@ -468,7 +471,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
           const danger = me >= 0 && foes(m, h.s, me)
           oval(g, h.x, h.y, SPLASH_R, SPLASH_R * 0.8, danger ? 'rgba(226,72,61,.22)' : 'rgba(79,180,234,.25)', danger ? '#e2483d' : '#2d9cdb', 0.06)
         }
-      if (playing) SPOTS.forEach((q, i) => {
+      if (playing) map.spots.forEach((q, i) => {
         const kind = itemAt(m, w, i, Math.max(0, t))
         if (kind && seen(q.x, q.y)) put(q.x, q.y, () => item(g, kind, pt + i * 300))
       })
@@ -476,12 +479,12 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       // vật xếp theo chiều sâu để thứ phía trước che thứ phía sau
       const items: { y: number; fn: () => void }[] = []
       const tags: (() => void)[] = []
-      SOLIDS.forEach((o, i) => {
+      list.forEach((o, i) => {
         if (seen(o.x0 + o.w / 2, o.y0 + o.h / 2, 4)) items.push({ y: o.y, fn: () => g.drawImage(solids[i], o.x0, o.y0, solids[i].width / u, solids[i].height / u) })
       })
       const thirsty = !!pilot && pilot.water < 25 && playing
-      for (const j of JARS) if (seen(j.x, j.y)) items.push({ y: j.y + 0.4, fn: () => put(j.x, j.y, () => jar(g, pt, thirsty)) })
-      const inBush = eye && !dead ? bushAt(eye) : -1
+      for (const j of map.jars) if (seen(j.x, j.y)) items.push({ y: j.y + 0.4, fn: () => put(j.x, j.y, () => jar(g, pt, thirsty)) })
+      const inBush = eye && !dead ? map.bushAt(eye) : -1
       const shaking = new Set<number>()
       const far: { p: number; x: number; y: number }[] = []
       const dots: { p: number; x: number; y: number }[] = []
@@ -503,10 +506,10 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
         const moving = look.a >= 0 && playing && t < s.dur
         v.walk = moving ? v.walk + dt * 13 : 0
         const { x, y, walk } = v
-        const b = bushAt(goal)
+        const b = map.bushAt(goal)
         if (b >= 0 && moving) shaking.add(b)
         const friend = me >= 0 && !foes(m, me, p)
-        if (playing && !friend && !dead && hiddenFrom(eye, goal, look.fire)) continue
+        if (playing && !friend && !dead && hiddenFrom(map, eye, goal, look.fire)) continue
         if (p !== me) {
           dots.push({ p, x, y })
           if (eye && !seen(x, y - 0.5, -0.1)) far.push({ p, x, y })
@@ -529,14 +532,14 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
         tags.push(() => put(x, y - (w.crown === p ? 0.22 : 0), () => tag(g, label, main, playing ? look.wet : 0, p === me)))
         if (t >= w.mood[p].t && t - w.mood[p].t < MOOD_MS) tags.push(() => put(x, y, () => bubble(g, MOODS[w.mood[p].i], (t - w.mood[p].t) / MOOD_MS)))
       }
-      BUSHES.forEach((b, i) => {
+      map.bushes.forEach((b, i) => {
         if (!seen(b.x, b.y)) return
         items.push({
           y: b.y + b.r * 0.6,
           fn: () =>
             put(b.x, b.y, () => {
               g.globalAlpha = inBush === i || me < 0 ? 0.6 : 1
-              bush(g, b.r, pt, shaking.has(i) && !calm)
+              bush(g, map.theme, b.r, pt, shaking.has(i) && !calm)
               g.globalAlpha = 1
             }),
         })
@@ -628,7 +631,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
       const t = getNow() - s.t0
       const world = L.sim.at(t)
       return {
-        t, rid: L.rid, evs: L.evs, world, cam: L.cam, pos: Object.fromEntries(s.players.map((p) => [p, where(L, world, p, t)])),
+        t, rid: L.rid, map: s.map, taps: MAPS[s.map].taps, evs: L.evs, world, cam: L.cam, pos: Object.fromEntries(s.players.map((p) => [p, where(L, world, p, t)])),
         look: Object.fromEntries(s.players.map((p) => [p, lookOf(L, world, p, t)])),
       }
     }
@@ -638,8 +641,8 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
   // ---- chữ. React vẽ lại 4 lần mỗi giây theo now nên đọc thẳng trận lúc này
   const blank = useMemo(() => {
     const [a, b] = roster.split('|').map((x) => x.split(',').map(Number))
-    return new Sim({ players: a, team: b, dur: s.dur, rid: s.rid }).at(-1)
-  }, [roster, s.dur, s.rid])
+    return new Sim({ players: a, team: b, dur: s.dur, rid: s.rid, map }).at(-1)
+  }, [roster, s.dur, s.rid, map])
   // eslint-disable-next-line react-hooks/refs
   const L = ready === s.rid ? live.current : null
   const w = L ? L.sim.at(Math.min(el, s.dur)) : blank
@@ -655,7 +658,7 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
   const hot = w.fx.filter((f) => f.type === 'soak' && (f.streak === 3 || f.streak === 5 || f.streak === 8) && f.t <= el && el - f.t < 1_800).pop()
 
   let title = ''
-  if (count > 0) title = count > 3 ? (teams && me >= 0 ? `Bạn ở ${TEAMS[s.team[me]]}` : 'Chuẩn bị súng nước!') : String(count)
+  if (count > 0) title = count > 3 ? `📍 ${map.name}` : String(count)
   else if (s.phase === 'over') title = !won.length ? 'Hoà nhau!' : `🏆 ${teams ? TEAMS[winTeam(s)] : name(won[0])} thắng!`
   else if (left === 0) title = 'Hết giờ!'
   else if (down) title = `Ướt sũng! Thay áo ${Math.ceil((w.bornAt[me] - el) / 1000)}`
@@ -668,14 +671,14 @@ export function SungNuocBoard({ state: s, seats, mySeat, now, getNow, driver, ab
   if (s.phase === 'over') hint = me < 0 || !won.length ? 'Cả xóm ướt như chuột lột!' : won.includes(me) ? 'Trùm súng nước cả xóm là đây!' : 'Thay áo khô rồi phục thù nhé!'
   else if (mine) {
     if (down) hint = w.grudge[me] >= 0 ? `${name(w.grudge[me])} vừa hạ bạn. Hạ lại để trả thù, được thêm 1 điểm!` : 'Đang về thay áo khô, sắp ra lại rồi.'
-    else if (el < 0) hint = teams ? 'Bắn ướt đội kia. Bắn vào đồng đội là tiếp nước cho họ.' : 'Bắn cho người khác ướt sũng để ghi điểm.'
-    else if (mine.water < 100 && nearJar(mine.p) && !mine.fire) hint = 'Đang múc nước…'
+    else if (el < 0) hint = teams ? `Bạn ở ${TEAMS[s.team[me]]}. Bắn vào đồng đội là tiếp nước cho họ. ${map.tip}` : map.tip
+    else if (mine.water < 100 && map.nearWater(mine.p) && !mine.fire) hint = 'Đang múc nước…'
     else if (L && el - (L.pilots.get(me)?.gifted ?? -Infinity) < 900) hint = 'Đồng đội đang tiếp nước cho bạn!'
-    else if (mine.water < 15) hint = 'Hết nước rồi! Chạy về lu gần nhất, thả cò để múc.'
+    else if (mine.water < 15) hint = `Hết nước rồi! Chạy về ${map.theme === 'ao' ? 'bờ ao hoặc lu' : 'lu'} gần nhất, thả cò để múc.`
     else if (mine.wet > 70) hint = 'Sắp ướt sũng! Lánh đi vài giây cho áo khô.'
     else if (w.coat[me] > el) hint = 'Áo mưa: chỉ ướt một nửa.'
     else if (w.crown === me) hint = 'Bạn dẫn đầu, ai hạ được bạn sẽ được 2 điểm!'
-    else if (bushAt(mine.p) >= 0 && !mine.fire) hint = 'Đang núp trong bụi, ở xa không thấy bạn.'
+    else if (map.bushAt(mine.p) >= 0 && !mine.fire) hint = `Đang núp trong ${map.theme === 'dong' ? 'lúa' : 'bụi'}, ở xa không thấy bạn.`
     else if (w.grudge[me] >= 0) hint = `🎯 Trả thù ${name(w.grudge[me])} để được thêm 1 điểm.`
     else hint = w.crown >= 0 && (!teams || s.team[w.crown] !== s.team[me]) ? `Hạ ${name(w.crown)} (đội vương miện) được 2 điểm.` : 'Bắn ướt người khác, coi chừng cạn nước!'
   }

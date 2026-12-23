@@ -1,5 +1,5 @@
 // Vẽ "Bắn Súng Nước" trên canvas. Đơn vị là mét sân: gọi hàm khi ngữ cảnh đã được phóng để 1 = một đơn vị.
-import { BUSHES, H, JARS, RECTS, TREES, W, type Rect } from './map'
+import { H, W, type Block, type Field } from './map'
 
 export type G = CanvasRenderingContext2D
 export const INK = '#3a2412'
@@ -54,44 +54,132 @@ const noise = (i: number) => {
   return x - Math.floor(x)
 }
 
-/** Nền xóm: đường gạch, cỏ, vũng nước. Vẽ một lần rồi giữ lại. Gốc = góc trên trái kể cả lề */
-export function ground(g: G) {
-  g.fillStyle = '#8fbf5f'
+type Theme = Field['theme']
+/** Màu nền ở rìa sân */
+export const GRASS: Record<Theme, string> = { xom: '#8fbf5f', cho: '#b9b46a', ao: '#86bd66', truong: '#9cc06c', dong: '#dcb95a' }
+const TUFT: Record<Theme, [string, string]> = { xom: ['#99c869', '#86b657'], cho: ['#c3bd76', '#ada85e'], ao: ['#93c873', '#7bb25b'], truong: ['#a7ca78', '#92b762'], dong: ['#e6c66c', '#d0ab4c'] }
+
+/** Lối đi lát gạch */
+function road(g: G, x: number, y: number, w: number, h: number, rim = '#c79a63', main = '#efcf97', light = '#f5d9a6', dark = '#e8c58a') {
+  box(g, x - 0.12, y - 0.12, w + 0.24, h + 0.24, 0.5, rim)
+  box(g, x, y, w, h, 0.42, main)
+  g.save()
+  g.beginPath()
+  g.roundRect(x, y, w, h, 0.42)
+  g.clip()
+  for (let r = Math.floor(y); r < y + h; r++)
+    for (let c = Math.floor(x) - 1; c < x + w; c++) {
+      const n = noise(r * 41 + c * 13)
+      if (n > 0.55) box(g, c + (r % 2) * 0.5 + 0.04, r + 0.04, 0.92, 0.92, 0.12, n > 0.8 ? light : dark)
+    }
+  g.restore()
+}
+/** Mặt ao có hoa sen */
+function pond(g: G, b: Block) {
+  const at = (pad: number, dy: number, fill?: string, stroke?: string, lw?: number) => box(g, b.x - b.r - pad, b.y - b.r - pad + dy, b.w + (b.r + pad) * 2, b.h + (b.r + pad) * 2, b.r + pad, fill, stroke, lw)
+  at(0.14, 0, '#b98d55', INK, 0.06)
+  at(-0.06, 0, '#2f7ea8')
+  at(-0.12, 0.12, '#58b7dc')
+  const cx = b.x + b.w / 2
+  const cy = b.y + b.h / 2
+  const rx = b.w / 2 + b.r
+  const ry = b.h / 2 + b.r
+  for (let i = 0; i < 9; i++) line(g, [cx + (noise(i + 3) - 0.6) * rx * 1.2, cy + (i / 8 - 0.5) * ry * 1.3, cx + (noise(i + 3) - 0.6) * rx * 1.2 + 0.5, cy + (i / 8 - 0.5) * ry * 1.3], 'rgba(255,255,255,.45)', 0.05)
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4 + b.look
+    const d = 0.3 + (i / 9) * 0.45
+    const x = cx + Math.cos(a) * rx * d
+    const y = cy + Math.sin(a) * ry * d
+    g.beginPath()
+    g.moveTo(x, y)
+    g.ellipse(x, y, 0.34, 0.23, 0, 0.3 + i, 5.9 + i)
+    g.closePath()
+    paint(g, i % 2 ? '#4f9d4b' : '#64b156', INK, 0.035)
+    if (i % 3 === 0) {
+      for (const k of [-0.13, 0.13, 0]) oval(g, x + k, y - 0.15 - (k ? 0 : 0.05), 0.08, 0.15, k ? '#ff9fc0' : '#ffd0e0', INK, 0.025, k * 3)
+    }
+  }
+}
+/** Hoa phượng, lá, rau rơi trên đất */
+const specks = (g: G, n: number, colors: string[], from: number) => {
+  for (let i = 0; i < n; i++) oval(g, noise(i + from) * W, noise(i + from * 3) * H, 0.09, 0.05, colors[i % colors.length], undefined, 0, i)
+}
+
+const FLOOR: Record<Theme, (g: G, m: Field) => void> = {
+  // một vòng quanh nhà và lối cắt ngang giữa xóm
+  xom: (g) => {
+    road(g, 0.3, 0.3, W - 0.6, 2)
+    road(g, 0.3, H - 2.3, W - 0.6, 2)
+    road(g, 0.3, 0.3, 2.6, H - 0.6)
+    road(g, W - 2.9, 0.3, 2.6, H - 0.6)
+    road(g, 0.3, 7.6, W - 0.6, 2.8)
+    road(g, 8.5, 0.3, 2, H - 0.6)
+    road(g, 15.5, 0.3, 2, H - 0.6)
+  },
+  // nền chợ đất nện, lối chính lát đá
+  cho: (g) => {
+    box(g, 0.2, 0.2, W - 0.4, H - 0.4, 0.8, '#e2bd88', '#b98d55', 0.12)
+    for (let i = 0; i < 60; i++) oval(g, 1 + noise(i + 11) * (W - 2), 1 + noise(i + 77) * (H - 2), 0.4 + noise(i) * 0.7, 0.22, i % 2 ? '#e9c896' : '#d8b07a')
+    road(g, 0.5, 7.9, W - 1, 2.2, '#a08a72', '#cdbba2', '#dccdb7', '#bfab90')
+    road(g, 12, 0.5, 2, H - 1, '#a08a72', '#cdbba2', '#dccdb7', '#bfab90')
+    specks(g, 90, ['#5a9a45', '#7fbf4d', '#e2783d', '#f3e3b0'], 21)
+  },
+  // đường đất quanh ao, cầu gỗ bắc giữa hai ao
+  ao: (g, m) => {
+    road(g, 0.4, 0.4, W - 0.8, 1.7, '#b28a52', '#dcb981', '#e4c591', '#d2ac72')
+    road(g, 0.4, H - 2.1, W - 0.8, 1.7, '#b28a52', '#dcb981', '#e4c591', '#d2ac72')
+    road(g, 12.1, 1, 1.8, H - 2, '#b28a52', '#dcb981', '#e4c591', '#d2ac72')
+    for (const b of m.blocks) if (b.kind === 'pond') pond(g, b)
+    for (let y = 6.3; y < 11.7; y += 0.45) box(g, 11.85, y, 2.3, 0.4, 0.08, noise(y * 9) > 0.5 ? '#c08a52' : '#ad7842', INK, 0.045)
+    for (const x of [11.9, 14.1]) {
+      line(g, [x, 6.2, x, 11.8], INK, 0.2)
+      line(g, [x, 6.2, x, 11.8], '#e2b277', 0.11)
+    }
+  },
+  // sân xi măng kẻ vạch
+  truong: (g) => {
+    box(g, 0.4, 0.4, W - 0.8, H - 0.8, 0.5, '#ded5c2', '#a99a80', 0.12)
+    for (let y = 1; y < H - 1; y += 2)
+      for (let x = 1; x < W - 1; x += 2) if (noise(x * 7 + y * 31) > 0.5) box(g, x + 0.05, y + 0.05, 1.9, 1.9, 0.08, noise(x + y * 5) > 0.5 ? '#e7dfcf' : '#d5cbb6')
+    const white = 'rgba(255,255,255,.95)'
+    box(g, 4.6, 5, W - 9.2, H - 10, 0.1, 'rgba(226,120,80,.22)', white, 0.11)
+    line(g, [W / 2, 5, W / 2, H - 5], white, 0.11)
+    oval(g, W / 2, H / 2, 1.9, 1.9, 'rgba(255,255,255,.25)', white, 0.11)
+    specks(g, 110, ['#e2483d', '#f0693f', '#5a9a45'], 33)
+  },
+  // ruộng đã gặt, bờ đất chạy ngang dọc
+  dong: (g) => {
+    for (let y = 0.5; y < H; y += 0.55)
+      for (let x = 0.3 + (Math.round(y * 2) % 2) * 0.3; x < W; x += 0.62) line(g, [x - 0.05, y - 0.16, x, y, x + 0.06, y - 0.14], noise(x * 3 + y * 17) > 0.5 ? '#c39a3c' : '#efd98c', 0.045)
+    const dirt = ['#a97b45', '#cfa468', '#dab47b', '#c4965a'] as const
+    road(g, 0.4, 8.1, W - 0.8, 1.8, ...dirt)
+    road(g, 0.4, 0.4, 1.6, H - 0.8, ...dirt)
+    road(g, W - 2, 0.4, 1.6, H - 0.8, ...dirt)
+    road(g, 10.4, 0.4, 1.3, H - 0.8, ...dirt)
+    road(g, 14.3, 0.4, 1.3, H - 0.8, ...dirt)
+  },
+}
+
+/** Nền sân. Vẽ một lần rồi giữ lại. Gốc = góc trên trái kể cả lề */
+export function ground(g: G, m: Field) {
+  const [light, dark] = TUFT[m.theme]
+  g.fillStyle = GRASS[m.theme]
   g.fillRect(0, 0, W + PAD * 2, H + PAD * 2)
   g.save()
   g.translate(PAD, PAD)
-  for (let i = 0; i < 90; i++) oval(g, noise(i) * (W + 1) - 0.5, noise(i + 200) * (H + 1) - 0.5, 0.5 + noise(i + 50) * 0.7, 0.3, i % 2 ? '#99c869' : '#86b657')
-  // đường xóm lát gạch: một vòng quanh nhà và lối cắt ngang giữa xóm
-  const road = (x: number, y: number, w: number, h: number) => {
-    box(g, x - 0.12, y - 0.12, w + 0.24, h + 0.24, 0.5, '#c79a63')
-    box(g, x, y, w, h, 0.42, '#efcf97')
-    g.save()
-    g.beginPath()
-    g.roundRect(x, y, w, h, 0.42)
-    g.clip()
-    for (let r = Math.floor(y); r < y + h; r++)
-      for (let c = Math.floor(x) - 1; c < x + w; c++) {
-        const n = noise(r * 41 + c * 13)
-        if (n > 0.55) box(g, c + (r % 2) * 0.5 + 0.04, r + 0.04, 0.92, 0.92, 0.12, n > 0.8 ? '#f5d9a6' : '#e8c58a')
-      }
-    g.restore()
-  }
-  road(0.3, 0.3, W - 0.6, 2)
-  road(0.3, H - 2.3, W - 0.6, 2)
-  road(0.3, 0.3, 2.6, H - 0.6)
-  road(W - 2.9, 0.3, 2.6, H - 0.6)
-  road(0.3, 7.6, W - 0.6, 2.8)
-  road(8.5, 0.3, 2, H - 0.6)
-  road(15.5, 0.3, 2, H - 0.6)
-  // cỏ, hoa dại, dép bỏ quên
-  for (let i = 0; i < 70; i++) {
-    const x = noise(i + 7) * W
-    const y = noise(i + 91) * H
-    if (i % 4) line(g, [x - 0.08, y - 0.14, x, y, x + 0.02, y - 0.19, x, y, x + 0.1, y - 0.12], '#5f9a3f', 0.04)
-    else for (let k = 0; k < 5; k++) oval(g, x + Math.cos(k * 1.26) * 0.07, y + Math.sin(k * 1.26) * 0.07, 0.05, 0.05, k ? '#fff' : '#ffd23f')
-  }
+  for (let i = 0; i < 90; i++) oval(g, noise(i) * (W + 1) - 0.5, noise(i + 200) * (H + 1) - 0.5, 0.5 + noise(i + 50) * 0.7, 0.3, i % 2 ? light : dark)
+  FLOOR[m.theme](g, m)
+  // cỏ, hoa dại
+  if (m.theme === 'xom' || m.theme === 'ao')
+    for (let i = 0; i < 70; i++) {
+      const x = noise(i + 7) * W
+      const y = noise(i + 91) * H
+      if (m.blocks.some((b) => b.kind === 'pond' && Math.abs(x - 13) < 7 && y > 5.8 && y < 12.2)) continue
+      if (i % 4) line(g, [x - 0.08, y - 0.14, x, y, x + 0.02, y - 0.19, x, y, x + 0.1, y - 0.12], '#5f9a3f', 0.04)
+      else for (let k = 0; k < 5; k++) oval(g, x + Math.cos(k * 1.26) * 0.07, y + Math.sin(k * 1.26) * 0.07, 0.05, 0.05, k ? '#fff' : '#ffd23f')
+    }
   // vũng nước quanh lu
-  for (const j of JARS) oval(g, j.x + 0.1, j.y + 0.35, 1.25, 0.8, 'rgba(79,180,234,.3)')
+  for (const j of m.jars) oval(g, j.x + 0.1, j.y + 0.35, 1.25, 0.8, 'rgba(79,180,234,.3)')
   g.restore()
 }
 
@@ -111,7 +199,7 @@ const ROOFS = [['#d9694f', '#b84d36'], ['#4f9fc4', '#357b9d'], ['#e0a03a', '#b87
 export const LIFT = 0.55
 
 /** Nhà nhìn chếch từ trên: mái ngói, tường trước có cửa. Gốc = góc trên trái của chân nhà */
-export function house(g: G, r: Rect) {
+export function house(g: G, r: Block) {
   const [roof, deep] = ROOFS[r.look % ROOFS.length]
   const { w, h } = r
   oval(g, w / 2, h - 0.02, w / 2 + 0.12, 0.25, 'rgba(58,36,18,.25)')
@@ -167,7 +255,7 @@ export function house(g: G, r: Rect) {
 }
 
 /** Tường gạch thấp */
-export function wall(g: G, { w, h }: Rect) {
+export function wall(g: G, { w, h }: Block) {
   const up = 0.35
   oval(g, w / 2, h, w / 2 + 0.05, 0.12, 'rgba(58,36,18,.25)')
   box(g, 0, -up, w, h + up, 0.08, '#c96f4a', INK, 0.06)
@@ -181,6 +269,166 @@ export function wall(g: G, { w, h }: Rect) {
   g.restore()
   box(g, 0.06, -up + 0.06, w - 0.12, h - 0.12, 0.06, '#e2916c')
   line(g, [0.05, h - up, w - 0.05, h - up], INK, 0.045)
+}
+
+const AWNING = ['#e2483d', '#2d8fd5', '#2fa05a', '#f0a02b', '#8a5cd1', '#e86fb0', '#1f9e89', '#d9694f']
+/** Sạp chợ: bàn hàng phía trước, mái bạt sọc phía trên */
+function stall(g: G, { w, h, look }: Block) {
+  const color = AWNING[look % AWNING.length]
+  oval(g, w / 2, h, w / 2 + 0.15, 0.2, 'rgba(58,36,18,.25)')
+  for (const x of [0.08, w - 0.08]) line(g, [x, -0.7, x, h - 0.05], INK, 0.15)
+  for (const x of [0.08, w - 0.08]) line(g, [x, -0.7, x, h - 0.05], '#b98048', 0.08)
+  box(g, 0, h - 0.62, w, 0.6, 0.05, '#b98048', INK, 0.055)
+  for (let x = 0.4; x < w; x += 0.4) line(g, [x, h - 0.5, x, h - 0.06], '#8f5e30', 0.035)
+  // hàng bày trên sạp
+  const goods = [['#e2483d', '#ff8a5c'], ['#5a9a45', '#8ccf5c'], ['#f0a02b', '#ffd23f'], ['#8a5cd1', '#c39cf0']]
+  for (let k = 0; k < 3; k++) {
+    const [deep, light] = goods[(look + k) % goods.length]
+    const x = (w * (k + 0.5)) / 3
+    for (const [dx, dy] of [[-0.24, 0], [0, 0], [0.24, 0], [-0.12, -0.17], [0.12, -0.17]]) {
+      oval(g, x + dx, h - 0.7 + dy, 0.14, 0.13, deep, INK, 0.035)
+      oval(g, x + dx - 0.04, h - 0.74 + dy, 0.045, 0.04, light)
+    }
+  }
+  // mái bạt
+  const top = -0.95
+  const eave = h - 1.05
+  const n = Math.round(w / 0.5)
+  for (let i = 0; i < n; i++) {
+    const a = i / n
+    const b = (i + 1) / n
+    const at = (k: number, pad: number) => -pad + (w + pad * 2) * k
+    g.beginPath()
+    g.moveTo(at(a, 0), top)
+    g.lineTo(at(b, 0), top)
+    g.lineTo(at(b, 0.2), eave)
+    g.quadraticCurveTo(at((a + b) / 2, 0.2), eave + 0.3, at(a, 0.2), eave)
+    g.closePath()
+    paint(g, i % 2 ? '#fff6e2' : color, INK, 0.045)
+  }
+  line(g, [0, top, w, top], INK, 0.12)
+}
+/** Sọt rau thấp xếp cạnh nhau */
+function crate(g: G, { w, h, look }: Block) {
+  oval(g, w / 2, h, w / 2 + 0.08, 0.14, 'rgba(58,36,18,.25)')
+  for (const k of [0, 1]) {
+    const x = (k * w) / 2
+    box(g, x + 0.03, 0.12, w / 2 - 0.06, h - 0.14, 0.12, '#c8925a', INK, 0.055)
+    for (const y of [0.42, 0.6]) line(g, [x + 0.08, y, x + w / 2 - 0.08, y], '#8f5e30', 0.04)
+    const veg = (look + k) % 2
+    for (let i = 0; i < 5; i++) oval(g, x + 0.18 + (i % 3) * 0.21, 0.13 + (i > 2 ? -0.12 : 0.05), 0.15, 0.14, veg ? '#63ab54' : '#f0803a', INK, 0.035)
+  }
+}
+/** Hàng rào tre thấp */
+function fence(g: G, { w, h }: Block) {
+  const x = w / 2
+  oval(g, x + 0.1, h / 2, 0.22, h / 2 + 0.1, 'rgba(58,36,18,.2)')
+  for (const up of [0.12, 0.42]) {
+    line(g, [x, -up, x, h - up], INK, 0.13)
+    line(g, [x, -up, x, h - up], '#b98f3f', 0.07)
+  }
+  for (let k = 0; k <= 6; k++) {
+    const y = (h * k) / 6
+    line(g, [x - 0.1, y, x + 0.1, y - 0.62], INK, 0.17)
+    line(g, [x - 0.1, y, x + 0.1, y - 0.62], '#e0bd68', 0.1)
+  }
+}
+/** Dãy lớp học mái ngói, tường vàng */
+function school(g: G, { w, h, look }: Block) {
+  oval(g, w / 2, h, w / 2 + 0.15, 0.25, 'rgba(58,36,18,.25)')
+  const top = -LIFT - 0.3
+  box(g, 0.05, h - 1.35, w - 0.1, 1.33, 0.05, '#ffd977', INK, 0.06)
+  g.fillStyle = '#c9803f'
+  g.fillRect(0.09, h - 0.24, w - 0.18, 0.2)
+  const n = Math.round(w / 1.25)
+  for (let i = 0; i < n; i++) {
+    const x = (w * (i + 0.5)) / n
+    if (i % 3 === 1) box(g, x - 0.3, h - 1.05, 0.6, 1.03, 0.04, '#4b8a6a', INK, 0.05)
+    else {
+      box(g, x - 0.36, h - 0.98, 0.72, 0.52, 0.04, '#a9e0f5', INK, 0.05)
+      line(g, [x, h - 0.98, x, h - 0.46], INK, 0.035)
+    }
+  }
+  const eave = h - 1.2
+  const ridge = top + 0.5
+  poly(g, [0.4, top, w - 0.4, top, w + 0.12, ridge, -0.12, ridge], '#a8452f', INK, 0.06)
+  poly(g, [-0.12, ridge, w + 0.12, ridge, w + 0.2, eave, -0.2, eave], '#d9694f', INK, 0.06)
+  for (let i = 1; i < 4; i++) line(g, [-0.1, ridge + ((eave - ridge) * i) / 4, w + 0.1, ridge + ((eave - ridge) * i) / 4], '#b84d36', 0.045)
+  for (let x = 0.4; x < w; x += 0.5) line(g, [x, ridge + 0.05, x, eave - 0.05], '#c65a41', 0.04)
+  // bảng tên
+  box(g, w / 2 - 1.75, ridge + 0.06, 3.5, 0.62, 0.1, '#fff6e2', INK, 0.055)
+  g.font = '800 0.4px "Be Vietnam Pro", system-ui, sans-serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillStyle = '#a92c23'
+  g.fillText(look % 2 ? 'NHÀ ĂN' : 'LỚP HỌC', w / 2, ridge + 0.39)
+}
+function bench(g: G, { w, h }: Block) {
+  oval(g, w / 2, h, w / 2, 0.12, 'rgba(58,36,18,.25)')
+  for (const x of [0.25, w - 0.45]) box(g, x, 0.2, 0.2, h - 0.18, 0.03, '#8d8577', INK, 0.045)
+  box(g, 0, -0.06, w, 0.4, 0.08, '#cfc7b8', INK, 0.055)
+  line(g, [0.12, 0.03, w - 0.12, 0.03], '#efe9dd', 0.05)
+}
+/** Bàn bóng */
+function table(g: G, { w, h }: Block) {
+  oval(g, w / 2, h, w / 2, 0.16, 'rgba(58,36,18,.25)')
+  for (const x of [0.15, w - 0.3]) box(g, x, h - 0.4, 0.15, 0.4, 0.02, '#6b6357', INK, 0.04)
+  box(g, 0, -0.2, w, h, 0.05, '#2d7fb8', INK, 0.06)
+  box(g, 0.1, -0.1, w - 0.2, h - 0.2, 0.02, undefined, '#fff', 0.05)
+  line(g, [0.1, h / 2 - 0.2, w - 0.1, h / 2 - 0.2], '#fff', 0.035)
+  box(g, w / 2 - 0.05, -0.42, 0.1, h + 0.12, 0.03, 'rgba(255,255,255,.85)', INK, 0.04)
+}
+/** Trống trường, gốc = tâm */
+function drum(g: G) {
+  oval(g, 0, 0.42, 0.62, 0.2, 'rgba(58,36,18,.28)')
+  for (const s of [-1, 1]) line(g, [s * 0.5, 0.42, -s * 0.35, -0.2], INK, 0.17)
+  for (const s of [-1, 1]) line(g, [s * 0.5, 0.42, -s * 0.35, -0.2], '#96633a', 0.09)
+  g.beginPath()
+  g.moveTo(-0.46, -0.95)
+  g.bezierCurveTo(-0.72, -0.6, -0.72, -0.2, -0.46, 0.12)
+  g.quadraticCurveTo(0, 0.3, 0.46, 0.12)
+  g.bezierCurveTo(0.72, -0.2, 0.72, -0.6, 0.46, -0.95)
+  g.closePath()
+  paint(g, '#c5382e', INK, 0.06)
+  for (const y of [-0.74, -0.02]) {
+    g.beginPath()
+    g.moveTo(-0.58, y)
+    g.quadraticCurveTo(0, y + 0.22, 0.58, y)
+    paint(g, undefined, '#ffd23f', 0.07)
+  }
+  oval(g, 0, -0.95, 0.47, 0.19, '#f6e2b8', INK, 0.055)
+}
+/** Đống rơm, gốc = tâm, bán kính r */
+function stack(g: G, r: number, look: number) {
+  oval(g, 0, 0.35, r + 0.12, r * 0.62, 'rgba(58,36,18,.25)')
+  line(g, [0, -r * 1.2, 0, -r * 1.2 - 0.6], INK, 0.15)
+  line(g, [0, -r * 1.2, 0, -r * 1.2 - 0.6], '#96633a', 0.08)
+  g.beginPath()
+  g.moveTo(-r, 0.3)
+  g.bezierCurveTo(-r * 1.02, -r * 0.8, -r * 0.5, -r * 1.35, 0, -r * 1.42)
+  g.bezierCurveTo(r * 0.5, -r * 1.35, r * 1.02, -r * 0.8, r, 0.3)
+  g.quadraticCurveTo(0, r * 1.02, -r, 0.3)
+  g.closePath()
+  paint(g, '#efbf4b', INK, 0.07)
+  g.save()
+  g.clip()
+  for (let i = 0; i < 46; i++) {
+    const x = (noise(i + look * 50) * 2 - 1) * r
+    const y = 0.7 - noise(i + 300 + look * 50) * r * 2.1
+    line(g, [x, y, x + x * 0.12, y + 0.34], i % 3 ? '#d79f2f' : '#ffe08a', 0.055)
+  }
+  g.restore()
+}
+/** Xe kéo chở lúa */
+function cart(g: G, { w, h }: Block) {
+  oval(g, w / 2, h, w / 2 + 0.1, 0.16, 'rgba(58,36,18,.25)')
+  for (let i = 0; i < 7; i++) oval(g, 0.3 + (i * (w - 0.6)) / 6, 0.05 - (i % 2) * 0.14, 0.27, 0.2, i % 2 ? '#ffd86b' : '#efbf4b', INK, 0.04)
+  box(g, 0, 0.15, w, h - 0.45, 0.06, '#b98048', INK, 0.055)
+  line(g, [0.1, 0.4, w - 0.1, 0.4], '#8f5e30', 0.045)
+  for (const x of [0.42, w - 0.42]) {
+    oval(g, x, h - 0.25, 0.32, 0.32, '#8a5a30', INK, 0.055)
+    oval(g, x, h - 0.25, 0.1, 0.1, '#ffd23f', INK, 0.035)
+  }
 }
 
 /** Lu nước, gốc = tâm; full = đang có người múc */
@@ -212,17 +460,51 @@ export function jar(g: G, t: number, near: boolean) {
   }
 }
 
-export function tree(g: G) {
+/** Dừa ở bờ ao, phượng ở sân trường, còn lại là cây ăn trái */
+function tree(g: G, theme: Theme) {
   oval(g, 0, 0.08, 0.75, 0.3, 'rgba(58,36,18,.25)')
+  if (theme === 'ao') {
+    line(g, [0, 0.05, 0.08, -0.6, 0, -1.35], INK, 0.27)
+    line(g, [0, 0.05, 0.08, -0.6, 0, -1.35], '#b08457', 0.17)
+    for (const y of [-0.2, -0.5, -0.8]) line(g, [-0.03, y, 0.14, y], '#7d5a36', 0.035)
+    for (let i = 0; i < 7; i++) {
+      const a = Math.PI * (1.12 + i * 0.127) + (i % 2 ? 0.25 : -0.12)
+      const x = Math.cos(a) * 1.05
+      const y = -1.4 + Math.sin(a) * 0.55
+      g.beginPath()
+      g.moveTo(0, -1.4)
+      g.quadraticCurveTo(x * 0.55, y - 0.42, x, y + 0.42)
+      g.quadraticCurveTo(x * 0.5, y + 0.02, 0, -1.28)
+      g.closePath()
+      paint(g, i % 2 ? '#4f9d4b' : '#69b656', INK, 0.05)
+    }
+    for (const x of [-0.14, 0.12, 0]) oval(g, x, -1.22 + (x ? 0 : 0.08), 0.12, 0.13, '#8fbf4a', INK, 0.04)
+    return
+  }
+  const red = theme === 'truong'
   poly(g, [-0.17, 0.12, -0.1, -0.7, 0.1, -0.7, 0.17, 0.12], '#96633a', INK, 0.055)
-  for (const [x, y, r] of [[-0.5, -1, 0.48], [0.5, -1, 0.48], [0, -0.85, 0.5], [0, -1.45, 0.56]]) oval(g, x, y, r, r * 0.88, '#4f9444', INK, 0.055)
-  for (const [x, y, r] of [[-0.45, -1.08, 0.36], [0.42, -1.08, 0.36], [0, -1.05, 0.46], [0, -1.52, 0.42]]) oval(g, x, y, r, r * 0.8, '#63ab54')
-  for (const [x, y] of [[-0.5, -0.92], [0.35, -0.88], [0.1, -1.4], [-0.2, -1.62], [0.58, -1.2]]) oval(g, x, y, 0.1, 0.12, '#ffb52e', INK, 0.03)
+  for (const [x, y, r] of [[-0.5, -1, 0.48], [0.5, -1, 0.48], [0, -0.85, 0.5], [0, -1.45, 0.56]]) oval(g, x, y, r, r * 0.88, red ? '#c93a2c' : '#4f9444', INK, 0.055)
+  for (const [x, y, r] of [[-0.45, -1.08, 0.36], [0.42, -1.08, 0.36], [0, -1.05, 0.46], [0, -1.52, 0.42]]) oval(g, x, y, r, r * 0.8, red ? '#ee5a3c' : '#63ab54')
+  for (const [x, y] of [[-0.5, -0.92], [0.35, -0.88], [0.1, -1.4], [-0.2, -1.62], [0.58, -1.2]]) oval(g, x, y, 0.1, 0.12, red ? '#63ab54' : '#ffb52e', INK, 0.03)
 }
 
 /** Bụi cây, bán kính r, gốc = tâm */
-export function bush(g: G, r: number, t: number, shaking: boolean) {
+export function bush(g: G, theme: Theme, r: number, t: number, shaking: boolean) {
   const sway = shaking ? Math.sin(t / 45) * 0.05 : 0
+  if (theme === 'dong') {
+    // khóm lúa chín
+    oval(g, 0, 0.12, r * 0.98, r * 0.66, '#7f8a34')
+    for (let i = 0; i < 45; i++) {
+      const row = Math.floor(i / 9)
+      const x = ((i % 9) / 8 - 0.5) * r * 1.75 * Math.sqrt(1 - ((row - 2) / 3) ** 2)
+      const y = (row - 2) * r * 0.29 + 0.22 + ((i % 9) % 2) * 0.07
+      const top = y - 0.75 - noise(i) * 0.2
+      const lean = (noise(i + 9) - 0.5) * 0.4 + sway * 3
+      line(g, [x, y, x + lean * 0.4, top], i % 2 ? '#a9ad3f' : '#8ea03c', 0.075)
+      oval(g, x + lean * 0.4 + 0.05, top, 0.07, 0.19, i % 3 ? '#f2c544' : '#ffdf7a', '#a87a1c', 0.025, lean + 0.3)
+    }
+    return
+  }
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + 0.4
     oval(g, Math.cos(a) * r * 0.66 + sway, Math.sin(a) * r * 0.5 - 0.25, r * 0.4, r * 0.36, '#3f8a45', INK, 0.055)
@@ -245,23 +527,30 @@ export interface Solid {
   h: number
   draw(g: G): void
 }
-export const SOLIDS: Solid[] = [
-  ...RECTS.map((r) => ({
-    y: r.y + r.h, x0: r.x - 0.4, y0: r.y - 1.4, w: r.w + 0.8, h: r.h + 1.8,
-    draw: (g: G) => {
-      g.translate(0.4, 1.4)
-      if (r.kind === 'house') house(g, r)
-      else wall(g, r)
-    },
-  })),
-  ...TREES.map((c) => ({
-    y: c.y + 0.1, x0: c.x - 1.2, y0: c.y - 2.2, w: 2.4, h: 2.8,
-    draw: (g: G) => {
-      g.translate(1.2, 2.2)
-      tree(g)
-    },
-  })),
-]
+const RECTS: Partial<Record<Block['kind'], (g: G, b: Block) => void>> = { house, wall, stall, crate, fence, school, bench, table, cart }
+/** Lu vẽ riêng vì mặt nước động đậy, ao đã nằm sẵn trong nền */
+export const solidsOf = (m: Field): Solid[] =>
+  m.blocks.flatMap((b): Solid[] => {
+    const draw = RECTS[b.kind]
+    if (draw)
+      return [{
+        y: b.y + b.h, x0: b.x - 0.4, y0: b.y - 1.6, w: b.w + 0.8, h: b.h + 2,
+        draw: (g) => {
+          g.translate(0.4, 1.6)
+          draw(g, b)
+        },
+      }]
+    if (b.kind === 'jar' || b.kind === 'pond') return []
+    return [{
+      y: b.y + (b.kind === 'stack' ? 0.5 : 0.1), x0: b.x - 1.6, y0: b.y - 2.6, w: 3.2, h: 3.9,
+      draw: (g) => {
+        g.translate(1.6, 2.6)
+        if (b.kind === 'stack') stack(g, b.r, b.look)
+        else if (b.kind === 'drum') drum(g)
+        else tree(g, m.theme)
+      },
+    }]
+  })
 
 // ---------------------------------------------------------------- nhân vật
 
@@ -577,10 +866,30 @@ export function pointer(g: G, ang: number, color: string, crown: boolean) {
 }
 
 /** Bản đồ nhỏ góc màn hình; 1 đơn vị = 1 mét xóm, vẽ sau khi đã thu nhỏ */
-export function miniMap(g: G) {
+export function miniMap(g: G, m: Field) {
   box(g, -0.6, -0.6, W + 1.2, H + 1.2, 1.4, 'rgba(255,250,240,.82)', INK, 0.5)
-  for (const b of BUSHES) oval(g, b.x, b.y, b.r, b.r, '#7fbf6d')
-  for (const r of RECTS) box(g, r.x, r.y, r.w, r.h, 0.3, '#b98a5c')
-  for (const c of TREES) oval(g, c.x, c.y, 0.6, 0.6, '#4f9444')
-  for (const j of JARS) oval(g, j.x, j.y, 0.95, 0.95, '#2d9cdb', '#fff', 0.25)
+  for (const b of m.bushes) oval(g, b.x, b.y, b.r, b.r, m.theme === 'dong' ? '#e3b93e' : '#7fbf6d')
+  for (const b of m.blocks) {
+    if (b.kind === 'jar') oval(g, b.x, b.y, 0.95, 0.95, '#2d9cdb', '#fff', 0.25)
+    else if (b.kind === 'tree') oval(g, b.x, b.y, 0.6, 0.6, '#4f9444')
+    else box(g, b.x - b.r, b.y - b.r, b.w + b.r * 2, b.h + b.r * 2, b.r || 0.3, b.kind === 'pond' ? '#58b7dc' : b.low ? '#d9bb8f' : '#b98a5c')
+  }
+}
+
+/** Cả sân thu nhỏ để chọn bản đồ; gốc = góc trên trái kể cả lề */
+export function preview(g: G, m: Field) {
+  ground(g, m)
+  g.translate(PAD, PAD)
+  const put = (y: number, x0: number, y0: number, draw: (g: G) => void) => ({ y, x0, y0, draw })
+  const list = [
+    ...solidsOf(m).map((o) => put(o.y, o.x0, o.y0, o.draw)),
+    ...m.jars.map((j) => put(j.y + 0.4, j.x, j.y, (g) => jar(g, 0, false))),
+    ...m.bushes.map((b) => put(b.y + b.r * 0.6, b.x, b.y, (g) => bush(g, m.theme, b.r, 0, false))),
+  ]
+  for (const o of list.sort((a, b) => a.y - b.y)) {
+    g.save()
+    g.translate(o.x0, o.y0)
+    o.draw(g)
+    g.restore()
+  }
 }

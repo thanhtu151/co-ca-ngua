@@ -1,6 +1,7 @@
 // Luật trận "Bắn Súng Nước". Trạng thái chung trong phòng chỉ đổi khi bắt đầu và kết thúc trận;
 // diễn biến trong trận nằm ở nhật ký sự kiện (world.ts).
 import type { GameDef } from '../types'
+import { MAPS } from './map'
 import { SEATS, type Match } from './world'
 
 export const READY_MS = 4_000
@@ -11,6 +12,7 @@ export const DEFAULT_MINUTES = 3
 
 export interface SNState {
   v: 1
+  map: number // số thứ tự trong MAPS
   players: number[]
   bots: number[]
   /** Đội của từng ghế (0 hoặc 1), -1 khi mạnh ai nấy bắn */
@@ -49,11 +51,25 @@ export function splitTeams(players: number[]): number[] {
   }
 }
 
+/** Dấu "trang này có bản đồ mới" mà mỗi người ghi vào tuỳ chọn phòng lúc ngồi vào ghế; trang bản cũ không ghi */
+export const knowsKey = (uid: string) => 'sn2_' + uid.slice(0, 16)
+/** Còn ai chưa tải lại trang thì cả phòng chơi ở Xóm Nhỏ, vì trang cũ chỉ biết bản đồ đó */
+export const allKnow = (seats: ({ id: string; bot?: boolean } | null)[], opts: Record<string, unknown>) => seats.every((q) => !q || q.bot || opts[knowsKey(q.id)] === true)
+
+/** Chủ phòng chọn bản đồ nào thì chơi bản đồ đó, không chọn thì mỗi trận đổi sang nơi khác */
+function pickMap(rnd: () => number, o?: Record<string, unknown>): number {
+  if (o?.maps !== true) return 0
+  if (typeof o.map === 'number' && MAPS[o.map]) return o.map
+  const rest = MAPS.map((m) => m.id).filter((i) => i !== o.last)
+  return rest[Math.floor(rnd() * rest.length)]
+}
+
 export function newState(seats: number[], rnd: () => number, options?: Record<string, unknown>): SNState {
   const players = seatList(seats)
   const min = Number(options?.minutes)
   return {
     v: 1,
+    map: pickMap(rnd, options),
     players,
     bots: seatList(options?.bots).filter((b) => players.includes(b)),
     team: options?.mode === 'team' ? splitTeams(players) : Array(SEATS).fill(-1),
@@ -72,6 +88,7 @@ export function normalize(raw: unknown): SNState {
   const players = seatList(o.players)
   return {
     v: 1,
+    map: MAPS[num(o.map)] ? num(o.map) : 0, // trận mở từ bản cũ không ghi bản đồ, đó là Xóm Nhỏ
     players,
     bots: seatList(o.bots).filter((b) => players.includes(b)),
     team: dense(o.team, -1, 1),
@@ -85,7 +102,7 @@ export function normalize(raw: unknown): SNState {
   }
 }
 
-export const matchOf = (s: SNState): Match => ({ players: s.players, team: s.team, dur: s.dur, rid: s.rid })
+export const matchOf = (s: SNState): Match => ({ players: s.players, team: s.team, dur: s.dur, rid: s.rid, map: MAPS[s.map] })
 export const teamGame = (s: Pick<SNState, 'players' | 'team'>) => s.players.some((p) => s.team[p] >= 0)
 export const turn = (s: SNState) => (s.phase === 'over' || !s.players.length ? -1 : Math.min(...s.players))
 
