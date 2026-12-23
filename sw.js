@@ -1,5 +1,5 @@
 // Mở lần sau dùng bản đã lưu ngay, rồi lặng lẽ tải bản mới cho lần kế tiếp.
-const CACHE = 'cam-trich';
+const CACHE = 'quan-tro';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon.svg'])).then(() => self.skipWaiting()));
 });
