@@ -448,3 +448,4 @@
 :where([data-theme="dark"]) .bc-top { border-color: var(--edge); box-shadow: 0 5px 0 var(--drop); }
 :where([data-theme="dark"]) .bc-block { background: color-mix(in srgb, var(--c) 40%, var(--surface)); }
 :where([data-theme="dark"]) .bc-over-card { --red: #ff7a6b; --red2: #ff7a6b; }
+:where([data-theme="dark"]) .bc-btn:disabled { box-shadow: 0 3px 0 var(--drop); }

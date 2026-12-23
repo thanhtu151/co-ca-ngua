@@ -387,3 +387,4 @@
 :where([data-theme="dark"]) :is(.ms-dark .ms-chip, .ms-chk, .ms-team, .ms-ring b) { --ink: #2f2140; color: var(--ink); }
 :where([data-theme="dark"]) .ms-team-village { background: #b8e6c4; }
 :where([data-theme="dark"]) .ms-over-grid span { color: color-mix(in srgb, var(--rc) 55%, #fff); }
+:where([data-theme="dark"]) .ms-feed b { filter: brightness(1.45); }
