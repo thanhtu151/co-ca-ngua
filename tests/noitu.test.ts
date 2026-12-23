@@ -221,6 +221,7 @@ describe('từ điển thêm theo đợt', () => {
     expect(oldWords().length).toBe(45_067)
     expect(d.ends[0]).toBe(45_067)
     expect(d.words.slice(0, d.ends[0])).toEqual(oldWords())
+    expect(d.ends[1]).toBe(49_131)
   })
   it('mọi số thứ tự đều ghi bằng 3 ký tự và đọc lại đúng', () => {
     const all = getDict()!.words.map((_, i) => i)
@@ -232,6 +233,13 @@ describe('từ điển thêm theo đợt', () => {
     expect(resolve('cầu', 'cúng', none)).toMatchObject({ ok: true, w: 'cầu cúng' })
     expect(getDict()!.words).not.toContain('cầu cung')
     expect(resolve('cầu', 'cung', none)).toMatchObject({ ok: true, w: 'cầu cúng' })
+  })
+  it('ván của đợt trước không dùng từ của đợt sau; trang chỉ biết đợt trước vẫn đọc được từ dài hơn', () => {
+    const s = put(start([0, 1]), { need: 'cầu' })
+    expect(word(s, 'dừa')!.need).toBe('dừa')
+    expect(word({ ...s, dv: 1 }, 'dừa')).toBeNull()
+    expect(word({ ...s, dv: 1 }, 'cúng')!.need).toBe('cúng')
+    expect(normalize({ ...s, dv: DICT_VERSION + 1 }).dv).toBe(DICT_VERSION)
   })
   it('phòng có trang cũ (mất dv) chỉ dùng danh sách gốc', () => {
     const s = put(start([0, 1]), { need: 'cầu' })
