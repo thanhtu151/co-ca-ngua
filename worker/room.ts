@@ -5,7 +5,7 @@ import { getAt, overlaps, same, setAt, split, type Node } from '../src/net/tree'
 import { uidOf } from '../src/net/uid'
 import { applyWrites, RULES, type Change, type Write } from './core'
 import type { Env } from './index'
-import type { RoomInfo } from './registry'
+import type { RoomInfo, UseRow } from './registry'
 import { SLOT_MS } from '../src/net/usage'
 
 /**
@@ -13,7 +13,7 @@ import { SLOT_MS } from '../src/net/usage'
  * phần đính kèm của từng kết nối (không tính hạn mức): phòng ngủ rồi dậy vẫn đủ. Chỉ khi máy chủ khởi động lại
  * mới phải lùi về bản trên ổ.
  */
-const SAVE_MS = 60_000
+const SAVE_MS = 120_000
 /** Phòng to quá không đính kèm được thì phải ghi ổ dày hơn */
 const BIG_SAVE_MS = 10_000
 /** Phần đính kèm tối đa 16.384 byte, chừa chỗ cho thông tin của kết nối */
@@ -23,6 +23,8 @@ const REPORT_MS = 60_000
 /** Tab bỏ quên vẫn giữ kết nối nhưng không báo “vẫn ở đây” nữa: quá mốc này thì không tính là có người (cùng mốc với src/net/life.ts) */
 const SIGNAL_MS = 180_000
 /** Mốc chống gửi dồn dập: mất cũng không sao, không đáng ghi ổ */
+/** Mức dùng: gom chừng này khung 5 phút rồi mới gửi sổ chung một lần, vì mỗi lần gửi là một yêu cầu */
+const USE_BATCH = 3
 const TRIVIAL = ['limits', 'chatlimit']
 const ALL = () => true
 /** Không có tin nào chừng này thì Cloudflare cho phòng ngủ và thôi tính tiền thời gian chạy */
@@ -71,6 +73,8 @@ interface Use {
   n: number
   /** khung 5 phút đang đếm */
   slot: number
+  /** các khung đã xong, đợi gửi chung một lần */
+  past?: UseRow[]
 }
 interface Saved {
   code: string
@@ -90,6 +94,7 @@ type ClientMsg =
   | { t: 'tx'; i: number; p: string; r: string; v: unknown }
   | { t: 'bye'; i: number; p: string; v?: unknown; x?: boolean }
   | { t: 'f' }
+type Packed = { t: 'm'; m: Exclude<ClientMsg, { t: 'hi' }>[] }
 
 function fingerprint(s: string): string {
   let a = 0x811c9dc5, b = 0x1b873593
@@ -213,7 +218,7 @@ export class Room extends DurableObject<Env> {
     const s = this.session(ws)
     if (!s) return
     this.use.msgs++
-    let m: ClientMsg
+    let m: ClientMsg | Packed
     try {
       m = JSON.parse(raw)
     } catch {
@@ -223,11 +228,19 @@ export class Room extends DurableObject<Env> {
       if (typeof m.key !== 'string' || m.key.length < 20 || m.key.length > 100) return ws.close(1008, 'bad key')
       const uid = await uidOf(m.key)
       this.save(ws, { ...s, uid })
-      this.send(ws, { t: 'hi', now: Date.now() })
+      this.send(ws, { t: 'hi', now: Date.now(), m: 1 }) // m: nhận được gói gộp nhiều tin
       this.wakeIn(this.watch())
-    } else if (!s.uid) return ws.close(1008, 'say hi first')
-    else await this.handle(ws, s, s.uid, m)
-    this.after(m.t === 'f')
+      return this.after()
+    }
+    if (!s.uid) return ws.close(1008, 'say hi first')
+    const list = m.t === 'm' ? m.m : [m]
+    if (!Array.isArray(list) || list.length > 100) return ws.close(1003, 'bad message')
+    for (const x of list) {
+      const now = this.session(ws) // việc trước trong gói có thể vừa đổi thông tin kết nối
+      if (!now?.uid || !x) return
+      await this.handle(ws, now, now.uid, x)
+    }
+    this.after(list.some((x) => x.t === 'f'))
   }
 
   private async handle(ws: WebSocket, s: Session, uid: string, m: Exclude<ClientMsg, { t: 'hi' }>) {
@@ -239,7 +252,7 @@ export class Room extends DurableObject<Env> {
       // mỗi lần tạo phòng ghi mốc limits/<uid>: hỏi sổ chung để một người không tạo hàng loạt phòng
       if (m.w.some(([p]) => split(p)[0] === 'limits') && !(await this.registry().allowCreate(uid, s.ip))) return nack()
       if (!this.write(m.w, uid, now)) return nack()
-      return this.send(ws, { t: 'ok', i: m.i })
+      return this.done(ws, m.i)
     }
     if (typeof m.p !== 'string' || !this.mine(m.p)) return nack()
     if (m.t === 'off') return this.save(ws, { ...s, subs: s.subs.filter((p) => p !== m.p) })
@@ -255,7 +268,7 @@ export class Room extends DurableObject<Env> {
       if (m.p !== 'rooms/' + this.code && m.p !== 'grooms/' + this.code) return nack()
       if (m.r !== this.rev(m.p)) return this.send(ws, { t: 'val', i: m.i, p: m.p, v: getAt(this.tree, split(m.p)), r: this.rev(m.p) })
       if (!this.write([[m.p, m.v]], uid, now)) return nack()
-      return this.send(ws, { t: 'ok', i: m.i })
+      return this.done(ws, m.i)
     }
     // bye: hẹn việc khi kết nối đứt
     const bye = { ...s.bye }
@@ -264,6 +277,12 @@ export class Room extends DurableObject<Env> {
     else return nack()
     this.save(ws, { ...s, bye })
     this.send(ws, { t: 'ok', i: m.i })
+  }
+
+  /** Ghi xong. `n`: còn việc phải xuống ổ trước khi phòng ngủ, nhờ người chơi ngơi tay thì nhắc một tin */
+  private done(ws: WebSocket, i: number) {
+    const owed = this.big ? this.dirty.size > 0 : [...this.dirty].some((k) => k in KEEP)
+    this.send(ws, { t: 'ok', i, ...(owed ? { n: 1 } : {}) })
   }
 
   webSocketClose(ws: WebSocket) {
@@ -377,11 +396,16 @@ export class Room extends DurableObject<Env> {
     if (empty || turned || now - this.flushed > (this.big ? BIG_SAVE_MS : SAVE_MS)) this.flush(now)
     // những nhánh không nằm trong bản chụp phải xuống ổ trước khi phòng ngủ
     else if (quiet) this.flush(now, this.big ? ALL : (k) => k in KEEP)
-    if (this.moved || quiet) this.stamp()
+    if (this.moved || quiet) {
+      const small = !this.big
+      this.stamp()
+      // vừa lớn quá cỡ đính kèm: chưa kịp nhờ ai nhắc nên ghi ổ luôn
+      if (small && this.big) this.flush(now)
+    }
     if (empty && this.tree !== null) this.sleep(now)
   }
 
-  /** Đo mức dùng cho trang quản trị: báo sổ chung 5 phút một lần, mọi phòng cùng lúc để sổ chung còn được ngủ */
+  /** Đo mức dùng cho trang quản trị: đếm theo khung 5 phút, vài khung mới báo sổ chung một lần */
   private meter(now: number) {
     const n = this.live().length
     this.use.n = Math.max(this.use.n, n)
@@ -392,9 +416,11 @@ export class Room extends DurableObject<Env> {
     if (slot === this.use.slot && n) return
     const kind = getAt(this.tree, ['rooms', this.code]) ? 'cangua' : getAt(this.tree, ['grooms', this.code, 'kind'])
     const { msgs, ms, n: most, slot: then } = this.use
-    this.use = { msgs: 0, ms: 0, n, slot }
+    const past: UseRow[] = [...(this.use.past || []), ...(msgs ? [[then, msgs, ms, most] as UseRow] : [])]
+    const send = typeof kind === 'string' && past.length > 0 && (!n || past.length >= USE_BATCH)
+    this.use = { msgs: 0, ms: 0, n, slot, past: send ? [] : past.slice(-USE_BATCH * 4) }
     this.moved = true
-    if (typeof kind === 'string' && msgs) this.ctx.waitUntil(this.registry().used(kind, then, msgs, ms, most).catch(() => {}))
+    if (send) this.ctx.waitUntil(this.registry().usedAll(kind, past).catch(() => {}))
   }
 
   /** Không còn ai: ghi mốc để tính ngày xoá. Mỗi lần ghi, mỗi lần hẹn giờ đều tính một dòng nên mốc còn mới thì thôi. */

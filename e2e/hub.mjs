@@ -561,7 +561,8 @@ async function playWords() {
     while (Date.now() < end) { const s = await g(); if (s && f(s)) return s; await sleep(100) }
     throw new Error('SAI: chờ ' + m)
   }
-  const type = async (P, text) => { await P.fill('.nt-form input', text); await P.press('.nt-form input', 'Enter') }
+  // âm cuối không còn từ nào nối được thì đợi lượt khác
+  const type = async (P, text) => { if (!text) return; await P.fill('.nt-form input', text); await P.press('.nt-form input', 'Enter') }
   const err = (P) => P.textContent('.nt-msg')
   // chuỗi chính: ai tới lượt thì nối; trả về khi tới lượt người thật thoả f
   const playUntil = async (f, m) => {
