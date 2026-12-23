@@ -1115,30 +1115,37 @@ async function playShuttle() {
   let stop = false
   const drive = async (P, seat, go, hit) => {
     const side = seat ? 1 : -1
-    let dir = 0, last = ''
+    let dir = '0,0', last = ''
     while (!stop) {
       const c = await cauNow(P).catch(() => null)
       if (!c) { await sleep(50); continue }
       const w = c.world, me = c.pos[seat]
-      let want = 0
+      const mz = c.lanes?.[seat] ?? 0, bz = c.ball?.z ?? 0
+      let want = [0, 0]
       if (!w.n && w.server === seat && c.t > w.start + 700) { await hit('strong'); await sleep(150); continue }
       const f = w.flight
       // hai bên đỡ quá giỏi thì pha cầu không bao giờ dứt: qua 12 lần chạm thì ghế 1 bỏ cầu
       if (f && f.s !== seat && !w.done && c.ball && !(seat && w.n >= 12)) {
         const d = f.land + side * 0.1 - me
-        want = Math.abs(d) < 0.25 ? 0 : Math.sign(d)
+        const e = c.real ? f.side - mz : 0
+        want = [d, e].map((v) => (Math.abs(v) < 0.25 ? 0 : Math.sign(v)))
         const key = w.k + ':' + w.n
-        if (key !== last && c.ball.x * side > 0 && Math.hypot(c.ball.x - me, c.ball.y - 1.35) < 1.15) { last = key; await hit(w.n % 3 === 2 ? 'soft' : w.n % 3 === 1 ? 'strong' : 'smash') }
+        if (key !== last && c.ball.x * side > 0 && Math.hypot(c.ball.x - me, c.ball.y - 1.35, c.real ? bz - mz : 0) < 1.15) { last = key; await hit(w.n % 3 === 2 ? 'soft' : w.n % 3 === 1 ? 'strong' : 'smash', c.real) }
       }
-      if (want !== dir) { dir = want; await go(dir) }
+      if (String(want) !== dir) { dir = String(want); await go(...want) }
       await sleep(20)
     }
-    await go(0)
+    await go(0, 0)
   }
-  const keyGo = async (d) => { await A.keyboard.up('ArrowLeft'); await A.keyboard.up('ArrowRight'); if (d) await A.keyboard.down(d < 0 ? 'ArrowLeft' : 'ArrowRight') }
-  const keyHit = async (k) => { seen.add('A' + k); if (k === 'smash') await A.keyboard.press('ArrowUp'); await A.keyboard.press(k === 'soft' ? 'KeyC' : 'Space') }
+  // sân phẳng nhìn ngang: phím lên là chạy vào phía trong sân (z âm)
+  const keyGo = async (d, z) => {
+    for (const k of ['ArrowLeft', 'ArrowRight', ...(z === undefined ? [] : ['ArrowUp', 'ArrowDown'])]) await A.keyboard.up(k)
+    if (d) await A.keyboard.down(d < 0 ? 'ArrowLeft' : 'ArrowRight')
+    if (z) await A.keyboard.down(z < 0 ? 'ArrowUp' : 'ArrowDown')
+  }
+  const keyHit = async (k, real) => { seen.add('A' + k); if (k === 'smash') await A.keyboard.press(real ? 'KeyX' : 'ArrowUp'); await A.keyboard.press(k === 'soft' ? 'KeyC' : 'Space') }
   const held = new Map()
-  const touchGo = async (d) => { if (held.size) await touch('touchEnd', []); held.clear(); if (d) { held.set(1, { x: padB.x + (d * padB.w) / 4, y: padB.y, id: 1 }); await touch('touchStart', [...held.values()]) } }
+  const touchGo = async (d, z) => { if (held.size) await touch('touchEnd', []); held.clear(); if (d || z) { held.set(1, { x: padB.x + (d * padB.w) / 4, y: padB.y + (z * padB.w) / 4, id: 1 }); await touch('touchStart', [...held.values()]) } }
   const tap = async (q) => { await touch('touchStart', [...held.values(), { x: q.x, y: q.y, id: 2 }]); await touch('touchEnd', []); if (held.size) await touch('touchStart', [...held.values()]) }
   const touchHit = async (k) => { seen.add('B' + k); if (k === 'smash') await tap(jump); await tap(k === 'soft' ? soft : strong) }
   const runs = [drive(A, 0, keyGo, keyHit), drive(B, 1, touchGo, touchHit)]
@@ -1156,16 +1163,17 @@ async function playShuttle() {
   const [ra, rb, wa, wb] = [await groom(A), await groom(B), await cauNow(A), await cauNow(B)]
   assert(JSON.stringify(ra.g) === JSON.stringify(rb.g), 'cầu: hai máy cùng tỉ số ' + JSON.stringify(ra.g.score))
   assert(JSON.stringify(wa.stats) === JSON.stringify(wb.stats) && JSON.stringify(wa.stats.score) === JSON.stringify(ra.g.score), 'cầu: hai máy dựng ra cùng một trận')
+  assert(!!wa.real === !process.env.OLD_BASE && (!wa.real || wa.evs.some((e) => e.r)), wa.real ? 'cầu: cả phòng mở bản mới thì chơi luật sân thật' : 'cầu: có người mở bản cũ thì cả phòng chơi luật cũ')
   const by = (i) => wa.evs.filter((e) => e.s === i && e.n > 0).length
   log('  cú đánh', wa.evs.length, 'đỡ được', by(0), by(1), 'dài nhất', ra.g.longest, 'kiểu', [...new Set(wa.evs.map((e) => e.c))].sort().join(), [...seen].join(' '))
   assert(by(0) > 1 && by(1) > 1, 'cầu: cả phím lẫn cảm ứng đều đỡ được cầu')
   await A.screenshot({ path: `${OUT}/caulong-over.png` })
   await B.screenshot({ path: `${OUT}/caulong-over-phone.png`, fullPage: true })
-  for (const has of [1, 1, 0]) {
+  for (const has of [1, 1, 1, 0]) {
     await A.click('.cl-view')
     await A.waitForFunction((n) => document.querySelectorAll('.cl-gl canvas').length === n, has, { timeout: 15000 })
   }
-  assert(true, 'cầu: nút đổi góc nhìn đi hết ba kiểu rồi quay lại')
+  assert(true, 'cầu: nút đổi góc nhìn đi hết bốn kiểu rồi quay lại')
   await A.click('text=Về phòng chờ, chơi ván mới')
   await sleep(800)
   assert((await groom(B)).status === 'lobby', 'cầu: về phòng chờ')
@@ -1191,6 +1199,9 @@ async function playShuttleQueue() {
   const fits = await C.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, Math.round(document.querySelector('.cl-fun').getBoundingClientRect().bottom)])
   assert(fits[0] && fits[1] <= 640, 'cầu: thanh cổ vũ nằm trọn trong điện thoại ' + fits[1])
   await C.locator('.cl-cheer button >> nth=1').tap()
+  // canh từ lúc bấm: pha được tiếp lực có thể qua mất trong lúc chờ cà chua và chụp hình
+  const boosted = cauUntil(A, (b) => b.world.boost >= 0, 'khán giả tiếp lực', 40000)
+  boosted.catch(() => {}) // lỗi được báo ở chỗ await bên dưới
   await sleep(900)
   await C.locator('.cl-throw button >> nth=0').tap()
   await cauUntil(A, (b) => b.funs.some((f) => f.s === 2 && f.f === 4 && f.to === 0), 'cà chua của C tới máy A')
@@ -1200,7 +1211,7 @@ async function playShuttleQueue() {
   await C.locator('.cl-throw button >> nth=3').tap()
   await B.locator('.cl-emo button >> nth=2').click()
   await cauUntil(C, (b) => b.funs.some((f) => f.s === 1 && f.f === 2) && b.funs.some((f) => f.f === 5), 'cảm xúc của B và hoa tới máy C')
-  await cauUntil(A, (b) => b.world.boost >= 0, 'khán giả tiếp lực', 40000)
+  await boosted
   assert(true, 'cầu: cổ vũ thành lực cho đội ở pha sau')
   const end = Date.now() + 120_000
   while (Date.now() < end && (await groom(A)).g.phase === 'play') await sleep(200)

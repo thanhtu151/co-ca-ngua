@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CauLong, KING, matchOf, normalize, type CLState } from '../src/games/caulong/logic'
-import { Brain, JUMP_MS, Pilot, gap, jumpZ, pick, predict, shoot, type Ctx, type MoveMsg, type NewEv } from '../src/games/caulong/sim'
-import { FULL_POWER, FUN, HALF, PAUSE_MS, SERVE_WAIT, SHOT, SHOW_MS, Sim, along, finished, fly, spawnX, type Ev, type Match } from '../src/games/caulong/world'
+import { Brain, JUMP_MS, Pilot, gap, jumpZ, pick, predictAt, shoot, shootAt, type Ctx, type MoveMsg, type NewEv } from '../src/games/caulong/sim'
+import { FULL_POWER, FUN, HALF, PAUSE_MS, SERVE_WAIT, SHOT, SHOW_MS, Sim, WIDE1, along, finished, fly, inBox, spawnAt, spawnX, type Ev, type Match } from '../src/games/caulong/world'
 
 const duel: Match = { players: [0, 1], team: [0, 1, 0, 1], target: 11, first: 0, level: 1 }
 function rng(seed: number) {
@@ -33,7 +33,8 @@ function play(m: Match, seed: number, lag = 0, step = 16) {
   const all: { e: Ev; at: number }[] = []
   const moves: { seat: number; m: MoveMsg; at: number }[] = []
   // mỗi ghế một máy, chỉ thấy tin của người khác sau lag ms
-  const pcs = m.players.map((seat) => ({ seat, sim: new Sim(m), pilot: new Pilot(seat, spawnX(m, 0, m.first, seat), 0), brain: new Brain(rnd), seen: -1, count: -1 }))
+  const at0 = (seat: number) => (m.real ? spawnAt(m, new Sim(m).at(0), seat) : { x: spawnX(m, 0, m.first, seat), z: 0 })
+  const pcs = m.players.map((seat) => ({ seat, sim: new Sim(m), pilot: new Pilot(seat, at0(seat).x, 0, at0(seat).z), brain: new Brain(rnd), seen: -1, count: -1 }))
   let t = 0
   for (; t < 40 * 60_000; t += step) {
     for (const pc of pcs) {
@@ -41,6 +42,10 @@ function play(m: Match, seed: number, lag = 0, step = 16) {
       if (know.length !== pc.count) {
         pc.count = know.length
         pc.sim.setEvents(know.map((x) => x.e))
+      }
+      const seen = (p: number) => {
+        for (let i = moves.length - 1; i >= 0; i--) if (moves[i].seat === p && moves[i].at + lag <= t) return predictAt(m, p, moves[i].m, t)
+        return at0(p)
       }
       const ctx: Ctx = {
         match: m,
@@ -51,10 +56,8 @@ function play(m: Match, seed: number, lag = 0, step = 16) {
           pc.sim.setEvents(all.filter((x) => x.e.s === pc.seat || x.at + lag <= t).map((x) => x.e))
         },
         send: (seat, msg) => void moves.push({ seat, m: msg, at: t }),
-        pos: (p) => {
-          for (let i = moves.length - 1; i >= 0; i--) if (moves[i].seat === p && moves[i].at + lag <= t) return predict(m, p, moves[i].m, t)
-          return spawnX(m, 0, m.first, p)
-        },
+        pos: (p) => seen(p).x,
+        lane: (p) => seen(p).z,
       }
       pc.brain.step(ctx, pc.pilot, t, step)
     }
@@ -290,5 +293,101 @@ describe('cầu lông: máy đánh với máy', () => {
       if (sim.stats().score[1] > sim.stats().score[0]) hard++
     }
     expect(hard).toBeGreaterThanOrEqual(5)
+  }, 60_000)
+})
+
+describe('cầu lông: luật sân thật', () => {
+  const real: Match = { ...duel, real: true }
+  const four: Match = { ...real, players: [0, 1, 2, 3] }
+  /** Cú giao rơi ở (x, z) */
+  const serve = (sim: Sim, k: number, to: number, shot: number = SHOT.high): Ev => {
+    const r = sim.rallies[k]
+    const at = spawnAt(sim.m, r, r.server)
+    const side = r.server % 2 ? 1 : -1
+    return { id: 'r' + uid++, s: r.server, t: r.start + SERVE_WAIT, k, n: 0, x: at.x, y: 0.95, z: at.z, ...shootAt(shot, at.x, 0.95, at.z, side, shot === SHOT.short ? 0.5 : -0.4, to), c: shot, q: 0 }
+  }
+  it('giao chéo ô thì hợp lệ, sai ô thì mất điểm', () => {
+    const sim = new Sim(real)
+    expect(spawnAt(real, sim.at(0), 0).z).toBeGreaterThan(0) // điểm 0 là chẵn: đứng ô bên phải
+    expect(spawnAt(real, sim.at(0), 1).z).toBeLessThan(0)
+    const good = serve(sim, 0, -1)
+    sim.setEvents([good])
+    expect(sim.rallies[0].done).toMatchObject({ team: 0, why: 'in' })
+    const r = sim.rallies[1] // được điểm: vẫn người đó giao, điểm lẻ nên sang ô trái
+    expect([r.server, spawnAt(real, r, 0).z < 0, spawnAt(real, r, 1).z > 0]).toEqual([0, true, true])
+    sim.setEvents([serve(new Sim(real), 0, 1)])
+    expect(sim.rallies[0].done).toMatchObject({ team: 1, why: 'serve' })
+    expect(inBox(real, 0, sim.rallies[0].court, 1.2, -1)).toBe(false) // chưa qua vạch giao cầu ngắn
+    expect(inBox(real, 0, sim.rallies[0].court, 5, -1)).toBe(true)
+    expect(inBox(four, 0, sim.rallies[0].court, 5, -1)).toBe(false) // đánh đôi: quá vạch giao cầu dài
+  })
+  it('ra ngoài biên dọc thì mất điểm, sân đơn hẹp hơn sân đôi', () => {
+    for (const [m, team] of [[real, 0], [four, 1]] as const) {
+      const sim = new Sim(m)
+      const s = serve(sim, 0, -1)
+      const f = fly(s.x, s.y, s.u, s.v, false, s.z, s.r)
+      let ms = f.ms
+      while (along(f, ms).y < 1.5) ms -= 4
+      const c = along(f, ms)
+      const receiver = sim.rallies[0].receiver
+      const back: Ev = { id: 'b' + uid++, s: receiver, t: s.t + ms, k: 0, n: 1, x: c.x, y: c.y, z: c.z, ...shootAt(SHOT.drive, c.x, c.y, c.z, 1, 0, 2.2), c: SHOT.drive, q: 0 }
+      const p = fly(back.x, back.y, back.u, back.v, false, back.z, back.r)
+      expect(p.side).toBeGreaterThan(WIDE1 + 0.05)
+      sim.setEvents([s, back])
+      expect(sim.rallies[0].flights.length).toBe(2)
+      expect(sim.rallies[0].done!.team).toBe(team)
+      // đánh đôi: đồng đội của người đỡ không được đỡ thay cú giao
+      sim.setEvents([s, { ...back, s: 4 - receiver }])
+      expect(sim.rallies[0].flights.length).toBe(1)
+    }
+  })
+  it('đánh đôi: được điểm thì đổi ô, giành lại giao thì giao theo điểm chẵn lẻ', () => {
+    const sim = new Sim(four)
+    const evs: Ev[] = []
+    const seen: number[][] = []
+    // 0 được hai điểm liền rồi mất giao, đội kia được một điểm rồi mất giao
+    for (const win of [1, 1, 0, 1, 0, 0]) {
+      sim.setEvents(evs)
+      const k = evs.length
+      const r = sim.rallies[k]
+      seen.push([r.server, r.receiver])
+      const half = -Math.sign(spawnAt(four, r, r.server).z)
+      evs.push(serve(sim, k, half * (win ? 1 : -1)))
+    }
+    expect(seen).toEqual([[0, 1], [0, 3], [0, 1], [3, 2], [3, 0], [2, 1]])
+  })
+  it('cú nào cũng rơi trong sân khi canh đúng, kể cả đánh chéo', () => {
+    for (const side of [-1, 1])
+      for (const x of [0.6, 2, 4, 5.5])
+        for (const z of [-2, 0, 2])
+          for (const to of [-1.45, 0, 1.45])
+            for (const [shot, y] of [[SHOT.clear, 2.3], [SHOT.lob, 0.6], [SHOT.drop, 2.2], [SHOT.net, 0.7], [SHOT.smash, 2.9]]) {
+              const s = shootAt(shot, side * x, y, z, side, 0, to)
+              const p = fly(side * x, y, s.u, s.v, false, z, s.r)
+              expect(p.net).toBe(-1)
+              expect(p.land * -side).toBeGreaterThan(0.1)
+              expect(p.land * -side).toBeLessThan(HALF)
+              expect(Math.abs(p.side)).toBeLessThan(WIDE1)
+            }
+  })
+  it('máy đánh với máy: trận nào cũng xong, hai máy cùng tỉ số dù mạng chậm', () => {
+    const why = new Map<string, number>()
+    let hits = 0
+    let rallies = 0
+    for (const [i, m] of [real, { ...real, level: 0 }, { ...real, level: 2 }, four, { ...real, players: [0, 1, 3] }].entries())
+      for (const lag of [0, 150]) {
+        const g = play({ ...m, target: 5 }, 70 + i, lag)
+        const st = g.pcs[0].sim.stats()
+        expect(finished(st.score, 5)).toBe(true)
+        for (const pc of g.pcs) expect(pc.sim.stats()).toEqual(st)
+        for (const r of g.pcs[0].sim.rallies) {
+          rallies++
+          hits += r.flights.length
+          if (r.done) why.set(r.done.why, (why.get(r.done.why) ?? 0) + 1)
+        }
+      }
+    if (process.env.SHOW) console.log(hits / rallies, [...why])
+    expect(hits / rallies).toBeGreaterThan(2.5)
+    expect((why.get('serve') ?? 0) / rallies).toBeLessThan(0.1)
   }, 60_000)
 })
