@@ -4,6 +4,8 @@
   "main": "index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // hoá đơn ước tính (gồm 5 USD tiền gói) chạm ngưỡng thì phòng mới của game đang đo về Firebase
+  "vars": { "AUTO_OFF_USD": "8", "AUTO_OFF_GAME": "banbi" },
   "durable_objects": {
     "bindings": [
       { "name": "ROOM", "class_name": "Room" },

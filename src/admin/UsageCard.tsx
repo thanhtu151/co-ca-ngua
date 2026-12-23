@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { GAMES } from '../hub/games'
+import type { CloudAdmin } from '../net/cloud'
 import { gbSeconds, monthlyCost, type HourUse } from '../net/usage'
 
 const HOUR = 3600_000
@@ -11,7 +12,7 @@ const label = (hour: number) => {
 }
 
 /** Mức dùng Cloudflare 24 giờ gần nhất, theo giờ và theo game, kèm chi phí ước tính */
-export function UsageCard({ usage, now }: { usage: HourUse[]; now: number }) {
+export function UsageCard({ usage, now, auto }: { usage: HourUse[]; now: number; auto: CloudAdmin['auto'] }) {
   const [kind, setKind] = useState('')
   const last = Math.floor(now / HOUR)
   const recent = usage.filter((u) => u.hour > last - 24)
@@ -60,6 +61,12 @@ export function UsageCard({ usage, now }: { usage: HourUse[]; now: number }) {
         </>
       ) : (
         <p>Chưa có số liệu. Các phòng báo 5 phút một lần.</p>
+      )}
+      {auto && auto.usd > 0 && (
+        <p data-testid="auto">
+          <b>Tự tắt {GAMES.find((g) => g.kind === auto.kind)?.name || auto.kind}</b> khi hoá đơn ước tính chạm {usd(auto.usd)}. Kỳ này đang là {usd(auto.bill)}, gồm 5 USD tiền gói.
+          {auto.log && <><br />Lần tắt gần nhất: {auto.log}</>}
+        </p>
       )}
       <p className="muted">
         Giờ Việt Nam, hàng tô vàng là giờ bận nhất. “Lúc bận nhất” là số tin mỗi phút của 5 phút cao điểm. GB-giây do phòng tự ước tính, số tính tiền thật xem trong bảng điều khiển Cloudflare.

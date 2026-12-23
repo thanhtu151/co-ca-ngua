@@ -2,6 +2,7 @@
 import { onValue, ref, remove, set, type Database } from 'firebase/database'
 import { mergePlays, type Plays } from './plays'
 import { NET, checkNet, cloudUrl, divertsToFirebase, lockCloud, unlockCloud, watchCloudAdmin } from '../net/cloud'
+import type { CloudAdmin } from '../net/cloud'
 import type { HourUse } from '../net/usage'
 import { allBackends } from '../net/groom'
 import { GAMES } from '../hub/games'
@@ -83,6 +84,7 @@ export interface LiveState {
   /** các game bị tắt riêng, phòng mới về Firebase */
   off: string[]
   usage: HourUse[]
+  auto: CloudAdmin['auto']
   error?: string
 }
 
@@ -105,6 +107,7 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
   let fallback: boolean | null = null
   let off: string[] = []
   let usage: HourUse[] = []
+  let auto: CloudAdmin['auto'] = null
   const cloudSource: Source = { prefix: 'cloudflare/', project: CLOUD_NAME, presence: {}, meta: {} }
   if (useCloud)
     stops.push(
@@ -115,6 +118,7 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
         fallback = s.access === 'open' && s.connected ? s.fb : null
         off = s.off
         usage = s.usage
+        auto = s.auto
         // cờ cf nhưng có công tắc đang đưa phòng mới về Firebase: xem thêm ở đó
         if (s.access === 'open' && (s.fb || s.off.length)) openFirebase()
         const rooms = s.access === 'open' ? Object.entries(s.rooms) : []
@@ -140,6 +144,7 @@ export function watchLive(cb: (s: LiveState) => void): () => void {
       fallback,
       off,
       usage,
+      auto,
       error,
     })
   }

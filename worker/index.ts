@@ -10,6 +10,9 @@ export interface Env {
   REGISTRY: DurableObjectNamespace<Registry>
   /** Mật khẩu trang quản trị, đặt bằng `wrangler secret put ADMIN_KEY` hoặc trong bảng điều khiển */
   ADMIN_KEY?: string
+  /** Tự tắt: hoá đơn ước tính của kỳ này chạm chừng này USD thì game đang đo về Firebase. Đặt trong wrangler.jsonc. */
+  AUTO_OFF_USD?: string
+  AUTO_OFF_GAME?: string
 }
 
 const ORIGIN = /^(https:\/\/((co-ca-ngua|xom-game)(-[a-z0-9-]+)?)\.vercel\.app|https:\/\/([a-z0-9-]+\.)?xom-game\.pages\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/
