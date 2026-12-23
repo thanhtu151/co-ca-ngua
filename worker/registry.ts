@@ -86,9 +86,8 @@ export class Registry extends DurableObject<Env> {
 
   /** Hoá đơn ước tính của kỳ này, tính mọi game */
   private bill(): number {
-    const now = Date.now()
-    const r = this.ctx.storage.sql.exec<{ msgs: number | null; ms: number | null }>('SELECT SUM(msgs) AS msgs, SUM(ms) AS ms FROM spend WHERE cycle = ?', cycleStart(now)).toArray()[0]
-    return billSoFar(r?.msgs || 0, r?.ms || 0, now)
+    const r = this.ctx.storage.sql.exec<{ msgs: number | null }>('SELECT SUM(msgs) AS msgs FROM spend WHERE cycle = ?', cycleStart(Date.now())).toArray()[0]
+    return billSoFar(r?.msgs || 0)
   }
 
   /** Hoá đơn chạm ngưỡng thì tắt game đang đo bằng đúng công tắc riêng của game đó ở trang quản trị */

@@ -6,6 +6,8 @@ import { gbSeconds, monthlyCost, type HourUse } from '../net/usage'
 const HOUR = 3600_000
 const usd = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + ' USD'
 const num = (n: number) => Math.round(n).toLocaleString('vi-VN')
+/** số nhỏ thì giữ hai chữ số có nghĩa, kẻo làm tròn thành 0 */
+const small = (n: number) => (n < 10 ? n.toLocaleString('vi-VN', { maximumSignificantDigits: 2 }) : num(n))
 const label = (hour: number) => {
   const h = (hour + 7) % 24
   return `${h}–${h + 1} giờ`
@@ -19,11 +21,10 @@ export function UsageCard({ usage, now, auto }: { usage: HourUse[]; now: number;
   const rows = recent.filter((u) => u.kind === kind).sort((a, b) => a.hour - b.hour)
   const max = Math.max(1, ...rows.map((r) => r.msgs))
   const busiest = rows.find((r) => r.msgs === max)
-  const sum = (k: 'msgs' | 'ms') => rows.reduce((s, r) => s + r[k], 0)
   // tính từ giờ đầu tiên có số liệu, để mới đo vài giờ thì không bị chia cho cả ngày
   const first = Math.min(...recent.map((u) => u.hour))
   const hours = recent.length ? Math.max(1, now / HOUR - first) : 0
-  const cost = monthlyCost(sum('msgs'), sum('ms'), hours)
+  const cost = monthlyCost(rows.reduce((s, r) => s + r.msgs, 0), hours)
   const kinds = GAMES.filter((g) => recent.some((u) => u.kind === g.kind))
   return (
     <section className="ad-card" data-testid="usage">
@@ -52,7 +53,7 @@ export function UsageCard({ usage, now, auto }: { usage: HourUse[]; now: number;
                     </td>
                     <td>{num(r.top / 5)}</td>
                     <td>{r.peak} người</td>
-                    <td>{num(gbSeconds(r.ms))}</td>
+                    <td>{small(gbSeconds(r.msgs))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -69,7 +70,7 @@ export function UsageCard({ usage, now, auto }: { usage: HourUse[]; now: number;
         </p>
       )}
       <p className="muted">
-        Giờ Việt Nam, hàng tô vàng là giờ bận nhất. “Lúc bận nhất” là số tin mỗi phút của 5 phút cao điểm. GB-giây do phòng tự ước tính, số tính tiền thật xem trong bảng điều khiển Cloudflare.
+        Giờ Việt Nam, hàng tô vàng là giờ bận nhất. “Lúc bận nhất” là số tin mỗi phút của 5 phút cao điểm. GB-giây và chi phí suy từ số tin, chỉnh theo hoá đơn Cloudflare ngày 23/12; số tính tiền thật xem trong bảng điều khiển Cloudflare.
       </p>
     </section>
   )

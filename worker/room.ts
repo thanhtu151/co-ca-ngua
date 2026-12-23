@@ -20,6 +20,8 @@ const BIG_SAVE_MS = 10_000
 const SNAP_MAX = 11_000
 /** Báo trang quản trị nhiều nhất mỗi phút một lần, trừ khi ván bắt đầu, kết thúc hoặc phòng hết người */
 const REPORT_MS = 60_000
+/** Tab bỏ quên vẫn giữ kết nối nhưng không báo “vẫn ở đây” nữa: quá mốc này thì không tính là có người (cùng mốc với src/net/life.ts) */
+const SIGNAL_MS = 180_000
 /** Mốc chống gửi dồn dập: mất cũng không sao, không đáng ghi ổ */
 const TRIVIAL = ['limits', 'chatlimit']
 const ALL = () => true
@@ -454,9 +456,9 @@ export class Room extends DurableObject<Env> {
     const people = getAt(this.tree, [g ? 'gpresence' : 'presence', this.code]) as Record<string, number> | null
     // giữ lúc vào của từng người, để báo "vẫn ở đây" không bị tính là có thay đổi
     const before = this.told.startsWith('{') ? (JSON.parse(this.told) as RoomInfo).people : {}
-    const joined = people && Object.fromEntries(Object.entries(people).map(([id, at]) => [id, before[id] ?? at]))
+    const joined = people && Object.fromEntries(Object.entries(people).filter(([, at]) => at > now - SIGNAL_MS).map(([id, at]) => [id, before[id] ?? at]))
     const info: RoomInfo | null =
-      room && joined
+      room && joined && Object.keys(joined).length
         ? { kind: g ? String(g.kind) : 'cangua', status: String(room.status), seats: room.seats, people: joined, createdAt: Number(room.createdAt) || 0, resetAt: Number(room.resetAt) || 0 }
         : null
     const opts = (room?.opts || room?.settings) as Record<string, Node> | undefined
