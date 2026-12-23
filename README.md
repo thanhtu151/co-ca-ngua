@@ -64,7 +64,7 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
     - Đang bật trên web: `cangua,tiphu,oanquan,homot,baucua,noitu,masoi,giandiep,vedoan`.
     - Bật thêm từ 23/12: `covua,cotuong,xidach`, và `banbi` để đo chi phí 24 giờ.
     - Đã chơi thử đạt, chờ số đo rồi mới thêm: `keoco,baobo,datbom,tatlon,bancung,caulong,cuopco,nammuoi,sungnuoc`.
-      Phòng đang chơi thì máy chủ không ngủ được: khoảng 450 GB-giây mỗi giờ mỗi phòng (0,0056 USD sau khi hết phần có sẵn trong gói).
+      Cloudflare không tính tiền lúc phòng ngồi chờ, nên chi phí đi theo số tin: hết phần có sẵn trong gói thì khoảng 0,0125 USD mỗi triệu tin.
   - `fb`: mọi game ở Firebase; `cf`: mọi game ở Cloudflare.
 - Quay lại Firebase:
   - Nhanh nhất, không cần deploy: `/admin` → Mức dùng máy chủ → **Đưa phòng mới về Firebase**. Người mở trang sau đó dùng Firebase ngay, trang đang mở sẵn thì trong khoảng 30 giây. Máy chủ Cloudflare không trả lời thì trang tự về Firebase.
@@ -74,7 +74,7 @@ Phòng chơi có thể nằm trên Cloudflare Workers + Durable Objects (gói mi
 - Bản web có `/net` cần worker mới: **deploy worker trước**, nếu không trang tưởng máy chủ hỏng và tạo phòng ở Firebase.
 - Hạn mức miễn phí mỗi ngày: 100.000 yêu cầu (20 tin nhắn tính là 1), 100.000 dòng ghi ổ, làm mới lúc 7 giờ sáng giờ Việt Nam. Gói trả phí: 50 triệu dòng, 1 triệu yêu cầu, 400.000 GB-giây mỗi tháng, vượt thì tính thêm tiền. Mỗi phòng đang chơi ghi khoảng 1 dòng mỗi phút, cộng vài dòng khi có người vào ra hay ván đổi trạng thái; giữa hai lần ghi, bản chụp phòng nằm trong phần đính kèm của kết nối (xem `worker/room.ts`). Máy chủ khởi động lại đột ngột thì ván lùi về tối đa khoảng 1 phút.
 - `/admin` đọc đúng nơi theo `VITE_NET`: `cf` chỉ đọc Cloudflare (đọc thêm Firebase khi có công tắc đang bật), `fb` chỉ đọc Firebase, để trống thì đọc cả hai.
-- Đo chi phí: `/admin` → **Mức dùng Cloudflare theo giờ**, xem chung hoặc từng game. Mỗi phòng tự đếm số tin, thời gian thức (ước tính) và số người, báo sổ chung 5 phút một lần (`src/net/usage.ts`). CPU và số tính tiền thật chỉ có trong bảng điều khiển Cloudflare.
+- Đo chi phí: `/admin` → **Mức dùng Cloudflare theo giờ**, xem chung hoặc từng game. Mỗi phòng tự đếm số tin, thời gian có người và số người, báo sổ chung 5 phút một lần (`src/net/usage.ts`). CPU và số tính tiền thật chỉ có trong bảng điều khiển Cloudflare.
 - Tự tắt theo chi phí: hoá đơn ước tính của kỳ này (gồm 5 USD tiền gói, tính mọi game) chạm `AUTO_OFF_USD` thì phòng mới của game `AUTO_OFF_GAME` về Firebase, bằng đúng công tắc riêng của game đó. Phòng đang chơi chạy nốt. Dòng log `TỰ TẮT | …` có trong `wrangler tail` và ở `/admin`. Hai giá trị nằm ở `vars` trong `worker/wrangler.jsonc`; thử với ngưỡng khác: `npm run cloud:deploy -- --var AUTO_OFF_USD:0.05`. Chỉ xét khi có phòng của game đó báo mức dùng (5 phút một lần, hoặc khi phòng hết người). Bật lại ở `/admin` khi hoá đơn vẫn trên ngưỡng thì lần báo sau lại tắt.
 - Thử phòng ngủ rồi dậy, khởi động lại: `e2e/nap.mjs`. `worker/dev.ts` in từng dòng ghi (`ROW …`) để đo hạn mức.
 - Thử trên máy: `npm run cloud` (mọi game), `ONLY=keoco npm run cloud`, `E2E_SCRIPT=e2e/rooms.mjs npm run cloud`.
