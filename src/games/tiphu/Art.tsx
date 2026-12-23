@@ -1,6 +1,12 @@
 // Tranh vẽ riêng của "Tỉ Phú Xuyên Việt": địa danh, nhà cửa, quân cờ. Gốc toạ độ là chân vật, y âm là lên cao.
 import { memo, type ReactNode } from 'react'
-import { CX, CY, pts, type Pt } from './geo'
+import type { Pt } from './geo'
+import { worldOf } from './map'
+
+/** Độ chéo khi vẽ nhà */
+const CX = 50
+const CY = 30
+const pts = (list: Pt[]) => list.map((p) => p.map((v) => Math.round(v * 10) / 10).join(',')).join(' ')
 
 const INK = '#3a2a14'
 export const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0']
@@ -112,6 +118,8 @@ const lantern = (x: number, y: number, c: string) => (
 )
 
 /** Hình địa danh của từng ô, rộng chừng 40, cao chừng 36 */
+/** Ô đặc biệt ở bản đồ nào cũng dùng chung tranh */
+const SPOT_ART: Record<string, number> = { start: 0, jam: 7, pot: 14, bus: 21, tax: 25, card: -1 }
 const LANDMARKS: Record<number, ReactNode> = {
   0: (<><path d="M-16 0V-30M16 0V-30" stroke="#8A5A2B" strokeWidth={4} /><path d="M-22 -26H22L18 -40H-18Z" fill="#E2483D" {...S} /><path d="M-24 -26Q0 -20 24 -26L20 -31Q0 -26 -20 -31Z" fill="#FFD54A" {...S} /><circle cy={-34} r={4} fill="#FFD54A" /></>),
   // Cà Mau: ngọn hải đăng rừng đước
@@ -164,11 +172,18 @@ const CARD_ART = (
   </>
 )
 
-export const Landmark = memo(function Landmark({ tile }: { tile: number }) {
+export const Landmark = memo(function Landmark({ map, tile }: { map: number; tile: number }) {
+  const t = worldOf(map).tiles[tile]
   return (
     <g>
       <ellipse cx={2} cy={1} rx={19} ry={6} fill="rgba(40,25,5,.16)" />
-      {LANDMARKS[tile] ?? CARD_ART}
+      {t.icon ? (
+        <text y={-3} fontSize={33} textAnchor="middle">
+          {t.icon}
+        </text>
+      ) : (
+        LANDMARKS[map ? SPOT_ART[t.k] : tile] ?? CARD_ART
+      )}
     </g>
   )
 })
@@ -228,33 +243,43 @@ export const Countryside = memo(function Countryside() {
       <path d="M-20 0L0 12M-10 -6L10 6M0 -12L20 0" stroke="#fff" strokeWidth={1.600} opacity={0.450} />
     </g>
   )
+  const road = 'M-295 150H295Q325 150 325 180V420Q325 450 295 450H-295Q-325 450 -325 420V180Q-325 150 -295 150Z'
   return (
     <g>
-      <path d="M-262 276Q-170 250 -118 290T10 330T120 372L70 402Q0 372 -60 362T-190 318Z" fill="#6CCBE8" stroke="#3E9FC2" strokeWidth={2} />
-      <path d="M-215 285Q-160 275 -120 305M-20 345Q40 352 80 378" className="tl-river" stroke="#fff" strokeWidth={3} opacity={0.6} fill="none" strokeLinecap="round" />
+      <path d="M-376 262Q-290 240 -215 300T-50 350T160 500H50Q10 425 -80 412T-260 368T-376 345Z" fill="#6CCBE8" stroke="#3E9FC2" strokeWidth={2} />
+      <path d="M-350 300Q-270 292 -200 338M-120 368Q0 385 80 470" className="tl-river" stroke="#fff" strokeWidth={3} opacity={0.6} fill="none" strokeLinecap="round" />
       {/* đường vòng quanh cho xe chạy, có cầu ở hai chỗ qua sông */}
-      <path d="M0 117L255 270L0 423L-255 270Z" fill="none" stroke="#C9A25F" strokeWidth={17} strokeLinejoin="round" />
-      <path d="M0 117L255 270L0 423L-255 270Z" fill="none" stroke="#F0DCAB" strokeWidth={13} strokeLinejoin="round" />
-      <path d="M0 117L255 270L0 423L-255 270Z" fill="none" stroke="#fff" strokeWidth={1.8} strokeDasharray="9 11" />
-      {paddy(150, 236, '#B9DB5B')}
-      {paddy(182, 256, '#A5CF4B')}
-      {paddy(118, 256, '#CDE36C')}
-      {paddy(150, 276, '#B9DB5B')}
-      <g transform="translate(0 44)">
-      <path d="M-62 158Q-40 112 -14 128Q6 88 36 126Q62 112 78 160Q8 182 -62 158Z" fill="#7DAF8A" />
-      <path d="M-14 128Q-8 118 0 121L-4 134ZM22 112Q30 114 36 126L24 124Z" fill="#fff" opacity={0.700} />
+      <path d={road} fill="none" stroke="#C9A25F" strokeWidth={24} />
+      <path d={road} fill="none" stroke="#F0DCAB" strokeWidth={19} />
+      <path d={road} fill="none" stroke="#fff" strokeWidth={2} strokeDasharray="9 11" />
+      <g transform="translate(70 40)">
+        {paddy(150, 236, '#B9DB5B')}
+        {paddy(182, 256, '#A5CF4B')}
+        {paddy(118, 256, '#CDE36C')}
+        {paddy(150, 276, '#B9DB5B')}
       </g>
-      {tree(-150, 236, 1)}
-      {tree(-122, 224, 0.8, '#6DBB4F')}
-      {tree(-178, 254, 0.75, '#6DBB4F')}
-      {tree(126, 322, 0.9)}
-      {tree(-112, 390, 0.7)}
-      {tree(118, 212, 0.75)}
-      <g transform="translate(-196 300)">
+      <g transform="translate(-190 98)">
+        <path d="M-62 158Q-40 112 -14 128Q6 88 36 126Q62 112 78 160Q8 182 -62 158Z" fill="#7DAF8A" />
+        <path d="M-14 128Q-8 118 0 121L-4 134ZM22 112Q30 114 36 126L24 124Z" fill="#fff" opacity={0.700} />
+      </g>
+      {tree(-290, 222, 1)}
+      {tree(-268, 236, 0.8, '#6DBB4F')}
+      {tree(-92, 262, 0.75, '#6DBB4F')}
+      {tree(-70, 250, 0.9)}
+      {tree(160, 210, 0.9)}
+      {tree(290, 230, 0.8)}
+      {tree(296, 420, 1)}
+      {tree(272, 428, 0.75, '#6DBB4F')}
+      {tree(-290, 420, 1)}
+      {tree(-262, 428, 0.8, '#6DBB4F')}
+      {tree(-150, 428, 0.7)}
+      {tree(352, 300, 0.8)}
+      {tree(-354, 200, 0.8)}
+      <g transform="translate(-250 342)">
         <path d="M-10 0Q0 -8 10 0Q0 6 -10 0Z" fill="#EC6FA8" stroke="#fff" />
         <circle cy={-1} r={2.500} fill="#FFD54A" />
       </g>
-      <g transform="translate(-92 328)">
+      <g transform="translate(-20 398)">
         <path d="M-8 0Q0 -7 8 0Q0 5 -8 0Z" fill="#EC6FA8" stroke="#fff" />
         <circle cy={-1} r={2} fill="#FFD54A" />
       </g>

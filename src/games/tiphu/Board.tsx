@@ -7,16 +7,15 @@ import type { BoardProps } from '../types'
 import { Avatar, Landmark, SEAT_COLORS } from './Art'
 import { BoardMap } from './BoardMap'
 import {
-  BAIL, CARD_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, result, sellPrice, setsOf,
+  BAIL, byRoad, CARD_MS, DICE_MS, DUEL_MS, EMOTES, GUESS_PAY, LIMIT, REVIVE_NEED, SETS_TO_WIN, buildCost, canBid, canBuild, duelWinner, fareOf, fullGroup, isRush, minBid, rentAt, rentOf, rentWhy, result, sellPrice, setsOf, stallRents, stepMs, tilesOf,
   takePrice, waiting, worth, type TPAction, type TPState,
 } from './logic'
-import { CARDS, GROUPS, LEVEL_NAMES, TILES, groupTiles } from './map'
+import { CARDS, LEVEL_NAMES, N, groupTiles, zoneOf } from './map'
 import './tiphu.css'
 
 type Act = TPAction extends infer A ? (A extends { now: number } ? Omit<A, 'now'> : never) : never
 const HANDS = [{ e: '✌️', n: 'Kéo' }, { e: '✊', n: 'Búa' }, { e: '✋', n: 'Bao' }]
 const GUESSES = [{ g: 1, n: 'Nhỏ', d: '2–6' }, { g: 2, n: 'Đúng 7', d: 'khó' }, { g: 3, n: 'Lớn', d: '8–12' }]
-const AIMS = ['Nhẹ', 'Vừa', 'Mạnh']
 const xu = (n: number) => n.toLocaleString('vi-VN')
 
 /** Trạng thái đang được phép hiện: giữ bản cũ tới khi hoạt cảnh của bản mới chạy xong */
@@ -34,71 +33,73 @@ function useSettled(s: TPState, getNow: () => number): TPState {
   return s.t0 <= getNow() ? s : shown
 }
 
-/** Lắc xúc xắc: kim chạy qua lại, bấm đúng lúc để chọn lực */
-function PowerRoll({ onRoll, disabled }: { onRoll: (aim: number) => void; disabled: boolean }) {
-  const pin = useRef<HTMLSpanElement>(null)
-  const at = useRef(0)
-  const [done, setDone] = useState(-1)
-  useEffect(() => {
-    if (done >= 0) return
-    let raf = 0
-    const t0 = performance.now()
-    const tick = () => {
-      const k = ((performance.now() - t0) / 950) % 2
-      at.current = k < 1 ? k : 2 - k
-      if (pin.current) pin.current.style.left = at.current * 100 + '%'
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [done])
+/** Lắc xúc xắc: giữ nút để lắc, thả tay để đổ. Kết quả ngẫu nhiên, giữ lâu hay mau đều như nhau */
+function RollButton({ onRoll }: { onRoll: () => void }) {
+  const [hold, setHold] = useState(false)
+  const [done, setDone] = useState(false)
   // máy chủ không nhận (mạng chập chờn) thì cho bấm lại
   useEffect(() => {
-    if (done < 0) return
-    const t = setTimeout(() => setDone(-1), 2500)
+    if (!done) return
+    const t = setTimeout(() => setDone(false), 2500)
     return () => clearTimeout(t)
   }, [done])
+  useEffect(() => {
+    if (!hold) return
+    const t = setInterval(() => sfx.step(), 130)
+    return () => clearInterval(t)
+  }, [hold])
+  const go = () => {
+    setHold(false)
+    if (done) return
+    setDone(true)
+    onRoll()
+  }
   return (
-    <div className="tp-power">
-      <div className="tp-gauge" aria-hidden>
-        {AIMS.map((a, i) => (
-          <i key={a} className={done === i ? 'on' : ''}>
-            {a} <small>{['2–5', '6–8', '9–12'][i]}</small>
-          </i>
-        ))}
-        <span ref={pin} />
-      </div>
-      <button
-        className="btn primary tp-big"
-        disabled={disabled || done >= 0}
-        onClick={() => {
-          const aim = Math.min(2, Math.floor(at.current * 3))
-          setDone(aim)
-          onRoll(aim)
-        }}
-      >
-        🎲 Lắc!
-      </button>
-    </div>
+    <button
+      className={'btn primary tp-roll' + (hold ? ' tp-shake' : '')}
+      disabled={done}
+      onPointerDown={() => setHold(true)}
+      onPointerUp={go}
+      onPointerLeave={() => setHold(false)}
+      onPointerCancel={() => setHold(false)}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={go}
+    >
+      {hold ? '🎲 Thả tay để đổ!' : '🎲 Giữ để lắc'}
+    </button>
   )
 }
 
+/** Các dòng nhật ký mới có thêm so với trạng thái trước */
+function newLines(p: string[], v: string[]): string[] {
+  for (let k = 0; k <= v.length; k++) {
+    const kept = v.slice(0, v.length - k)
+    if (kept.every((l, i) => l === p[p.length - kept.length + i])) return v.slice(v.length - k)
+  }
+  return []
+}
+/** Ghi tên người chơi vào chỗ @ghế */
+const withNames = (line: string, names: string[]) =>
+  line.split(/(@\d)/).map((x, k) => (/^@\d$/.test(x) ? <b key={k} style={{ color: SEAT_COLORS[Number(x[1])] }}>{names[Number(x[1])]}</b> : x))
+const NEWS_MS = 6000
+
 /** Giấy tờ của một ô */
 function Deed({ s, tile, names, onClose }: { s: TPState; tile: number; names: string[]; onClose?: () => void }) {
-  const t = TILES[tile]
+  const tiles = tilesOf(s)
+  const t = tiles[tile]
   const o = s.own[tile]
-  const g = GROUPS[t.g]
-  const mate = groupTiles(t.g).find((i) => i !== tile)
+  const zone = zoneOf(s.map, tile)
+  const mate = groupTiles(s.map, t.g).find((i) => i !== tile)
   const full = o >= 0 && fullGroup(s, o, t.g)
   return (
-    <div className="tp-deed" style={{ '--g': g?.color ?? '#E0803A' } as CSSProperties}>
+    <div className="tp-deed" style={{ '--g': SEAT_COLORS[o] ?? '#C9A46A' } as CSSProperties}>
       <header>
         <svg viewBox="-24 -44 48 50" width={44} height={46} aria-hidden>
-          <Landmark tile={tile} />
+          <Landmark map={s.map} tile={tile} />
         </svg>
         <span>
           <b>{t.name}</b>
-          <small>{g ? 'Vùng ' + g.name : t.price ? 'Hàng rong' : 'Ô đặc biệt'}</small>
+          <small>{zone ? zone.icon + (t.k === 'land' ? ' Vùng ' : ' ') + zone.name : 'Ô đặc biệt'}</small>
         </span>
         {onClose && (
           <button className="tp-x" onClick={onClose} aria-label="Đóng">
@@ -111,20 +112,20 @@ function Deed({ s, tile, names, onClose }: { s: TPState; tile: number; names: st
           {LEVEL_NAMES.map((n, l) => (
             <li key={n} className={o >= 0 && s.lvl[tile] === l ? 'on' : ''}>
               <span>{n}</span>
-              <b>{xu(rentAt(t.price, l, full) * (isRush(s) ? 2 : 1))}</b>
+              <b>{xu(rentAt(s, t.price, l, full) * (isRush(s) ? 2 : 1))}</b>
             </li>
           ))}
         </ul>
       )}
       <p>
-        {t.k === 'land' && <>Tiền thuê ở trên{full ? ' đã tính đủ vùng' : ''}{isRush(s) ? ' và nhân đôi cao điểm' : ''}. Giá {xu(t.price)}, xây mỗi cấp {xu(buildCost(tile))}. Có thêm {TILES[mate!].name} thì thuê tăng 1,5 lần.</>}
-        {t.k === 'stall' && <>Giá {xu(t.price)}. Thuê 70, 160 hoặc 300 xu khi chủ có 1, 2 hoặc 3 hàng rong.</>}
+        {t.k === 'land' && <>Tiền thuê ở trên{full ? ' đã tính đủ vùng' : ''}{isRush(s) ? ' và nhân đôi cao điểm' : ''}. Giá {xu(t.price)}, xây mỗi cấp {xu(buildCost(s, tile))}. Có thêm {tiles[mate!].name} thì thuê tăng 1,5 lần.</>}
+        {t.k === 'stall' && <>Giá {xu(t.price)}. Thuê {stallRents(s).slice(1).join(', ')} xu khi chủ có 1, 2 hoặc 3 {zone?.name.toLowerCase()}.</>}
         {t.k === 'start' && 'Đi qua hoặc dừng ở đây nhận 200 xu lương.'}
         {t.k === 'card' && 'Lật 1 trong 3 thẻ úp.'}
         {t.k === 'tax' && 'Nộp một phần mười số xu đang có vào Hũ Lì Xì.'}
         {t.k === 'pot' && `Ai dừng ở đây được đập hũ. Hũ đang có ${xu(s.pot)} xu.`}
         {t.k === 'jam' && `Kẹt lại. Lượt sau đổ đôi hoặc trả ${BAIL} xu mới đi được, không thì mất một lượt.`}
-        {t.k === 'bus' && 'Trả 50 xu để đi thẳng tới ô bạn chọn.'}
+        {t.k === 'bus' && (s.fx ? 'Trả 50 xu, xe chạy theo chiều bàn cờ tới ô bạn chọn. Qua Xuất Phát vẫn nhận lương.' : 'Trả 50 xu để đi thẳng tới ô bạn chọn.')}
       </p>
       {o >= 0 && (
         <p>
@@ -165,11 +166,20 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
 
   // ---------- âm thanh và số xu bay lên ----------
   const [floats, setFloats] = useState<{ id: string; seat: number; d: number }[]>([])
+  const [news, setNews] = useState<{ id: number; lines: string[] } | null>(null)
+  const newsId = news?.id
+  useEffect(() => {
+    if (newsId === undefined) return
+    const t = setTimeout(() => setNews(null), NEWS_MS)
+    return () => clearTimeout(t)
+  }, [newsId])
   const old = useRef(v)
   useEffect(() => {
     const p = old.current
     old.current = v
     if (p === v) return
+    const lines = newLines(p.log, v.log).filter((l) => !l.includes('đổ được')).slice(-3)
+    if (lines.length && v.seq > p.seq) setNews({ id: v.seq, lines })
     const list = v.order.flatMap((q) => (v.cash[q] !== p.cash[q] ? [{ id: v.seq + ':' + q, seat: q, d: v.cash[q] - p.cash[q] }] : []))
     if (list.length) {
       setFloats((f) => [...f.slice(-8), ...list])
@@ -190,8 +200,8 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   useEffect(() => {
     const m = s.mv
     if (m.seat < 0 || !m.dir) return
-    const n = m.dir > 0 ? (m.to - m.from + TILES.length) % TILES.length : 2
-    const ts = Array.from({ length: n }, (_, k) => m.at + (k + 1) * 210 - getNow()).filter((d) => d > 0).map((d) => setTimeout(() => sfx.step(), d))
+    const n = m.dir > 0 ? (m.to - m.from + N) % N : 2
+    const ts = Array.from({ length: n }, (_, k) => m.at + (k + 1) * stepMs(n) - getNow()).filter((d) => d > 0).map((d) => setTimeout(() => sfx.step(), d))
     return () => ts.forEach(clearTimeout)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mvSeq])
@@ -200,7 +210,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   const picks = useMemo(() => {
     const out = new Set<number>()
     if (!settled || !myTurn) return out
-    TILES.forEach((_, i) => {
+    tilesOf(s).forEach((_, i) => {
       if (building && canBuild(s, me, i)) out.add(i)
       if (s.phase === 'bus' && i !== s.pos[me]) out.add(i)
       if (s.phase === 'debt' && s.own[i] === me) out.add(i)
@@ -221,19 +231,19 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   })
   const onTap = useCallback((i: number) => tapRef.current(i), [])
 
-  const t = s.tile >= 0 ? TILES[s.tile] : null
+  const t = s.tile >= 0 ? tilesOf(s)[s.tile] : null
   const left = Math.max(0, s.until - now)
   const limit = Math.max(LIMIT[s.phase], 1)
   const duelOn = s.duel.at > 0 && getNow() < s.duel.at + DUEL_MS - 200
   const cardOn = s.card >= 0 && getNow() < s.cardAt + CARD_MS - 200
-  const canAnyBuild = settled && myTurn && s.phase === 'roll' && !s.built && TILES.some((_, i) => canBuild(s, me, i))
+  const canAnyBuild = settled && myTurn && s.phase === 'roll' && !s.built && tilesOf(s).some((_, i) => canBuild(s, me, i))
   const focus = settled && ['buy', 'up', 'auction', 'duel', 'take'].includes(s.phase) ? s.tile : -1
   const tag = (p: number) => <b style={{ color: SEAT_COLORS[p] }}>{names[p]}</b>
   const chips = (list: number[], label: (i: number) => string) => (
     <div className="tp-chips">
       {list.map((i) => (
-        <button key={i} onClick={() => onTap(i)} style={{ '--g': GROUPS[TILES[i].g]?.color ?? '#E0803A' } as CSSProperties}>
-          <b>{TILES[i].name}</b>
+        <button key={i} onClick={() => onTap(i)} style={{ '--g': SEAT_COLORS[s.own[i]] ?? '#C9A46A' } as CSSProperties}>
+          <b>{zoneOf(s.map, i)?.icon} {tilesOf(s)[i].name}</b>
           <small>{label(i)}</small>
         </button>
       ))}
@@ -244,20 +254,20 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
   let title: ReactNode
   let body: ReactNode = null
   if (over) title = 'Ván đã kết thúc.'
-  else if (!settled) title = duelOn ? 'Mở tay!' : cardOn ? <>{tag(s.cur)} lật thẻ…</> : s.mv.at + 200 > now && s.rollAt + 1100 > now ? 'Xúc xắc đang lăn…' : 'Đang đi…'
+  else if (!settled) title = duelOn ? 'Mở tay!' : cardOn ? <>{tag(s.cur)} lật thẻ…</> : s.mv.at + 200 > now && s.rollAt + DICE_MS > now ? 'Xúc xắc đang lăn…' : 'Đang đi…'
   else if (s.phase === 'roll') {
     if (myTurn) {
-      title = building ? 'Chạm vào ô đất muốn xây' : s.stuck[me] ? 'Bạn đang kẹt xe: đổ đôi mới thoát' : 'Tới lượt bạn. Canh kim rồi bấm Lắc!'
+      title = building ? 'Chạm vào ô đất muốn xây' : s.stuck[me] ? 'Bạn đang kẹt xe: đổ đôi mới thoát' : 'Tới lượt bạn. Giữ nút để lắc, thả tay để đổ!'
       body = building ? (
         <>
-          {chips([...picks], (i) => `${LEVEL_NAMES[s.lvl[i] + 1]} · ${xu(buildCost(i))}`)}
+          {chips([...picks], (i) => `${LEVEL_NAMES[s.lvl[i] + 1]} · ${xu(buildCost(s, i))}`)}
           <button className="btn sm" onClick={() => setMode({ build: false, seq: s.seq })}>
             Thôi
           </button>
         </>
       ) : (
         <>
-          <PowerRoll key={s.rollSeq + ':' + s.cur} disabled={false} onRoll={(aim) => act({ t: 'roll', aim })} />
+          <RollButton key={s.rollSeq + ':' + s.cur} onRoll={() => act({ t: 'roll' })} />
           {s.stuck[me] && (
             <button className="btn" disabled={s.cash[me] < BAIL} onClick={() => act({ t: 'bail' })}>
               Trả {BAIL} xu để đi
@@ -290,7 +300,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       body = (
         <>
           <button className="btn primary tp-big" onClick={() => act({ t: 'yes' })}>
-            Xây {LEVEL_NAMES[s.lvl[s.tile] + 1]} · {xu(buildCost(s.tile))} xu
+            Xây {LEVEL_NAMES[s.lvl[s.tile] + 1]} · {xu(buildCost(s, s.tile))} xu
           </button>
           <button className="btn" onClick={() => act({ t: 'no' })}>
             Để sau
@@ -351,7 +361,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       )
   } else if (s.phase === 'card') title = myTurn ? 'Chọn một thẻ úp trên bàn' : <>{tag(s.cur)} đang chọn thẻ</>
   else if (s.phase === 'bus') {
-    title = myTurn ? <>Chạm vào ô muốn tới {fareOf(s) ? `(vé ${fareOf(s)} xu)` : '(miễn phí)'}</> : <>{tag(s.cur)} đang chọn điểm đến</>
+    title = myTurn ? <>Chạm vào ô muốn tới {fareOf(s) ? `(vé ${fareOf(s)} xu${byRoad(s) ? ', qua Xuất Phát nhận lương' : ''})` : '(bay miễn phí)'}</> : <>{tag(s.cur)} đang chọn điểm đến</>
     if (myTurn)
       body = (
         <button className="btn" onClick={() => act({ t: 'no' })}>
@@ -400,8 +410,8 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
         ))}
       </div>
 
-      <div className={'tp-stage' + (isRush(v) ? ' night' : v.round > v.rounds / 2 ? ' dusk' : '')}>
-        <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} onTap={onTap} follow={narrow && zoom && !picks.size && !over} active={s.cur} />
+      <div className={'tp-stage' + (isRush(v) ? ' night' : v.round > v.rounds / 2 ? ' dusk' : '') + ' m' + s.map}>
+        <BoardMap s={v} mv={s.mv} emo={s.emo} emoAt={s.emoAt} getNow={getNow} picks={picks} focus={focus} onTap={onTap} follow={narrow && zoom && !picks.size && !over} narrow={narrow} active={s.cur} />
         <div className="tp-round">
           Vòng <b>{v.round}</b>/{v.rounds} · Hũ <b>{xu(v.pot)}</b>
           {isRush(v) && !over && <em>🔥 Cao điểm, thuê ×2</em>}
@@ -411,11 +421,18 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
             {zoom ? 'Xem cả bàn' : 'Bám theo quân'}
           </button>
         )}
-        <div className={'tp-dice' + (getNow() < s.rollAt + 1700 ? ' roll' : '') + (narrow && zoom ? ' corner' : '')}>
+        <div className={'tp-dice' + (getNow() < s.rollAt + 1700 ? ' roll' : '')}>
           <Dice value={s.dice[0]} seq={s.rollSeq} color={SEAT_COLORS[s.cur]} size={narrow ? 34 : 50} bonus={false} />
           <Dice value={s.dice[1]} seq={s.rollSeq} color={SEAT_COLORS[s.cur]} size={narrow ? 34 : 50} bonus={false} />
         </div>
 
+        {news && !duelOn && !cardOn && !over && phase !== 'card' && phase !== 'duel' && showDeed < 0 && (
+          <ul key={news.id} className="tp-news" role="status">
+            {news.lines.map((l, i) => (
+              <li key={i}>{withNames(l, names)}</li>
+            ))}
+          </ul>
+        )}
         {phase === 'card' && (
           <div className="tp-pop tp-cards">
             {[0, 1, 2].map((i) => (
@@ -503,7 +520,7 @@ export function TiPhuBoard({ state: s, seats, mySeat, now, getNow, onAction }: T
       <ul className="tp-log">
         {v.log.slice(-4).reverse().map((l, i) => (
           <li key={v.seq + '-' + i}>
-            {l.split(/(@\d)/).map((x, k) => (/^@\d$/.test(x) ? <b key={k} style={{ color: SEAT_COLORS[Number(x[1])] }}>{names[Number(x[1])]}</b> : x))}
+            {withNames(l, names)}
           </li>
         ))}
       </ul>
@@ -531,7 +548,7 @@ function DuelView({ s, open, names, me }: { s: TPState; open: boolean; names: st
           <small>{i ? 'chủ đất' : 'người thuê'}</small>
         </div>
       ))}
-      <p>{open ? (w > 0 ? 'Trả nửa tiền: ' : w < 0 ? 'Gấp rưỡi: ' : 'Hoà, trả đủ: ') + xu(s.duel.amt) + ' xu' : `Tiền thuê ${xu(rentOf(s, s.tile))} xu`}</p>
+      <p>{open ? (w > 0 ? 'Trả nửa tiền: ' : w < 0 ? 'Gấp rưỡi: ' : 'Hoà, trả đủ: ') + xu(s.duel.amt) + ' xu' : `Tiền thuê ${xu(rentOf(s, s.tile))} xu: ${rentWhy(s, s.tile)}`}</p>
     </div>
   )
 }

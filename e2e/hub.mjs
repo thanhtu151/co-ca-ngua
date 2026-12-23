@@ -24,7 +24,7 @@ async function player(name, vp = { width: 1280, height: 860 }, touch = false) {
 }
 const groom = (p) => p.evaluate(() => window.__ccnGRoom)
 
-async function setup(path, n, phoneIdx = 1, touchIdx = -1) {
+async function setup(path, n, phoneIdx = 1, touchIdx = -1, old = process.env.OLD_BASE) {
   const A = await player('A')
   await A.goto(BASE + path)
   await A.fill('input[placeholder="Nhập tên hiển thị"]', 'An')
@@ -35,7 +35,7 @@ async function setup(path, n, phoneIdx = 1, touchIdx = -1) {
   for (let i = 1; i < n; i++) {
     const P = await (i === touchIdx ? player('P' + i, { width: 360, height: 640 }, true) : player('P' + i, i === phoneIdx ? { width: 390, height: 844 } : undefined))
     // OLD_BASE: cho người thứ hai trở đi mở bản web cũ, để thử tab cũ và tab mới chung phòng
-    await P.goto((process.env.OLD_BASE || BASE) + path + '?room=' + code)
+    await P.goto((old || BASE) + path + '?room=' + code)
     await P.fill('input[placeholder="Nhập tên hiển thị"]', ['Bình', 'Chi', 'Dũng'][i - 1])
     await P.click('text=Vào phòng')
     others.push(P)
@@ -2319,12 +2319,12 @@ async function playChessBot() {
 // Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
 async function playRich() {
   log('== Tỉ Phú Xuyên Việt ==')
-  const { A, others, code } = await setup('/ti-phu', 3)
+  const { A, others, code } = await setup('/ti-phu', 3, 1, -1, '')
   const [B, C] = others
   const pages = [A, B, C]
   assert((await groom(A)).seats.filter(Boolean).length === 3, 'tỉ phú: 3 người vào phòng ' + code)
   for (const k of [3, 4, 5]) { await A.locator(`.gh-seat >> nth=${k} >> text=Thêm máy`).click(); await sleep(400) }
-  await A.selectOption('.gh-opts select >> nth=0', '8')
+  await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await A.waitForSelector('.tp-map', { timeout: 10000 })
   await sleep(1800)
@@ -2355,7 +2355,7 @@ async function playRich() {
   await B.click('.tp-chips button >> nth=0')
   await sleep(700)
   assert((await groom(A)).g.built === true, 'tỉ phú: xây nhà trước khi lắc')
-  await B.click('.tp-power button')
+  await B.click('.tp-roll')
   await sleep(500)
   await shot('dice')
   await sleep(1300)
@@ -2377,7 +2377,7 @@ async function playRich() {
   await A.click('.tp-hand >> nth=0')
   await sleep(600)
   await shot('duel-open')
-  assert((await groom(C)).g.duel?.amt === 390, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
+  assert((await groom(C)).g.duel?.amt === 210, 'tỉ phú: búa thắng kéo, trả nửa tiền thuê')
   await patch({ ...base, phase: 'card', tile: 16, deal: [9, 9, 9], pos: [3, 16, 12, 25, 9, 20, 0, 0] })
   await shot('cards')
   await B.click('.tp-cards button >> nth=1')
@@ -2406,21 +2406,29 @@ async function playRich() {
   await Promise.all(pages.map((p) => p.context().close()))
 }
 // ván 8 vòng, 3 người bấm nút thật + 1 máy, chơi tới hết
-async function playRichFull() {
-  const { A, others } = await setup('/ti-phu', 3)
+// old: địa chỉ bản web cũ cho hai người vào sau, để thử tab cũ và tab mới chung ván
+async function playRichFull(old = '') {
+  const { A, others } = await setup('/ti-phu', 3, 1, -1, old)
   const [B, C] = others
   const pages = [A, B, C]
   await A.locator('.gh-seat >> nth=3 >> text=Thêm máy').click()
-  await A.selectOption('.gh-opts select >> nth=0', '8')
+  await A.selectOption('.gh-opts select >> nth=0', '2')
+  await sleep(300)
+  await A.selectOption('.gh-opts select >> nth=1', '8')
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await A.waitForSelector('.tp-map', { timeout: 10000 })
+  if (old) {
+    await sleep(500)
+    const g = (await groom(A)).g
+    assert(!g.fx && !g.map && g.cash[0] === 1200, 'tỉ phú: phòng còn tab cũ thì chơi luật cũ, bản đồ cũ')
+  }
   const end = Date.now() + 10 * 60000
   let r
   while (Date.now() < end) {
     r = await groom(A)
     if (r.status === 'over') break
     await Promise.all(pages.map(async (P) => {
-      const one = P.locator('.tp-power button:enabled, .tp-acts > button.primary:enabled, .tp-hand, .tp-cards button:enabled, .tp-panel.mine .tp-chips button').first()
+      const one = P.locator('.tp-roll:enabled, .tp-power button:enabled, .tp-acts > button.primary:enabled, .tp-hand, .tp-cards button:enabled, .tp-panel.mine .tp-chips button').first()
       if (await one.count()) await one.click({ timeout: 800 }).catch(() => {})
       else if (await P.locator('text=Ở lại đây').count()) await P.click('text=Ở lại đây', { timeout: 800 }).catch(() => {})
       else if (Math.random() < 0.2) await P.locator('.tp-guess button').first().click({ timeout: 500 }).catch(() => {})
@@ -2431,7 +2439,8 @@ async function playRichFull() {
   await A.waitForSelector('.tp-result', { timeout: 8000 })
   await B.waitForSelector('.tp-result', { timeout: 8000 })
   const [ra, rc] = [await groom(A), await groom(C)]
-  assert(JSON.stringify(ra.g) === JSON.stringify(rc.g), 'tỉ phú: các máy cùng trạng thái cuối')
+  const sum = ({ g }) => JSON.stringify(old ? [g.cash, g.pos, g.own, g.lvl, g.out, g.round, g.winner] : g)
+  assert(sum(ra) === sum(rc), 'tỉ phú: các máy cùng trạng thái cuối' + (old ? ' (tab cũ chung tab mới)' : ''))
   await A.screenshot({ path: `${OUT}/tiphu-over.png` })
   await B.screenshot({ path: `${OUT}/tiphu-over-phone.png` })
   await A.click('text=Về phòng chờ, chơi ván mới')
@@ -2960,7 +2969,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesPranks().then(playMarblesDrop)])
   if (!process.env.ONLY || process.env.ONLY === 'xidach') await Promise.all([playSqueeze(), playSqueezeDrop()])
-  if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull()])
+  if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull(), process.env.OLD_BASE && playRichFull(process.env.OLD_BASE)])
   if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
   if (!process.env.ONLY || process.env.ONLY === 'cotuong') await Promise.all([playXiangqi(), playXiangqiBot()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()

@@ -1,68 +1,98 @@
-// Bàn cờ "Tỉ Phú Xuyên Việt": 28 ô, đi từ mũi Cà Mau ra Hà Nội rồi vòng lại
+// Các bản đồ của "Tỉ Phú Xuyên Việt": bản nào cũng 28 ô, 8 vùng mỗi vùng 2 ô, 3 hàng rong, cùng bậc giá; khác nhau ở địa danh và chỗ đặt ô đặc biệt
 
 export type TileKind = 'start' | 'land' | 'stall' | 'card' | 'tax' | 'jam' | 'pot' | 'bus'
 export interface Tile {
   k: TileKind
   name: string
   price: number // 0 nếu không mua được
-  g: number // nhóm màu của đất, -1 nếu không có
+  g: number // vùng đất, -1 nếu không có
+  icon?: string // hình trên ô; bản đồ Xuyên Việt có tranh vẽ riêng nên không cần
 }
 
-export const GROUPS = [
-  { name: 'Miền Tây', color: '#8BC34A' },
-  { name: 'Biển Nam', color: '#29B6D8' },
-  { name: 'Cao Nguyên', color: '#9C6BD6' },
-  { name: 'Biển Trung', color: '#3F7FE0' },
-  { name: 'Phố Hội', color: '#F2A81D' },
-  { name: 'Cố Đô', color: '#EC6FA8' },
-  { name: 'Non Nước', color: '#1FA588' },
-  { name: 'Miền Bắc', color: '#E2483D' },
-] as const
+export interface Zone {
+  name: string
+  icon: string
+}
+export interface World {
+  name: string
+  desc: string
+  zones: Zone[]
+  stall: Zone
+  tiles: Tile[]
+}
 
-const land = (name: string, price: number, g: number): Tile => ({ k: 'land', name, price, g })
-const stall = (name: string): Tile => ({ k: 'stall', name, price: 150, g: -1 })
-const spot = (k: TileKind, name: string): Tile => ({ k, name, price: 0, g: -1 })
+const PRICES = [100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 400, 450]
+const SPOTS: Partial<Record<string, [TileKind, string]>> = {
+  S: ['start', 'Xuất Phát'], C: ['card', 'Lật Thẻ'], J: ['jam', 'Kẹt Xe'], P: ['pot', 'Hũ Lì Xì'], B: ['bus', 'Bến Xe'], T: ['tax', 'Đóng Thuế'],
+}
+/** Xếp ô theo sơ đồ: L đất, H hàng rong, còn lại là ô đặc biệt. Đất cứ 2 ô liền nhau là một vùng, giá tăng dần */
+function lay(plan: string, lands: string[], stalls: string[]): Tile[] {
+  let l = 0
+  let h = 0
+  return [...plan].map((c) => {
+    const [name, icon] = (c === 'L' ? lands[l] : c === 'H' ? stalls[h++] : '').split('|')
+    if (c === 'L') return { k: 'land', name, icon, price: PRICES[l], g: Math.floor(l++ / 2) }
+    if (c === 'H') return { k: 'stall', name, icon, price: 150, g: -1 }
+    const [k, spot] = SPOTS[c]!
+    return { k, name: spot, price: 0, g: -1 }
+  })
+}
+const zones = (...list: string[]): Zone[] =>
+  list.map((x) => {
+    const [name, icon] = x.split('|')
+    return { name, icon }
+  })
 
-export const TILES: Tile[] = [
-  spot('start', 'Xuất Phát'),
-  land('Cà Mau', 100, 0),
-  spot('card', 'Lật Thẻ'),
-  land('Cần Thơ', 120, 0),
-  stall('Gánh Chè'),
-  land('Vũng Tàu', 140, 1),
-  land('Phan Thiết', 160, 1),
-  spot('jam', 'Kẹt Xe'),
-  land('Pleiku', 180, 2),
-  spot('card', 'Lật Thẻ'),
-  land('Đà Lạt', 200, 2),
-  stall('Bánh Mì'),
-  land('Quy Nhơn', 220, 3),
-  land('Nha Trang', 240, 3),
-  spot('pot', 'Hũ Lì Xì'),
-  land('Đà Nẵng', 260, 4),
-  spot('card', 'Lật Thẻ'),
-  land('Hội An', 280, 4),
-  stall('Gánh Phở'),
-  land('Phong Nha', 300, 5),
-  land('Huế', 320, 5),
-  spot('bus', 'Bến Xe'),
-  land('Ninh Bình', 340, 6),
-  land('Hạ Long', 360, 6),
-  spot('card', 'Lật Thẻ'),
-  spot('tax', 'Đóng Thuế'),
-  land('Sa Pa', 400, 7),
-  land('Hà Nội', 450, 7),
+export const WORLDS: World[] = [
+  {
+    name: 'Xuyên Việt',
+    desc: 'Từ Cà Mau ra Hà Nội',
+    zones: zones('Miền Tây|🌾', 'Biển Nam|🐚', 'Cao Nguyên|🌲', 'Biển Trung|🐟', 'Phố Hội|🏮', 'Cố Đô|👑', 'Non Nước|⛵', 'Miền Bắc|🌸'),
+    stall: { name: 'Hàng rong', icon: '🧺' },
+    tiles: lay(
+      'SLCLHLLJLCLHLLPLCLHLLBLLCTLL',
+      ['Cà Mau', 'Cần Thơ', 'Vũng Tàu', 'Phan Thiết', 'Pleiku', 'Đà Lạt', 'Quy Nhơn', 'Nha Trang', 'Đà Nẵng', 'Hội An', 'Phong Nha', 'Huế', 'Ninh Bình', 'Hạ Long', 'Sa Pa', 'Hà Nội'],
+      ['Gánh Chè', 'Bánh Mì', 'Gánh Phở'],
+    ),
+  },
+  {
+    name: 'Sài Gòn',
+    desc: 'Dạo phố, chợ và bờ sông',
+    zones: zones('Chợ Lớn|🏮', 'Ven Kênh|🛶', 'Phố Đêm|🌃', 'Vui Chơi|🎡', 'Phố Sách|📚', 'Trung Tâm|🏙️', 'Bờ Sông|🌉', 'Phố Mới|🌆'),
+    stall: { name: 'Hàng rong', icon: '🧺' },
+    tiles: lay(
+      'SLLCLHLPLLCLHLBLLCLLHJLCLLTL',
+      ['Bình Tây|🏬', 'Chùa Bà|⛩️', 'Thị Nghè|🛶', 'Bình Quới|🌴', 'Bùi Viện|🎸', 'Hồ Con Rùa|🐢', 'Sở Thú|🐘', 'Đầm Sen|🎢', 'Đường Sách|📖', 'Bưu Điện|📮', 'Bến Thành|🕰️', 'Nhà Hát|🎭', 'Bạch Đằng|🚤', 'Cầu Ba Son|🌉', 'Thủ Thiêm|🌇', 'Nam Sài Gòn|🏢'],
+      ['Cơm Tấm|🍚', 'Hủ Tiếu|🍜', 'Cà Phê|☕'],
+    ),
+  },
+  {
+    name: 'Vũ Trụ',
+    desc: 'Mua sao, xây nhà trên Mặt Trăng',
+    zones: zones('Nóng Bỏng|☀️', 'Gần Nhà|🏠', 'Hành Tinh Đỏ|🔴', 'Khổng Lồ|🪐', 'Băng Giá|❄️', 'Rìa Xa|🔭', 'Chòm Sao|✨', 'Thiên Hà|🌌'),
+    stall: { name: 'Trạm nghỉ', icon: '🛰️' },
+    tiles: lay(
+      'SLHLCLLBLCLLLHJLCLLTLPLLHCLL',
+      ['Sao Thủy|🌑', 'Sao Kim|🌕', 'Mặt Trăng|🌙', 'Trái Đất|🌏', 'Sao Hỏa|🔴', 'Đồi Cát|🏜️', 'Sao Mộc|🟠', 'Sao Thổ|🪐', 'Thiên Vương|🧊', 'Hải Vương|🔵', 'Diêm Vương|🥶', 'Sao Chổi|☄️', 'Bắc Đẩu|⭐', 'Thần Nông|🦂', 'Ngân Hà|🌌', 'Lỗ Đen|🌀'],
+      ['Trạm Xăng|⛽', 'Trạm Trà|🧋', 'Trạm Mì|🍜'],
+    ),
+  },
 ]
-export const N = TILES.length
+export const N = 28
 export const START = 0
-export const JAM = 7
-export const POT = 14
-export const BUS = 21
+export const worldOf = (map: number) => WORLDS[map] ?? WORLDS[0]
+/** Vùng ghi trên ô, không có nếu là ô đặc biệt */
+export function zoneOf(map: number, i: number): Zone | undefined {
+  const w = worldOf(map)
+  return w.tiles[i].k === 'stall' ? w.stall : w.zones[w.tiles[i].g]
+}
+const find = (map: number, ok: (t: Tile) => boolean) => worldOf(map).tiles.flatMap((t, i) => (ok(t) ? [i] : []))
+export const groupTiles = (map: number, g: number) => find(map, (t) => g >= 0 && t.g === g)
+export const stallTiles = (map: number) => find(map, (t) => t.k === 'stall')
+export const jamTile = (map: number) => find(map, (t) => t.k === 'jam')[0]
 
 export const LEVEL_NAMES = ['Đất trống', 'Nhà lá', 'Nhà ngói', 'Nhà lầu']
 export const MAX_LEVEL = 3
-export const groupTiles = (g: number) => TILES.flatMap((t, i) => (g >= 0 && t.g === g ? [i] : []))
-export const STALLS = TILES.flatMap((t, i) => (t.k === 'stall' ? [i] : []))
 
 export interface CardInfo {
   name: string
@@ -82,5 +112,5 @@ export const CARDS: CardInfo[] = [
   { name: 'Người quen', text: 'Lần tới vào đất người khác được miễn tiền thuê.', icon: '🤝', good: true },
   { name: 'Mưa bão', text: 'Người giàu nhất trong các đối thủ bị tốc mái, mất 1 cấp nhà.', icon: '🌪️', good: true },
   { name: 'Thợ khéo tay', text: 'Một ô đất của bạn được xây miễn phí 1 cấp.', icon: '🔨', good: true },
-  { name: 'Vé máy bay', text: 'Bay miễn phí tới ô bạn chọn.', icon: '✈️', good: true },
+  { name: 'Vé máy bay', text: 'Bay thẳng miễn phí tới ô bạn chọn, không qua Xuất Phát.', icon: '✈️', good: true },
 ]

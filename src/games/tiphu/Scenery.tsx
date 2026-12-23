@@ -1,4 +1,4 @@
-// Cảnh động quanh và giữa bàn cờ: biển, thuyền, cá heo, khinh khí cầu, xe chạy, chim bay. Chuyển động nằm ở life.css.
+// Cảnh động ở giữa bàn cờ: ghe, trâu, nông dân, xe chạy, chim bay, mây, khinh khí cầu. Chuyển động nằm ở life.css.
 import { memo, type ReactNode } from 'react'
 
 const INK = '#3a2a14'
@@ -9,30 +9,14 @@ const cloud = (x: number, y: number, k: number, d: number) => (
     <path className="tl-cloud" style={{ animationDelay: `${d}s` }} d="M-34 8Q-46 6 -42 -5Q-38 -14 -26 -11Q-22 -25 -6 -23Q6 -29 16 -16Q32 -19 36 -5Q44 6 31 8Z" fill="#fff" opacity={0.9} />
   </g>
 )
-const ripple = (x: number, y: number, d: number) => (
-  <path key={x + ',' + y} className="tl-ripple" style={{ animationDelay: `${d}s` }} transform={`translate(${x} ${y})`} d="M-18 0q6 -6 12 0t12 0t12 0" fill="none" stroke="#fff" strokeWidth={2.4} strokeLinecap="round" />
-)
-
-/** Bốn góc trống quanh bàn cờ */
-export const Sea = memo(function Sea() {
+/** Trên trời: mây, khinh khí cầu, pháo hoa ở các vòng cao điểm */
+export const Sky = memo(function Sky() {
   return (
-    <g pointerEvents="none">
-      <g className="tl-sun">
-        <circle cx={392} cy={22} r={40} fill="#FFE58A" opacity={0.45} />
-        <circle cx={392} cy={22} r={27} fill="#FFD54A" />
-      </g>
-      <g className="tl-moon">
-        <path d="M398 -4A26 26 0 1 1 368 34A23 23 0 0 0 398 -4Z" fill="#FFF3C4" />
-        {[[-440, -30], [-300, -36], [-210, 18], [-420, 118], [210, -30], [300, 62], [445, 110], [250, 14], [-140, -30], [340, 140]].map(([x, y], i) => (
-          <path key={i} className="tl-star" style={{ animationDelay: `${(i * 0.37) % 2}s` }} transform={`translate(${x} ${y})`} d="M0 -5L1.4 -1.4L5 0L1.4 1.4L0 5L-1.4 1.4L-5 0L-1.4 -1.4Z" fill="#FFF3C4" />
-        ))}
-      </g>
-      {cloud(-215, 20, 0.95, 0)}
-      {cloud(262, 60, 0.75, -9)}
-      {cloud(-430, 160, 0.6, -5)}
-      {[[-410, 400, 0], [-300, 470, 1.1], [-200, 545, 0.5], [-440, 520, 1.9], [420, 400, 0.7], [320, 455, 1.6], [220, 560, 0.2], [440, 545, 2.2], [350, 200, 1.3]].map(([x, y, d]) => ripple(x, y, d))}
+    <g>
+      {cloud(-120, 180, 0.8, 0)}
+      {cloud(110, 165, 0.65, -9)}
       {/* khinh khí cầu */}
-      <g transform="translate(-352 62)">
+      <g transform="translate(262 200)">
         <g className="tl-balloon">
           <path d="M-8 34L-5 45M8 34L5 45" stroke={INK} strokeWidth={1.4} />
           <path d="M0 -36C30 -36 34 0 8 34H-8C-34 0 -30 -36 0 -36Z" fill="#E2483D" {...S} />
@@ -40,32 +24,8 @@ export const Sea = memo(function Sea() {
           <path d="M-7 45H7L5 55H-5Z" fill="#A8743A" {...S} />
         </g>
       </g>
-      {/* thuyền buồm */}
-      <g transform="translate(-345 520)">
-        <g className="tl-sail">
-          <g className="tl-rock">
-            <path d="M-30 0H34Q28 18 12 18H-12Q-26 18 -30 0Z" fill="#8A4B22" {...S} />
-            <path d="M0 -2V-62Q-30 -40 -26 -6Z" fill="#F59E2B" {...S} />
-            <path d="M5 -2V-52Q28 -32 27 -6Z" fill="#E2483D" {...S} />
-            <path d="M0 -62L13 -58L0 -53" fill="#FFD54A" {...S} />
-          </g>
-          <path d="M-42 18q8 -7 16 0t16 0t16 0t16 0t16 0" fill="none" stroke="#fff" strokeWidth={3} strokeLinecap="round" />
-        </g>
-      </g>
-      {/* cá heo nhảy */}
-      <g transform="translate(330 520)">
-        <g className="tl-dolphin">
-          <path d="M-30 6Q-18 -20 10 -15Q22 -14 32 -4Q22 -3 17 1Q2 -3 -14 8L-20 20L-25 10L-38 11Z" fill="#4F9BD9" {...S} />
-          <path d="M17 0Q4 -3 -12 7Q4 5 17 0Z" fill="#DDF1FC" />
-          <path d="M-1 -15L-4 -26L9 -15Z" fill="#4F9BD9" {...S} />
-          <circle cx={19} cy={-7} r={1.8} fill={INK} />
-        </g>
-        <ellipse className="tl-splash" cx={-46} cy={26} rx={20} ry={6} fill="none" stroke="#fff" strokeWidth={3} />
-        <ellipse className="tl-splash late" cx={56} cy={26} rx={20} ry={6} fill="none" stroke="#fff" strokeWidth={3} />
-      </g>
-      {/* pháo hoa đêm cao điểm */}
       <g className="tl-fires">
-        {[[-250, 70, '#FFD54A', 0], [-420, 60, '#FF8A7A', 1.3], [250, 70, '#8FE3FF', 0.7], [330, 130, '#FFA6D8', 2]].map(([x, y, c, d]) => (
+        {[[-260, 200, '#FFD54A', 0], [-60, 180, '#FF8A7A', 1.3], [150, 210, '#8FE3FF', 0.7], [300, 330, '#FFA6D8', 2]].map(([x, y, c, d]) => (
           <g key={x} transform={`translate(${x} ${y})`}>
             <g className="tl-fire" style={{ animationDelay: `${d}s` }}>
               {Array.from({ length: 12 }, (_, i) => (
@@ -110,12 +70,12 @@ const car = (body: ReactNode, secs: number, delay: number) => (
 )
 
 /** Người, vật và xe cộ đi lại giữa bàn cờ */
-export const Life = memo(function Life({ calm }: { calm: boolean }) {
+export const Life = memo(function Life({ calm, rural }: { calm: boolean; rural: boolean }) {
   return (
-    <g pointerEvents="none">
+    <g>
       {/* ghe trên sông */}
-      <g transform={calm ? 'translate(-60 322)' : undefined}>
-        {!calm && <animateMotion dur="34s" repeatCount="indefinite" path="M-205 286Q-160 274 -118 298T10 342T62 366" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear" />}
+      <g transform={calm ? 'translate(-120 385)' : undefined}>
+        {!calm && <animateMotion dur="34s" repeatCount="indefinite" path="M-300 312Q-225 318 -170 356T-20 392T60 450" keyPoints="0;1;0" keyTimes="0;0.5;1" calcMode="linear" />}
         <g className="tl-rock">
           <path d="M-20 -3Q0 5 20 -3Q15 7 0 7T-20 -3Z" fill="#8A5A2B" {...S} />
           <path d="M-7 -1Q-8 -10 -2 -11Q4 -10 3 0Z" fill="#8A5CD1" {...S} />
@@ -124,8 +84,10 @@ export const Life = memo(function Life({ calm }: { calm: boolean }) {
           <path className="tl-oar" d="M3 -8L15 9" stroke="#C98B4A" strokeWidth={2.4} strokeLinecap="round" />
         </g>
       </g>
+      {rural && (
+        <>
       {/* trâu gặm cỏ */}
-      <g transform="translate(-64 252)">
+      <g transform="translate(60 215)">
         <ellipse cx={0} cy={1} rx={20} ry={5} fill="rgba(30,40,5,.2)" />
         <path className="tl-tail" d="M-17 -15Q-24 -10 -22 -2" fill="none" stroke="#5B5560" strokeWidth={2.4} strokeLinecap="round" />
         <path d="M-17 -8Q-17 -20 -4 -20Q12 -20 13 -9L11 0H7L6 -6H-9L-10 0H-14Z" fill="#77707E" {...S} />
@@ -136,7 +98,7 @@ export const Life = memo(function Life({ calm }: { calm: boolean }) {
         </g>
       </g>
       {/* nông dân cấy lúa */}
-      {[[134, 262, 0], [168, 246, 0.8]].map(([x, y, d]) => (
+      {[[204, 302, 0], [238, 286, 0.8]].map(([x, y, d]) => (
         <g key={x} transform={`translate(${x} ${y})`}>
           <g className="tl-farm" style={{ animationDelay: `${d}s` }}>
             <path d="M-5 0Q-6 -13 0 -14T5 0Z" fill="#B5643C" {...S} />
@@ -145,6 +107,8 @@ export const Life = memo(function Life({ calm }: { calm: boolean }) {
           </g>
         </g>
       ))}
+        </>
+      )}
       {car(rider, 30, 0)}
       {car(coach, 44, -19)}
       {car(<g transform="scale(.95)">{rider}</g>, 26, -12)}
@@ -155,6 +119,108 @@ export const Life = memo(function Life({ calm }: { calm: boolean }) {
             <path className="tl-wing" style={{ animationDelay: `${-i * 0.13}s` }} d="M-13 -5Q-6 -9 0 0Q6 -9 13 -5Q6 -4 0 3Q-6 -4 -13 -5Z" fill="#fff" stroke="#6B7F8C" strokeWidth={1} />
           </g>
         ))}
+      </g>
+    </g>
+  )
+})
+
+const ROAD = 'M-295 150H295Q325 150 325 180V420Q325 450 295 450H-295Q-325 450 -325 420V180Q-325 150 -295 150Z'
+/** Giữa bản đồ Sài Gòn: sông, cao ốc sáng đèn, công viên */
+export const City = memo(function City() {
+  const tower = (x: number, y: number, w: number, h: number, c: string, cap?: ReactNode) => (
+    <g key={x} transform={`translate(${x} ${y})`}>
+      <ellipse cx={w / 2 + 5} cy={1} rx={w / 2 + 7} ry={5} fill="rgba(30,40,5,.2)" />
+      <rect y={-h} width={w} height={h} rx={2} fill={c} {...S} />
+      <rect x={w * 0.66} y={-h + 1} width={w * 0.34 - 1} height={h - 2} fill="rgba(30,30,60,.16)" />
+      {cap && <g transform={`translate(${w / 2} ${-h})`}>{cap}</g>}
+      {Array.from({ length: Math.floor((h - 8) / 12) }, (_, r) =>
+        [0.16, 0.42, 0.7].map((k, j) => (
+          <rect key={r + '-' + j} className={(r * 3 + j + x) % 4 === 0 ? 'tl-lamp' : undefined} style={{ animationDelay: `${-((r * 5 + j * 3) % 7)}s` }} x={w * k} y={-h + 7 + r * 12} width={w * 0.17} height={6} fill="#FFE9A0" />
+        )),
+      )}
+    </g>
+  )
+  const bush = (x: number, y: number) => (
+    <g key={x + ',' + y} transform={`translate(${x} ${y})`}>
+      <path d="M-2 0V-10H2V0Z" fill="#8A5A2B" />
+      <g className="tl-tree">
+        <circle cy={-17} r={11} fill="#4FAE5B" />
+      </g>
+    </g>
+  )
+  return (
+    <g>
+      <path d="M-376 262Q-290 240 -215 300T-50 350T160 500H50Q10 425 -80 412T-260 368T-376 345Z" fill="#6CB8DA" stroke="#3E8FB2" strokeWidth={2} />
+      <path d="M-350 300Q-270 292 -200 338M-120 368Q0 385 80 470" className="tl-river" stroke="#fff" strokeWidth={3} opacity={0.6} fill="none" strokeLinecap="round" />
+      <path d={ROAD} fill="none" stroke="#7D838C" strokeWidth={24} />
+      <path d={ROAD} fill="none" stroke="#9BA1AA" strokeWidth={19} />
+      <path d={ROAD} fill="none" stroke="#fff" strokeWidth={2} strokeDasharray="9 11" />
+      {tower(-270, 262, 30, 62, '#F2B37A')}
+      {tower(-234, 268, 34, 82, '#8FB7D9')}
+      {tower(-60, 272, 32, 60, '#F4D58D')}
+      {tower(-22, 278, 36, 92, '#A9A5DB', <path d="M-10 0L0 -22L10 0Z" fill="#E2483D" {...S} />)}
+      {tower(150, 262, 30, 70, '#E8A0A0')}
+      {tower(186, 268, 38, 96, '#8FD0C4', <path d="M0 0V-24" stroke={INK} strokeWidth={2.4} />)}
+      {tower(232, 272, 30, 58, '#F2B37A')}
+      {tower(150, 420, 40, 44, '#F4D58D', <path d="M-24 0L0 -16L24 0Z" fill="#C9603F" {...S} />)}
+      {tower(206, 424, 34, 66, '#8FB7D9')}
+      {[[-190, 250], [-170, 262], [80, 270], [100, 262], [270, 416], [252, 426], [-290, 424], [-262, 430], [-150, 430], [352, 300], [-354, 200], [90, 330], [112, 340]].map(([x, y]) => bush(x, y))}
+    </g>
+  )
+})
+
+/** Giữa bản đồ Vũ Trụ: hành tinh, sao nhấp nháy, tên lửa và đĩa bay */
+export const Space = memo(function Space() {
+  return (
+    <g>
+      <rect x={-376} y={100} width={752} height={400} fill="#231C54" />
+      <ellipse cx={-120} cy={230} rx={260} ry={90} fill="#5B3FA8" opacity={0.35} />
+      <ellipse cx={170} cy={400} rx={250} ry={80} fill="#2F6FB5" opacity={0.28} />
+      {Array.from({ length: 46 }, (_, i) => (
+        <circle key={i} className="tl-star" style={{ animationDelay: `${-(i % 9) * 0.4}s` }} cx={((i * 157) % 730) - 365} cy={110 + ((i * 89) % 380)} r={1 + (i % 3) * 0.7} fill="#FFF3C4" />
+      ))}
+      <circle cx={0} cy={300} r={46} fill="#FFB52E" />
+      <circle cx={0} cy={300} r={60} fill="#FFB52E" opacity={0.25} className="tl-lamp" />
+      {[[110, 55, '#8C9BB0', 9, 16], [190, 95, '#4FA3E0', 14, 26], [275, 140, '#E2623D', 12, 40]].map(([rx, ry, c, r, secs]) => (
+        <g key={rx}>
+          <ellipse cx={0} cy={300} rx={Number(rx)} ry={Number(ry)} fill="none" stroke="#fff" strokeOpacity={0.22} strokeWidth={1.6} strokeDasharray="4 8" />
+          <g transform={`translate(0 300) scale(1 ${Number(ry) / Number(rx)})`}>
+            <g className="tl-orbit" style={{ animationDuration: secs + 's' }}>
+              <g transform={`translate(${rx} 0)`}>
+                <g className="tl-orbit back" style={{ animationDuration: secs + 's' }}>
+                  <ellipse rx={Number(r)} ry={(Number(r) * Number(rx)) / Number(ry)} fill={String(c)} stroke={INK} strokeWidth={1.4} />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      ))}
+      <g transform="translate(-290 190)">
+        <g className="tl-balloon">
+          <circle r={30} fill="#E8B36B" {...S} />
+          <path d="M-28 -8Q0 2 28 -8M-29 6Q0 16 29 6" stroke="#C98B4A" strokeWidth={5} fill="none" />
+          <ellipse rx={50} ry={11} fill="none" stroke="#F4DDA8" strokeWidth={6} transform="rotate(-16)" />
+          <path d="M-28 -10A30 30 0 0 1 28 -10Q0 4 -28 -10Z" fill="#E8B36B" />
+        </g>
+      </g>
+      <g className="tl-birds">
+        <g transform="rotate(68) scale(1.1)">
+          <path className="tl-buzz" d="M-6 18Q0 44 6 18Z" fill="#FFB52E" />
+          <path d="M-9 18Q-14 -12 0 -32Q14 -12 9 18Z" fill="#fff" {...S} />
+          <path d="M-7 -14Q0 -36 7 -14Z" fill="#E2483D" />
+          <path d="M-9 6L-19 22L-8 18M9 6L19 22L8 18" fill="#E2483D" {...S} />
+          <circle cy={-4} r={4.5} fill="#7CC7E8" {...S} />
+        </g>
+      </g>
+      <g transform="translate(290 420)">
+        <g className="tl-balloon">
+          <path d="M-14 -6Q0 -30 14 -6Z" fill="#9FE3F5" {...S} />
+          <circle cy={-13} r={5} fill="#6CC56C" />
+          <ellipse rx={34} ry={10} fill="#C9CFDA" {...S} />
+          {[-18, 0, 18].map((x) => (
+            <circle key={x} className="tl-lamp" cx={x} cy={2} r={3} fill="#FFD54A" />
+          ))}
+        </g>
       </g>
     </g>
   )
