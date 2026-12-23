@@ -9,7 +9,7 @@ const KEY = 'ccn_music'
 const POS_KEY = 'ccn_music_pos'
 /** Khớp với PAD và LOOP trong scripts/nhac_tet.py */
 const PAD = 0.25
-const LOOP = (40 * 4 * 60) / 112
+const LOOP = (48 * 4 * 60) / 136
 /** Giải mã ở 32 kHz cho đỡ tốn bộ nhớ điện thoại (khoảng 22 MB) */
 const RATE = 32000
 

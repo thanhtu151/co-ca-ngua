@@ -1,8 +1,8 @@
 """Nhạc nền Tết của Xóm Game: bài tự soạn, tiếng đàn tự tổng hợp, không dùng mẫu âm thanh hay giai điệu của ai.
 
 Chạy: python3 scripts/nhac_tet.py     (cần numpy và ffmpeg) -> src/assets/nhac-tet.mp3
-Đàn tranh và sáo trúc chơi giai điệu ngũ cung (Rê Mi Fa# La Si, đoạn giữa chuyển Rê Mi Sol La Si),
-đệm bằng bass, dàn dây nhẹ, trống lân, mõ và sinh tiền.
+Đàn tranh, đàn t'rưng và sáo trúc chơi giai điệu ngũ cung nhún nhảy (Rê Mi Fa# La Si, đoạn giữa chuyển
+Rê Mi Sol La Si, hai lượt cuối nâng lên một cung), đệm bằng bass nảy, trống lân, vỗ tay, mõ và sinh tiền.
 
 File là một vòng khép kín: đuôi vang của nhịp cuối đã cộng vào đầu bài. Hai mép có thêm PAD giây lặp lại,
 nên src/music.ts lặp từ PAD tới PAD + LOOP mà không nghe chỗ nối, dù bộ giải mã mp3 lệch vài chục mili giây.
@@ -14,9 +14,9 @@ from pathlib import Path
 import numpy as np
 
 SR = 44100
-BPM = 112
+BPM = 136
 BEAT = 60 / BPM
-BARS = 40
+BARS = 48
 LOOP = BARS * 4 * BEAT
 PAD = 0.25
 N = round(LOOP * SR)
@@ -76,12 +76,6 @@ def flute(f, dur, grace=0.0):
     return fade((tone * (1 + 0.05 * vib * np.sin(2 * np.pi * 5.1 * t)) + breath) * env, 0.004)
 
 
-def pad(f, dur):
-    t = np.arange(int(dur * SR)) / SR
-    out = sum(np.sin(2 * np.pi * f * d * k * t + d * 40 + k) / k ** 2.2 for d in (0.9975, 1.0, 1.0025) for k in (1, 2, 3, 4))
-    return out * np.minimum(1, t / 0.5) * np.minimum(1, (dur - t) / 0.6)
-
-
 def noise(dur, decay, lo):
     """Nhiễu đã lọc bỏ phần dưới lo Hz"""
     n = int(dur * SR)
@@ -108,136 +102,173 @@ def coin(v=1.0):  # sinh tiền
     return fade((0.5 * ring + noise(0.14, 0, 6500)[:len(t)]) * np.exp(-t * 34) * v)
 
 
+def trung(f, dur=0.55):
+    """Đàn t'rưng: ống tre gõ, tiếng tròn, tắt nhanh"""
+    t = np.arange(int(dur * SR)) / SR
+    tone = np.sin(2 * np.pi * f * t) * np.exp(-t * 9) + 0.32 * np.sin(2 * np.pi * 3.93 * f * t) * np.exp(-t * 26)
+    return fade(tone + 0.12 * rng.standard_normal(len(t)) * np.exp(-t * 260), 0.0008)
+
+
+def clap(v=1.0):
+    """Cả nhóm vỗ tay: vài tiếng lệch nhau chút xíu"""
+    out = np.zeros(int(0.26 * SR))
+    for d in (0, 0.009, 0.019, 0.027):
+        i = int(d * SR)
+        x = noise(0.2, 38 if d == 0.027 else 130, 900)
+        out[i:i + len(x)] += x
+    return out * v
+
+
 def seq(text):
     """'D5:1 -:0.5 E5:0.5' -> [(nốt, phách)]"""
     return [(a, float(b)) for a, b in (x.split(':') for x in text.replace('|', ' ').split())]
 
 
-A_HEAD = """D5:1 A4:.5 B4:.5 D5:.5 E5:.5 F#5:1 | E5:.5 F#5:.5 E5:.5 D5:.5 B4:1.5 A4:.5 | B4:.5 D5:.5 B4:.5 A4:.5 F#4:1 A4:1
-| E5:1.5 D5:.5 E5:2 | F#5:1 A5:.5 F#5:.5 E5:.5 D5:.5 E5:1 | D5:.5 B4:.5 D5:.5 E5:.5 B4:2 |"""
-A1 = seq(A_HEAD + "A4:.5 B4:.5 D5:.5 E5:.5 F#5:.5 E5:.5 D5:.5 B4:.5 | D5:3 -:1")
-A2 = seq(A_HEAD + "A5:.5 F#5:.5 E5:.5 F#5:.5 D5:.5 E5:.5 B4:.5 A4:.5 | D5:1 A4:.5 B4:.5 D5:2")
-B = seq("""G5:1.5 A5:.5 B5:2 | A5:.5 G5:.5 E5:1 D5:2 | E5:1 G5:.5 A5:.5 G5:.5 E5:.5 D5:1 | E5:1.5 G5:.5 A5:2
-| B5:1 A5:.5 G5:.5 A5:1 E5:1 | G5:.5 E5:.5 D5:.5 B4:.5 E5:2 | D5:.5 E5:.5 G5:.5 A5:.5 G5:.5 E5:.5 D5:.5 E5:.5 | A4:1 B4:1 D5:1 E5:1""")
-CH_A = 'D D Bm A D G A D'.split()
-CH_B = 'G G Em A G Em D A'.split()
+A = seq("""D5:.5 D5:.5 F#5:.5 A5:1 F#5:.5 A5:1 | B5:.5 A5:.5 F#5:.5 E5:1 D5:.5 E5:1 | F#5:.5 F#5:.5 E5:.5 D5:1 B4:.5 D5:1
+| E5:.5 F#5:.25 E5:.25 D5:.5 E5:.75 -:.25 A4:.5 B4:.5 D5:.5 | D5:.5 D5:.5 F#5:.5 A5:1 F#5:.5 A5:1 | B5:.5 D6:.5 B5:.5 A5:1 F#5:.5 A5:1
+| B5:.5 A5:.25 B5:.25 A5:.5 F#5:.5 E5:.5 F#5:.5 E5:.5 D5:.5 | D5:.5 A4:.5 B4:.5 D5:.5 D5:1 -:1""")
+B = seq("""G5:.5 -:.5 G5:.5 A5:.5 B5:1 D6:1 | A5:.5 G5:.5 E5:.5 G5:.5 D5:1 -:1 | E5:.5 -:.5 E5:.5 G5:.5 A5:1 B5:1
+| A5:.5 G5:.5 A5:.5 B5:.5 A5:1 -:1 | D6:.5 B5:.5 D6:.5 B5:.5 A5:.5 G5:.5 A5:1 | B5:.5 A5:.5 G5:.5 E5:.5 G5:.5 E5:.5 D5:1
+| D5:.5 E5:.5 G5:.5 A5:.5 B5:.5 A5:.5 G5:.5 E5:.5 | A5:.5 A5:.5 -:.5 A5:.5 B5:.5 A5:.5 G5:.5 E5:.5""")
+CH_A = 'D G Bm A D G A D'.split()
+CH_B = 'G G Em A G Em G A'.split()
 CHORD = {
-    'D': ('D2', ['D3', 'A3', 'D4', 'F#4']), 'Bm': ('B1', ['D3', 'F#3', 'B3', 'D4']), 'A': ('A1', ['E3', 'A3', 'B3', 'E4']),
-    'G': ('G1', ['D3', 'G3', 'B3', 'D4']), 'Em': ('E2', ['E3', 'G3', 'B3', 'E4']),
+    'D': ('D2', ['F#4', 'A4', 'D5']), 'Bm': ('B1', ['F#4', 'B4', 'D5']), 'A': ('A1', ['E4', 'A4', 'E5']),
+    'G': ('G1', ['G4', 'B4', 'D5']), 'Em': ('E2', ['G4', 'B4', 'E5']),
 }
+UP = 2 ** (2 / 12)  # hai lượt cuối nâng một cung
 
 
-def sing(notes, bar, who, vol, octave=0):
+def sing(notes, bar, who, vol, octave=0, key=1.0):
     b = bar * 4.0
     for i, (n, d) in enumerate(notes):
         if n != '-':
-            f = hz(n) * 2 ** octave
-            human = rng.uniform(-0.012, 0.012)
-            accent = 1.0 if b % 2 == 0 else 0.86
+            f = hz(n) * 2 ** octave * key
+            at = b + rng.uniform(-0.01, 0.01)
+            v = vol * (1.0 if b % 1 == 0 else 0.88)
             if who == 'tranh':
-                long = d >= 1.5
-                put(pluck(f, max(1.1, d * BEAT + 0.9), bend=1.0 if d >= 1 and i % 3 == 0 else 0, shake=0.28 if long else 0), b + human, vol * accent, -0.22)
-                if long:  # vê nhẹ một quãng tám dưới cho nốt dài đỡ trống
-                    put(pluck(f / 2, 1.2, 0.8), b + d / 2, vol * 0.38, -0.3)
-            else:
-                put(flute(f, d * BEAT * 0.93, 2 if d >= 1 and i % 4 == 2 else 0), b + human, vol * accent, 0.25, 0.42)
+                put(pluck(f, 0.5 + d * BEAT, 1.1, bend=1.0 if d >= 1 and i % 3 == 0 else 0, decay=4), at, v, -0.22, 0.2)
+            elif who == 'trung':
+                put(trung(f), at, v, 0.32, 0.22)
+            else:  # thổi ngắt cho nảy
+                put(flute(f, d * BEAT * (0.72 if d >= 1 else 0.62), 2 if d >= 1 and i % 3 == 0 else 0), at, v, 0.2, 0.3)
         b += d
     assert abs(b - bar * 4 - 32) < 1e-6, b
 
 
-def comp(chords, bar, vol=1.0, strum=True):
+def comp(chords, bar, vol=1.0, key=1.0):
+    """Bass nhảy quãng tám ở phách lơi, hợp âm t'rưng chọc vào giữa phách"""
     for i, c in enumerate(chords):
         b = (bar + i) * 4
         root, tones = CHORD[c]
-        r = hz(root)
-        for off, v, mul in ((0, 1, 1), (1.5, 0.6, 1), (2, 0.85, 1.5 if c != 'Bm' else 1), (3.5, 0.5, 1)):
-            put(pluck(r * mul * (2 if r < 58 else 1), 0.9, 0.62, decay=3.4), b + off, 0.30 * vol * v, 0, 0.06)
-        for k, n in enumerate(tones[:3]):
-            put(pad(hz(n), 4 * BEAT + 0.55), b, 0.020 * vol, (-0.6, 0.6, 0.1)[k], 0.5)
-        if strum:  # đàn đệm rải móc đơn, nhấn vào phách lơi
-            for k, idx in enumerate((0, 2, 1, 3, 2, 1, 3, 2)):
-                put(pluck(hz(tones[idx]) * 2, 0.8, 0.8, decay=4), b + k * 0.5 + rng.uniform(-0.01, 0.01), 0.085 * vol * (1.2 if k % 2 else 0.8), 0.5)
+        r = hz(root) * key * (2 if hz(root) < 58 else 1)
+        for off, mul, v in ((0, 1, 1), (.5, 2, .5), (1, 1, .7), (1.5, 2, .6), (2, 1.5 if c != 'Bm' else 1, .9), (2.5, 2, .5), (3, 1, .7), (3.5, 2, .65)):
+            put(pluck(r * mul, 0.34, 0.7, decay=6), b + off, 0.27 * vol * v, 0, 0.04)
+        for off in (.5, 1.5, 2.5, 3.5):
+            for k, n in enumerate(tones):
+                put(trung(hz(n) * key, 0.3), b + off, 0.060 * vol, (-0.5, 0.1, 0.55)[k], 0.2)
 
 
-def groove(bar, bars, vol=1.0):
+def groove(bar, bars, vol=1.0, claps=True):
     for i in range(bars):
         b = (bar + i) * 4
-        for off, v in ((0, 1), (1.5, 0.45), (2, 0.8)) + (((3, 0.5), (3.5, 0.6)) if i % 4 == 3 else ()):
-            put(tung(v), b + off, 0.34 * vol, 0, 0.12)
-        for off in (1, 3):
-            put(cac(), b + off, 0.075 * vol, 0.35, 0.3)
-        for k in range(8):
-            put(coin(1 if k % 2 else 0.5), b + k * 0.5, 0.050 * vol, -0.45, 0.12)
+        last = i % 4 == 3
+        for off, v in ((0, 1), (1, .55), (2, .85), (2.75, .4), (3, .55)) + (((3.25, .5), (3.5, .65), (3.75, .55)) if last else ()):
+            put(tung(v), b + off, 0.30 * vol, 0, 0.08)
+        if claps:
+            for off in (1, 3):
+                put(clap(), b + off, 0.15 * vol, 0.1, 0.3)
+        for off in (.75, 1.5, 2.25, 3.5):
+            put(cac(1, 1050), b + off, 0.060 * vol, 0.45, 0.2)
+        for k in range(16):
+            put(coin((.45, .3, 1, .4)[k % 4]), b + k / 4, 0.075 * vol, -0.45, 0.1)
 
 
 def lion(bar, bars, vol=1.0):
-    """Trống múa lân: tùng tùng cắc tùng"""
+    """Trống múa lân: tùng tùng cắc tùng, vỗ tay theo"""
     pat = 'T.c.T.TTc.T.T.c.'
     fill = 'T.TTc.TTT.T.TTTT'
     for i in range(bars):
-        for k, ch in enumerate(fill if i == bars - 1 else pat):
+        for k, ch in enumerate(fill if i % 4 == 3 else pat):
             b = (bar + i) * 4 + k / 4
             if ch == 'T':
-                put(tung(1 if k % 4 == 0 else 0.6), b, 0.42 * vol, 0, 0.18)
+                put(tung(1 if k % 4 == 0 else 0.6), b, 0.36 * vol, 0, 0.12)
             elif ch == 'c':
-                put(cac(1, 760), b, 0.12 * vol, 0.3, 0.3)
-        for k in (1, 3):
-            put(noise(0.5, 11, 3500), (bar + i) * 4 + k, 0.045 * vol, 0.4, 0.35)  # chập chõa
+                put(cac(1, 760), b, 0.13 * vol, 0.3, 0.3)
+        for k in range(4):
+            put(noise(0.35, 15 if k % 2 else 26, 3500), (bar + i) * 4 + k, 0.075 * vol, 0.4, 0.3)  # chập chõa
+        for off in (1, 1.5, 3) if i % 4 != 3 else (0, 1, 2, 2.5, 3):
+            put(clap(), (bar + i) * 4 + off, 0.13 * vol, -0.1, 0.3)
 
 
-def gliss(beat, up=True, vol=0.13):
+def gliss(beat, up=True, vol=0.13, key=1.0):
     """Tiếng 'á' của đàn tranh: vuốt qua các dây"""
-    strings = [hz(n + str(o)) for o in (4, 5) for n in ('D', 'E', 'F#', 'A', 'B')] + [hz('D6')]
+    strings = [hz(n + str(o)) * key for o in (4, 5) for n in ('D', 'E', 'F#', 'A', 'B')] + [hz('D6') * key]
     for i, f in enumerate(strings if up else strings[::-1]):
-        put(pluck(f, 1.2, 0.95), beat + i * 0.085, vol * (0.6 + 0.4 * i / 10), -0.25, 0.4)
+        put(pluck(f, 0.9, 1.0), beat + i * 0.085, vol * (0.6 + 0.4 * i / 10), -0.25, 0.3)
 
 
-# 0-3 dạo đầu, 4-11 A (đàn tranh), 12-19 A' (sáo, đàn tranh điểm), 20-27 B (sáo), 28-31 trống lân, 32-39 A' cả dàn
-lion(0, 4, 0.62)
-comp(['D', 'D', 'G', 'A'], 0, 0.75)
+def riff(bar, text, vol=0.20):
+    """Câu chạy móc kép của đàn t'rưng"""
+    for k, n in enumerate(text.split()):
+        if n != '-':
+            put(trung(hz(n)), bar * 4 + k / 4, vol * (1 if k % 4 == 0 else 0.75), 0.25, 0.22)
+
+
+# 0-3 dạo đầu, 4-11 A (đàn tranh + t'rưng), 12-19 A (sáo), 20-27 B (hỏi đáp), 28-31 trống lân, 32-47 A hai lượt nâng tông
+RUN1 = 'D5 - F#5 D5 A5 - F#5 A5 B5 A5 F#5 E5 D5 - A4 -'
+RUN2 = 'B4 - D5 B4 E5 - D5 E5 F#5 E5 D5 B4 A4 - B4 -'
+RUN3 = 'D5 - F#5 D5 A5 - F#5 A5 B5 A5 B5 D6 B5 - A5 -'
+RUN4 = 'E5 F#5 E5 D5 E5 - A4 - A5 - A5 - A5 B5 A5 F#5'
+lion(0, 4, 0.8)
+comp(['D', 'Bm', 'D', 'A'], 0, 0.8)
 gliss(0.0)
-gliss(7.0, False, 0.10)
-for beat, n in ((8, 'D5'), (8.5, 'E5'), (9, 'G5'), (10, 'E5'), (11, 'D5'), (12, 'E5'), (12.5, 'D5'), (13, 'B4'), (14, 'A4')):
-    put(pluck(hz(n), 1.4, bend=0.8 if beat % 1 == 0 else 0), beat, 0.22, -0.22)
+for i, run in enumerate((RUN1, RUN2, RUN3, RUN4)):
+    riff(i, run)
 
-groove(4, 8, 0.8)
+groove(4, 8, 0.9)
 comp(CH_A, 4)
-sing(A1, 4, 'tranh', 0.30)
+sing(A, 4, 'tranh', 0.27)
+sing(A, 4, 'trung', 0.13)
 
 groove(12, 8)
 comp(CH_A, 12)
-sing(A2, 12, 'sao', 0.150)
-for bar in (13, 15, 17):  # đàn tranh đáp lời sáo
-    for k, n in enumerate(('A5', 'F#5', 'E5', 'D5')):
-        put(pluck(hz(n), 1.0), bar * 4 + 2 + k * 0.5, 0.115, -0.35)
+sing(A, 12, 'sao', 0.150)
+sing(A, 12, 'trung', 0.08)
+for bar, ns in ((13, 'A5 B5 D6 B5'), (15, 'E5 F#5 A5 F#5'), (17, 'A5 B5 D6 B5')):  # đàn tranh chen vào cuối câu
+    for k, n in enumerate(ns.split()):
+        put(pluck(hz(n), 0.6, 1.1, decay=4), bar * 4 + 3 + k / 4, 0.13, -0.4)
 
-groove(20, 8, 0.62)
+groove(20, 8, 0.9)
 comp(CH_B, 20, 1.05)
-sing(B, 20, 'sao', 0.140)
-sing(B, 20, 'tranh', 0.105, -1)
-gliss(27 * 4 + 3.0, True, 0.10)
+sing(B, 20, 'tranh', 0.25)
+sing(B, 20, 'sao', 0.085)
+for bar, ns in ((21, 'D5 E5 G5 B5'), (23, 'A5 B5 A5 E5')):  # t'rưng đáp vào chỗ nghỉ
+    for k, n in enumerate(ns.split()):
+        put(trung(hz(n)), bar * 4 + 3 + k / 4, 0.24, 0.35)
 
-lion(28, 4, 0.8)
-comp(['D', 'D', 'Bm', 'A'], 28, 0.7)
-for bar, ns in ((28, 'D5 F#5 A5 F#5 E5 D5'), (29, 'B4 D5 E5 D5 B4 A4'), (30, 'F#5 A5 B5 A5 F#5 E5'), (31, 'D5 E5 F#5 E5 D5 E5')):
-    who = bar % 2
-    for (off, d), n in zip(((0, .5), (0.5, .5), (1, 1), (2, .5), (2.5, .5), (3, 1)), ns.split()):
-        if who:
-            put(flute(hz(n), d * BEAT * 0.9), bar * 4 + off, 0.115, 0.25, 0.42)
-        else:
-            put(pluck(hz(n), 1.3, bend=0.8 if d == 1 else 0), bar * 4 + off, 0.25, -0.22)
-gliss(31 * 4 + 3.0, True, 0.12)
+lion(28, 4)
+comp(['D', 'Bm', 'D', 'A'], 28, 0.8)
+for i, run in enumerate((RUN3, RUN2, RUN1, RUN4)):
+    riff(28 + i, run, 0.24)
+gliss(31 * 4 + 3.0, True, 0.12, UP)
 
-groove(32, 8, 1.05)
-comp(CH_A, 32, 1.05)
-sing(A2, 32, 'tranh', 0.25)
-sing(A2, 32, 'sao', 0.105)
+groove(32, 16, 1.05)
+comp(CH_A + CH_A, 32, 1.05, UP)
+sing(A, 32, 'tranh', 0.25, 0, UP)
+sing(A, 32, 'trung', 0.16, 0, UP)
+sing(A, 40, 'sao', 0.125, 0, UP)
+sing(A, 40, 'tranh', 0.21, 0, UP)
+sing(A, 40, 'trung', 0.10, 0, UP)
+for bar in (11, 19, 39, 47):  # chỗ nghỉ cuối câu: vỗ tay dồn
+    for off in (3, 3.25, 3.5):
+        put(clap(), bar * 4 + off, 0.16, 0, 0.3)
 
 # vang: chập với nhiễu tắt dần, hai tai hai mẫu khác nhau
-m = int(1.7 * SR)
+m = int(1.1 * SR)
 size = N + TAIL + m
 for ch in range(2):
-    ir = rng.standard_normal(m) * np.exp(-np.arange(m) / SR * 4.2)
+    ir = rng.standard_normal(m) * np.exp(-np.arange(m) / SR * 6.5)
     ir = np.convolve(ir, np.ones(5) / 5, 'same')
     ir[:int(0.012 * SR)] = 0
     ir /= np.sqrt((ir ** 2).sum())
