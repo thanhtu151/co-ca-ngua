@@ -146,6 +146,30 @@
 .tp-log li { padding: 1px 0; }
 .tp-log li:not(:first-child) { opacity: .72; }
 
+/* Máy tính: bàn cờ chiếm trọn chiều cao màn hình, mọi thứ còn lại dồn sang cột phải */
+@media (min-width: 901px) {
+  .gh-room.gh-tiphu:has(.tp-stage) { max-width: 1760px; }
+  .gh-tiphu:has(.tp-stage) .topbar { margin-top: 0; padding-block: 4px; }
+  .gh-tiphu .gh-play:has(.tp-stage) { position: relative; column-gap: 12px; row-gap: 8px; margin-top: 4px;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 25vw, 360px); grid-template-rows: auto auto auto auto 1fr; }
+  .gh-tiphu .gh-board, .tp-root { display: contents; }
+  .tp-root > *, .gh-tiphu .gh-play:has(.tp-stage) > .gh-side { grid-column: 2; }
+  .tp-root > .tp-stage { grid-column: 1; grid-row: 1 / span 5; }
+  .tp-root > .tp-players { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tp-pl .tp-ava { width: 25px; height: 36px; }
+  .tp-pl { padding-block: 2px; }
+  .tp-map { max-height: max(420px, calc(100vh - 88px)); }
+  .tp-dice { gap: 20px; transform: translate(-50%, -50%); }
+  .tp-dice.roll { transform: translate(-50%, -50%) scale(1.5); }
+  .tp-panel { padding: 8px 12px 10px; }
+  .tp-power, .tp-guess > div { flex-basis: 100%; }
+  .tp-acts .btn { padding-inline: 12px; }
+  .tp-emos { gap: 5px; }
+  .tp-emos button { min-height: 38px; }
+  .tp-log { min-height: 92px; font-size: .84rem; }
+  .gh-tiphu .chat-pop { left: 38%; }
+}
+
 @media (max-width: 700px) {
   .tp-root { gap: 8px; }
   .tp-players, .tp-players[data-n='5'], .tp-players[data-n='6'] { gap: 5px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
