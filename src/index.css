@@ -1,5 +1,5 @@
 :root {
-  --bg: #f4c64e;
+  --bg: #e9dcc0;
   --ink: #3a2a14;
   --muted: #8a7355;
   --card: #fffaf0;
@@ -268,10 +268,10 @@ h1 { text-align: center; margin: 8px 0 0; font-size: 2.3rem; letter-spacing: -.5
 .tools { display: flex; gap: 6px; }
 body {
   background:
-    radial-gradient(circle at 50% 35%, rgba(255,255,255,.45), transparent 55%),
-    radial-gradient(circle at 15% 85%, rgba(226,72,61,.16), transparent 40%),
-    radial-gradient(circle at 85% 80%, rgba(62,166,91,.14), transparent 40%),
-    radial-gradient(circle at 85% 10%, rgba(138,98,202,.14), transparent 35%),
+    radial-gradient(circle at 50% 35%, rgba(255,255,255,.18), transparent 55%),
+    radial-gradient(circle at 15% 85%, rgba(226,72,61,.06), transparent 40%),
+    radial-gradient(circle at 85% 80%, rgba(62,166,91,.07), transparent 40%),
+    radial-gradient(circle at 85% 10%, rgba(138,98,202,.06), transparent 35%),
     var(--bg);
 }
 @media (prefers-reduced-motion: reduce) { .rays, .pony .eyes, .mascots span, .bunting span { animation: none; } }
