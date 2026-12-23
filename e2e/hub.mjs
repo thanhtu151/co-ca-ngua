@@ -2319,6 +2319,113 @@ async function playChessBot() {
   await A.context().close()
 }
 
+// Cờ Ca Rô: máy tính + điện thoại chạm hai lần + người thứ ba cùng phe An; đoán nước, cục tẩy, ném đồ, hết trận
+async function playCaro() {
+  log('== Cờ Ca Rô ==')
+  const { A, others: [B, C], code } = await setup('/co-ca-ro', 3, -1, 1)
+  const g = async () => (await groom(A)).g
+  const spot = async (p, x, y) => {
+    const b = await p.locator('.cr-svg').boundingBox()
+    const u = b.width / 624
+    return [b.x + (12 + x * 40 + 20) * u, b.y + (12 + y * 40 + 20) * u]
+  }
+  const hit = async (p, x, y) => (p === B ? p.touchscreen.tap(...(await spot(p, x, y))) : p.mouse.click(...(await spot(p, x, y))))
+  const count = async () => [...(await g()).cells].filter((x) => x !== '.').length
+  const until = async (n) => {
+    for (const end = Date.now() + 6000; Date.now() < end; await sleep(80)) if ((await count()) === n) return
+    throw new Error(`SAI: ca rô: đợi ${n} quân, đang có ${await count()}`)
+  }
+  assert((await groom(A)).seats.filter(Boolean).length === 3, 'ca rô: 3 người vào phòng ' + code)
+  assert((await A.locator('.gh-seat >> nth=1').textContent()).includes('Phe O'), 'ca rô: phòng chờ ghi rõ phe')
+  await A.selectOption('.gh-opts select >> nth=1', '60')
+  await A.screenshot({ path: `${OUT}/caro-lobby.png` })
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  for (const p of [A, B, C]) await p.waitForSelector('.cr-svg', { timeout: 10000 })
+  await A.evaluate(() => window.__ccnPatch({ cur: 0, first: 0 }))
+  await sleep(400)
+  await B.locator('.cr-svg').scrollIntoViewIfNeeded()
+  await hit(C, 7, 7)
+  await A.waitForSelector('.cr-tip')
+  assert((await B.locator('.cr-tip').count()) === 0, 'ca rô: đồng đội chỉ chỗ, phe kia không thấy')
+  await A.screenshot({ path: `${OUT}/caro-tip.png` })
+  await hit(A, 7, 7); await until(1)
+  await hit(B, 8, 7); await sleep(400)
+  assert((await count()) === 1 && (await B.locator('.cr-ghost').count()) === 1, 'ca rô: điện thoại chạm lần đầu chỉ ngắm')
+  await B.screenshot({ path: `${OUT}/caro-aim-phone.png` })
+  await hit(B, 8, 7); await until(2)
+  await hit(B, 6, 6)
+  await B.waitForSelector('.cr-guess')
+  assert((await A.locator('.cr-guess').count()) === 0, 'ca rô: lời đoán giữ kín')
+  await hit(C, 6, 6); await until(3)
+  assert((await g()).eyes[1] === 1, 'ca rô: đoán trúng được ghi điểm')
+  await sleep(300)
+  await B.screenshot({ path: `${OUT}/caro-hit-phone.png` })
+  await A.locator('.cr-man', { hasText: 'Bình' }).click()
+  await A.locator('.cr-reacts button', { hasText: '🍅' }).click()
+  await B.waitForSelector('.cr-fly.toss')
+  assert(true, 'ca rô: ném cà chua sang máy khác')
+  // cục tẩy
+  await A.evaluate(() => window.__ccnPatch({ rubs: [0, 1] }))
+  await B.locator('text=Dùng cục tẩy').tap()
+  await hit(B, 7, 7); await sleep(250)
+  await B.locator('.cr-acts >> text=Xoá ô').tap(); await until(2)
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/caro-rub.png` })
+  assert((await g()).last.k === 'rub', 'ca rô: tẩy được quân phe kia')
+  // bàn phím, thắng ván, tự sang ván kế
+  const board = (l) => { const b = Array(225).fill('.'); for (const [p, x, y] of l) b[y * 15 + x] = p; return b.join('') }
+  const mid = [...[4, 5, 6, 7].map((x) => ['0', x, x]), ['1', 3, 3], ['1', 5, 4], ['1', 6, 4], ['1', 7, 4], ['0', 8, 4], ['0', 9, 7], ['1', 7, 8], ['1', 6, 9], ['0', 10, 6], ['1', 9, 5]]
+  await A.evaluate(([cells]) => window.__ccnPatch({ cells, cur: 0, turnOf: [2, 2], last: { c: 5 * 15 + 9, seat: 1, k: 'mv', auto: false } }), [board(mid)])
+  await sleep(500)
+  await A.screenshot({ path: `${OUT}/caro-mid.png` })
+  await B.screenshot({ path: `${OUT}/caro-mid-phone.png` })
+  await A.focus('.cr-svg')
+  for (const k of ['ArrowLeft', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter']) await A.keyboard.press(k)
+  await sleep(1100)
+  let s = await g()
+  assert(s.end === 'win' && s.wins[0] === 1 && s.line.length === 5, 'ca rô: đánh bằng bàn phím, 5 quân chéo thắng ván')
+  await A.screenshot({ path: `${OUT}/caro-win.png` })
+  await B.screenshot({ path: `${OUT}/caro-win-phone.png` })
+  await A.waitForFunction(() => window.__ccnGRoom.g.round === 2, null, { timeout: 12000 })
+  s = await g()
+  assert(s.cur === 1, 'ca rô: ván kế phe kia đánh trước')
+  // hết giờ: máy đánh giùm
+  await A.evaluate(() => window.__ccnPatch({ limit: 1500 }))
+  await A.waitForFunction(() => window.__ccnGRoom.g.last?.auto, null, { timeout: 8000 })
+  assert(true, 'ca rô: hết giờ thì máy đánh giùm')
+  await A.evaluate(([cells]) => window.__ccnPatch({ cells, cur: 0, turnOf: [2, 2], limit: 60000 }), [board(mid)])
+  await sleep(400)
+  await hit(A, 8, 8)
+  await A.waitForSelector('text=Về phòng chờ, chơi ván mới')
+  assert((await groom(B)).status === 'over', 'ca rô: thắng đủ ván thì hết trận')
+  await sleep(2400)
+  await A.screenshot({ path: `${OUT}/caro-over.png` })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await B.waitForSelector('.gh-lobby')
+  for (const p of [A, B, C]) await p.context().close()
+}
+// một người đấu 2 máy tới hết trận, chế độ tối
+async function playCaroBot() {
+  const { A } = await setup('/co-ca-ro', 1)
+  await A.evaluate(() => localStorage.setItem('ccn_theme', 'dark'))
+  for (const i of [1, 2]) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(400) }
+  await A.selectOption('.gh-opts select >> nth=0', '1')
+  await A.selectOption('.gh-opts select >> nth=4', 'easy')
+  await A.reload()
+  await A.waitForSelector('.gh-lobby')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  await A.waitForSelector('.cr-svg')
+  let r, shot = false
+  for (const end = Date.now() + 8 * 60000; Date.now() < end; await sleep(300)) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    if (!shot && [...r.g.cells].filter((x) => x !== '.').length > 9) { shot = true; await A.screenshot({ path: `${OUT}/caro-dark.png` }) }
+    await A.evaluate(() => window.__ccnBotMove()).catch(() => {})
+  }
+  assert(r.status === 'over', `ca rô: đấu với máy tới hết trận (${[...r.g.cells].filter((x) => x !== '.').length} quân)`)
+  await A.context().close()
+}
+
 /** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
 // Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
 // đổi sang bàn phẳng để bấm được từng ô; tab bản cũ không có nút này thì thôi
@@ -3000,6 +3107,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'xidach') await Promise.all([playSqueeze(), playSqueezeDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull(), process.env.OLD_BASE && playRichFull(process.env.OLD_BASE)])
   if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
+  if (!process.env.ONLY || process.env.ONLY === 'caro') await Promise.all([playCaro(), playCaroBot()])
   if (!process.env.ONLY || process.env.ONLY === 'cotuong') await Promise.all([playXiangqi(), playXiangqiBot()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()
