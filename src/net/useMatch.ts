@@ -1,5 +1,6 @@
 // Phòng ghép ngẫu nhiên: không ai quen ai nên phòng tự đếm giờ rồi bắt đầu, tự về phòng chờ, và tự trao quyền khi chủ phòng đi mất.
 import { useEffect, useRef, useState } from 'react'
+import { isCloudCode } from './cloud'
 import { AWAY_MS, isPureBot, type LifeSeat } from './life'
 import { worthMoving, type Matcher } from './match'
 import { sfx } from '../sound'
@@ -12,6 +13,8 @@ export const FULL_MS = 5_000
 /** Hết ván: tự về phòng chờ để đón người mới */
 export const AGAIN_MS = 30_000
 const LOOK_MS = 8_000
+/** Phòng Cloudflare: mỗi lần tìm tính vào hạn mức. Hai người mở phòng cùng lúc gặp nhau ngay mấy lần đầu, càng về sau càng tìm thưa. */
+const LOOK_MAX_MS = 60_000
 const POST_MS = 30_000
 /** Máy điều khiển không phản hồi thì máy khác làm thay */
 const BACKUP_MS = 5_000
@@ -169,12 +172,13 @@ export function useMatch<R extends MatchRoom>(o: {
       // đã giữ ghế bên kia thì sang, dù phòng này vừa có người vào (người đó nhận phòng này)
       if (to && here.current) latest.current.move(to)
     }
-    const first = setTimeout(look, 2000 + Math.random() * 1500)
-    const iv = setInterval(look, LOOK_MS)
-    return () => {
-      clearTimeout(first)
-      clearInterval(iv)
-    }
+    let wait = LOOK_MS
+    let t = setTimeout(function again() {
+      look()
+      t = setTimeout(again, wait)
+      if (isCloudCode(code)) wait = Math.min(LOOK_MAX_MS, wait * 1.5)
+    }, 2000 + Math.random() * 1500)
+    return () => clearTimeout(t)
   }, [alone, match, code, at, myId, myName])
 
   if (!o.on || !o.auto || !room) return null

@@ -2,7 +2,7 @@
 // Cần wrangler dev đang chạy với worker/dev.ts.
 //   node --experimental-strip-types e2e/nap.mjs <cổng>              tạo phòng rồi thử, in ra mã phòng
 //   node --experimental-strip-types e2e/nap.mjs <cổng> <mã phòng>   sau khi khởi động lại máy chủ: ván còn nguyên
-// PAD=6000 thử phòng to không đính kèm được; chạy worker với --var FULL:1 để thử lúc hết hạn mức ghi.
+// PAD=6000 thử phòng to không đính kèm được; chạy worker với --var FULL:1 (và FULL=1 cho bài này) để thử lúc hết hạn mức ghi.
 import { uidOf } from '../src/net/uid.ts'
 
 const [port, old] = process.argv.slice(2)
@@ -27,11 +27,16 @@ function connect(key) {
         waiting.set(++id, r)
         ws.send(JSON.stringify({ ...m, i: id }))
       })
+    const pack = (list) => {
+      const got = list.map(() => new Promise((r) => waiting.set(++id, r)))
+      ws.send(JSON.stringify({ t: 'm', m: list.map((m, k) => ({ ...m, i: id - list.length + 1 + k })) }))
+      return Promise.all(got)
+    }
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hi', key }))
     ws.onerror = () => fail(new Error('không nối được'))
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data)
-      if (m.t === 'hi') done({ ws, ask })
+      if (m.t === 'hi') done({ ws, ask, pack })
       else waiting.get(m.i)?.(m)
     }
   })
@@ -54,11 +59,21 @@ else {
   await A.ask({ t: 'w', w: [[here, { '.sv': 'timestamp' }]] })
   await A.ask({ t: 'bye', p: here, v: null })
   await edit(A, { status: 'playing', g: { n: 0 } })
+  // gói gộp: nhiều tin một lần gửi, mỗi việc vẫn có trả lời riêng; việc phải xuống ổ thì máy chủ dặn nhắc (n: 1)
+  const chat = `gchat/${code}/-a`
+  const [pres, said] = await A.pack([
+    { t: 'w', w: [[here, { '.sv': 'timestamp' }]] },
+    { t: 'w', w: [[chat, { uid: an, by: 'An', text: 'chào', t: { '.sv': 'timestamp' } }], ['chatlimit/' + an, { '.sv': 'timestamp' }]] },
+  ])
+  check(pres.t === 'ok' && !pres.n && said.t === 'ok' && said.n === 1, 'gói gộp hai tin: cả hai được nhận, tin chat được dặn nhắc ghi ổ')
+  A.ws.send('{"t":"f"}')
   const pad = 'ạ'.repeat(Number(process.env.PAD || 0))
   for (let n = 1; n <= 5; n++) await edit(A, { g: { n, pad } })
   if (pad) A.ws.send('{"t":"f"}')
   await sleep(16_000)
   check((await turn(B)) === 5, 'phòng ngủ rồi dậy, ván còn nguyên')
+  // hết hạn mức ghi thì chat không giữ được qua giấc ngủ, chỉ ván chơi giữ được
+  if (!process.env.FULL) check((await B.ask({ t: 'get', p: chat })).v?.text === 'chào', 'phòng ngủ rồi dậy, tin chat còn nguyên')
   await edit(A, { g: { n: 6 } })
   await sleep(500)
   B.ws.close()

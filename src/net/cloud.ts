@@ -59,8 +59,21 @@ export const cloudHosts = (kind: string) => cloudGame(kind) && !fallback && !tur
 
 const PING_MS = 20_000
 const PONG_MS = 10_000
-/** Phòng chỉ ghi xuống ổ khi có tin tới, nên sau nước đi cuối nhắc một lần */
+/** Phòng chỉ ghi xuống ổ khi có tin tới: máy chủ báo còn việc chưa ghi thì ngơi tay chừng này nhắc một lần */
 const NUDGE_MS = 5000
+/** Mỗi lần gửi là một tin tính vào hạn mức, nên tin không gấp đợi chừng này để đi chung với tin khác */
+const LAG_MS = 50
+/** Nét vẽ: vài mảnh liền nhau đi chung một tin */
+const INK_MS = 250
+/** Một gói gộp không quá chừng này ký tự (máy chủ nhận tối đa 200.000) */
+const PACK_MAX = 100_000
+/** Tin này đợi được bao lâu */
+function lagOf(m: { t?: string; w?: [string, unknown][] }): number {
+  if (m.t === 'bye' || m.t === 'off' || m.t === 'f') return LAG_MS
+  if (m.t !== 'w' || !m.w?.length) return 0
+  const all = (names: string[]) => m.w!.every(([p]) => names.includes(split(p)[0]))
+  return all(['gstrokes']) ? INK_MS : all(['presence', 'gpresence', 'seen', 'gseen']) ? LAG_MS : 0
+}
 
 function secret(): string {
   try {
@@ -98,6 +111,8 @@ interface Reply {
   t: 'ok' | 'no' | 'val' | 'gone'
   v?: Node
   r?: string
+  /** máy chủ còn việc chưa ghi xuống ổ */
+  n?: 1
 }
 
 const denied = () => new Error('PERMISSION_DENIED: permission denied')
@@ -122,6 +137,11 @@ export class CloudRoom {
   private ping?: ReturnType<typeof setInterval>
   private pong?: ReturnType<typeof setTimeout>
   private nudge?: ReturnType<typeof setTimeout>
+  /** máy chủ nhận được gói gộp nhiều tin */
+  private packs = false
+  private out: string[] = []
+  private outTimer?: ReturnType<typeof setTimeout>
+  private outAt = Infinity
   private txQueue: Promise<unknown> = Promise.resolve()
 
   constructor(code: string) {
@@ -161,6 +181,9 @@ export class CloudRoom {
     this.ws = null
     clearInterval(this.ping)
     clearTimeout(this.pong)
+    clearTimeout(this.outTimer)
+    this.outAt = Infinity
+    this.out = []
     const waiting = [...this.replies.values()]
     this.replies.clear()
     waiting.forEach((f) => f({ t: 'gone' }))
@@ -185,16 +208,17 @@ export class CloudRoom {
     }, PONG_MS)
   }
 
-  private receive(m: { t: string; i: number; p: string; v: Node; r?: string; now: number; c: [string, Node][] }) {
+  private receive(m: { t: string; i: number; m?: 1; n?: 1; p: string; v: Node; r?: string; now: number; c: [string, Node][] }) {
     if (m.t === 'hi') {
       this.offset = m.now - Date.now()
       this.connected = true
+      this.packs = m.m === 1
       this.tries = 0
       let beats = 0
       this.ping = setInterval(() => {
         this.beat()
-        // 40 giây một tin thật để phòng dọn người đã rớt mạng
-        if (++beats % 2 === 0) this.send({ t: 'f' })
+        // máy chủ bản cũ: 40 giây một tin thật để phòng dọn người đã rớt mạng. Bản mới dọn theo tin “vẫn ở đây” mỗi phút.
+        if (!this.packs && ++beats % 2 === 0) this.send({ t: 'f' })
       }, PING_MS)
       for (const [p, s] of this.subs) {
         s.ready = false
@@ -208,6 +232,7 @@ export class CloudRoom {
       if (m.p && m.r) this.rev = m.r
       this.refresh(m.c.map(([p]) => split(p)))
     } else {
+      if (m.n) this.remind()
       const f = this.replies.get(m.i)
       this.replies.delete(m.i)
       f?.(m as unknown as Reply)
@@ -215,7 +240,37 @@ export class CloudRoom {
   }
 
   private send(x: object) {
-    if (this.connected && this.ws?.readyState === 1) this.ws.send(JSON.stringify(x))
+    if (!this.connected || this.ws?.readyState !== 1) return
+    const text = JSON.stringify(x)
+    if (!this.packs) return this.ws.send(text)
+    this.out.push(text)
+    const lag = lagOf(x)
+    // gấp: gửi ngay khi xong việc đang làm, kéo theo mọi tin đang đợi nên thứ tự không đổi
+    if (!lag) return queueMicrotask(this.flush)
+    const at = Date.now() + lag
+    if (at >= this.outAt) return
+    this.outAt = at
+    clearTimeout(this.outTimer)
+    this.outTimer = setTimeout(this.flush, lag)
+  }
+
+  private flush = () => {
+    clearTimeout(this.outTimer)
+    this.outAt = Infinity
+    const list = this.out
+    this.out = []
+    if (this.ws?.readyState !== 1) return
+    while (list.length) {
+      let n = 1
+      for (let size = list[0].length; n < list.length && n < 50 && size + list[n].length < PACK_MAX; n++) size += list[n].length
+      const part = list.splice(0, n)
+      this.ws.send(n === 1 ? part[0] : `{"t":"m","m":[${part.join()}]}`)
+    }
+  }
+
+  private remind() {
+    clearTimeout(this.nudge)
+    this.nudge = setTimeout(() => this.send({ t: 'f' }), NUDGE_MS)
   }
 
   /** Gửi và đợi trả lời; đứt kết nối thì nhận {t:'gone'} */
@@ -318,8 +373,7 @@ export class CloudRoom {
   private settle(p: Pending, path?: string[]) {
     this.pending = this.pending.filter((x) => x !== p)
     this.refresh(path ? [path] : p.writes.map(([q]) => q))
-    clearTimeout(this.nudge)
-    this.nudge = setTimeout(() => this.send({ t: 'f' }), NUDGE_MS)
+    if (!this.packs) this.remind()
   }
 
   write(w: [string, unknown][]): Promise<void> {
@@ -420,6 +474,7 @@ export class CloudRoom {
     document.removeEventListener('visibilitychange', this.wake)
     clearTimeout(this.retry)
     clearTimeout(this.nudge)
+    this.flush()
     const ws = this.ws
     this.lost()
     ws?.close(1000)

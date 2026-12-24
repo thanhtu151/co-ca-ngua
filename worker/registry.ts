@@ -34,6 +34,9 @@ async function sign(secret: string): Promise<string> {
   return [...h].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** khung 5 phút, số tin, thời gian có người (ms), đông nhất trong phòng */
+export type UseRow = [slot: number, msgs: number, ms: number, most: number]
+
 export class Registry extends DurableObject<Env> {
   private creates = new Map<string, number[]>()
   private asks = new Map<string, number[]>()
@@ -67,18 +70,20 @@ export class Registry extends DurableObject<Env> {
     return { fb: on.includes('fb'), off: on.filter((k) => k.startsWith('off:')).map((k) => k.slice(4)) }
   }
 
-  /** Một phòng vừa báo mức dùng trong một khung 5 phút */
-  used(kind: string, slot: number, msgs: number, ms: number, most: number): void {
+  /** Một phòng báo mức dùng của vài khung 5 phút */
+  usedAll(kind: string, rows: UseRow[]): void {
     let peak = 0
     for (const r of this.ctx.storage.sql.exec<{ info: string }>('SELECT info FROM rooms')) {
       const i = JSON.parse(r.info) as RoomInfo
       if (i.kind === kind) peak += Object.keys(i.people).length
     }
-    this.put(
-      'INSERT INTO usage VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET msgs = msgs + excluded.msgs, ms = ms + excluded.ms, peak = MAX(peak, excluded.peak)',
-      slot, kind, msgs, Math.round(ms), Math.max(peak, most),
-    )
-    this.spend(kind, msgs, Math.round(ms))
+    for (const [slot, msgs, ms, most] of rows)
+      this.put(
+        'INSERT INTO usage VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET msgs = msgs + excluded.msgs, ms = ms + excluded.ms, peak = MAX(peak, excluded.peak)',
+        slot, kind, msgs, Math.round(ms), Math.max(peak, most),
+      )
+    const sum = (i: 1 | 2) => Math.round(rows.reduce((s, r) => s + r[i], 0))
+    this.spend(kind, sum(1), sum(2))
   }
 
   /** Cộng dồn theo kỳ hoá đơn, rồi xem đã chạm ngưỡng tự tắt chưa */
