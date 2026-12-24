@@ -12,8 +12,9 @@ import { KING, SETTLE_MS, lineup, matchOf, winnerOf, type CLAction, type CLState
 import { flat, overlay } from './paint'
 import type { Court3D, View } from './scene3d'
 import { flatLane, type Actor, type Ball, type FunView, type Stage } from './stage'
-import { Brain, Pilot, bound, boundZ, gap, jumpZ, predictAt, reachOf, type ArenaEv, type Ctx, type MoveMsg } from './sim'
-import { FULL_POWER, FUN, HALF, LONG2, SEATS, SERVE_MS, SHORT, SHOT, Sim, along, boxZ, finished, sideOf, spawnAt, spawnX, wideOf, type Ev, type Fun, type World } from './world'
+import { Coach, Walker, spotOf, sweetIn, type Go } from './assist'
+import { Brain, Pilot, gap, jumpZ, predictAt, reachOf, type ArenaEv, type Ctx, type MoveMsg } from './sim'
+import { FULL_POWER, FUN, HALF, LONG2, SEATS, SERVE_MS, SERVE_WAIT, SHORT, SHOT, Sim, along, boxZ, finished, sideOf, spawnAt, spawnX, wideOf, type Ev, type Fun, type World } from './world'
 import './caulong.css'
 
 export type CauLongBoardProps = BoardProps<CLState, CLAction> & {
@@ -45,6 +46,16 @@ const ABSENT_MS = 3_000
 type Mode = 'mat' | 'vai' | 'rong' | '2d'
 const MODES: [Mode, string][] = [['vai', 'Sau lưng'], ['mat', 'Góc nhìn thứ nhất'], ['rong', 'Toàn sân'], ['2d', 'Vẽ phẳng']]
 const MODE_KEY = 'ccn_cau_view'
+const AUTO_KEY = 'ccn_cau_tuchay'
+/** Vuốt trên nút đánh: đi quá chừng này (px) là chọn góc, chờ tối đa chừng này rồi đánh thẳng */
+const SWIPE_PX = 14
+const SWIPE_MS = 150
+/** Cầu đập tới nhanh thì không chờ lâu được */
+const SWIPE_FAST_MS = 80
+/** Hết giờ chờ mà ngón tay đã nhích chừng này thì vẫn tính là đang vuốt */
+const SWIPE_MIN = 5
+/** Vòng quanh nút đánh khép dần trong chừng này trước khi cầu vào đúng tâm vợt */
+const RING_MS = 700
 /** Người chơi chưa chọn thì máy quá yếu tự về sân phẳng, nhớ tới khi tải lại trang */
 let tired = false
 const isWeak = () => {
@@ -55,8 +66,8 @@ const isWeak = () => {
 const viewOf = (mode: Mode, real: boolean, me: number): View | '2d' => (mode === '2d' || mode === 'rong' ? mode : real && me >= 0 ? (mode === 'mat' ? 'mat' : 'lung') : 'vai')
 /** Nhìn từ sau lưng hoặc từ mắt mình thì phím lên là chạy về phía lưới */
 const ahead = (v: View | '2d') => v === 'mat' || v === 'lung'
-/** Đứng yên mà cầu rơi gần chừng này thì tự nhích chân tới */
-const NUDGE = 1.3
+/** Người chơi bật tự chạy đón cầu và chủ phòng có cho dùng */
+const helped = (c: { s: CLState; auto: boolean }) => c.auto && !!c.s.real && !c.s.hand
 function firstMode(): Mode {
   if (!webglAvailable()) return '2d'
   const saved = getItem(MODE_KEY)
@@ -79,6 +90,8 @@ interface Live {
   moves: Map<number, MoveMsg>
   pilots: Map<number, Pilot>
   brains: Map<number, Brain>
+  walker: Walker
+  coach: Coach
   shown: Map<number, { x: number; z: number; run: number; sw: number; high: boolean }>
   heard: Set<string>
   born: number // lúc mở trận trên máy này
@@ -104,19 +117,27 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   const live = useRef<Live | null>(null)
   const held = useRef<Act[]>([])
   const pad = useRef({ x: 0, y: 0 })
+  const swipe = useRef({ z: 0, until: 0 }) // góc vừa vuốt trên nút đánh
+  const acts = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const glHost = useRef<HTMLDivElement>(null)
   const court = useRef<Court3D | null>(null)
   const [mode, setMode] = useState<Mode>(firstMode)
+  const [auto, setAuto] = useState(() => getItem(AUTO_KEY) !== '0')
+  const flipAuto = useCallback(() => {
+    const on = getItem(AUTO_KEY) !== '0'
+    setItem(AUTO_KEY, on ? '0' : '1')
+    setAuto(!on)
+  }, [])
   const away = useRef(new Map<number, number>()) // ghế mất kết nối từ lúc nào
   const [ready, setReady] = useState('') // trận nào đã mở đường tin
   const names = useRef<string[]>([])
 
   // giá trị mới nhất cho vòng lặp, để vòng lặp không phải dựng lại mỗi lần React vẽ
-  const cur = useRef({ s, me, mySeat, driver, playing, mode })
+  const cur = useRef({ s, me, mySeat, driver, playing, mode, auto })
   useEffect(() => {
-    cur.current = { s, me, mySeat, driver, playing, mode }
+    cur.current = { s, me, mySeat, driver, playing, mode, auto }
     names.current = seats.map((x) => x?.name || '')
   })
   useEffect(() => {
@@ -130,7 +151,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     const net = arena(s.rid)
     const t = getNow() - s.t0
     const L: Live = {
-      rid: s.rid, net, sim: new Sim(matchOf(cur.current.s)), evs: [], funs: [], seen: new Map(), fanAt: new Map(), moves: new Map(), pilots: new Map(), brains: new Map(), shown: new Map(), heard: new Set(),
+      rid: s.rid, net, sim: new Sim(matchOf(cur.current.s)), evs: [], funs: [], seen: new Map(), fanAt: new Map(), moves: new Map(), pilots: new Map(), brains: new Map(), walker: new Walker(), coach: new Coach(), shown: new Map(), heard: new Set(),
       born: t, simT: Math.max(0, t), shake: 0, trail: [], lag: 0, flying: '', endedAt: 0,
     }
     live.current = L
@@ -180,38 +201,27 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     [where],
   )
 
-  /** Hướng đang bấm theo màn hình (x sang phải, y lên trên) đổi ra hướng trên sân */
-  const wish = useCallback((): { x: number; z: number } => {
+  /** Hướng theo màn hình (x sang phải, y lên trên) đổi ra hướng trên sân */
+  const onCourt = useCallback((x: number, y: number): Go => {
     const { s, me, mode } = cur.current
-    const on = (a: Act) => Number(held.current.includes(a))
-    const x = pad.current.x || on('right') - on('left')
-    const y = pad.current.y || on('up') - on('down')
-    if (!s.real) return { x, z: 0 }
     if (!ahead(viewOf(mode, true, me))) return { x, z: -y }
     const f = -sideOf(s.team[me])
     return { x: f * y, z: f * x }
   }, [])
 
-  /** Chỗ nên đứng để đón cầu đang bay sang; đánh đôi mà đồng đội gần hơn thì nhường */
+  /** Hướng đang bấm bằng phím hoặc cần chạy */
+  const wish = useCallback((): { x: number; z: number } => {
+    const { s } = cur.current
+    const on = (a: Act) => Number(held.current.includes(a))
+    const x = pad.current.x || on('right') - on('left')
+    const y = pad.current.y || on('up') - on('down')
+    return s.real ? onCourt(x, y) : { x, z: 0 }
+  }, [onCourt])
+
   const spotFor = useCallback(
-    (L: Live, w: World, p: number, t: number): { x: number; z: number } | null => {
-      const m = L.sim.m
+    (L: Live, w: World, p: number, t: number): Go | null => {
       const pilot = L.pilots.get(p)
-      const f = pilot?.incoming(m, w, t)
-      if (!m.real || !f) return null
-      const side = sideOf(m.team[p])
-      let ms = f.path.ms
-      while (ms > 0 && along(f.path, ms).y < 1.45) ms -= 24
-      const c = along(f.path, Math.max(ms, t - f.t0))
-      const to = { x: bound(m, p, c.x + side * 0.35), z: boundZ(c.z) }
-      if (w.n > 1) {
-        const far = (q: number) => {
-          const at = where(L, w, q, t)
-          return Math.hypot(at.x - to.x, at.z - to.z)
-        }
-        if (m.players.some((q) => q !== p && m.team[q] === m.team[p] && far(q) + 0.3 < far(p))) return null
-      }
-      return to
+      return pilot ? spotOf(L.sim.m, w, pilot, t, (q) => where(L, w, q, t)) : null
     },
     [where],
   )
@@ -223,6 +233,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       const { s, me, driver, playing } = cur.current
       if (!L || L.rid !== s.rid || !playing) return
       const end = at - s.t0
+      const s0 = L.sim.m
       let guard = 0
       while (L.simT < end && guard++ < 400) {
         const dt = Math.min(STEP, end - L.simT)
@@ -242,17 +253,12 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
           let pilot = L.pilots.get(p)
           if (!pilot) L.pilots.set(p, (pilot = new Pilot(p, where(L, ctx.world(), p, t).x, ctx.world().k, where(L, ctx.world(), p, t).z)))
           if (p === me) {
-            const go = wish()
-            pilot.aim = go.z
-            const spot = go.x || go.z ? null : spotFor(L, ctx.world(), p, t)
-            if (spot) {
-              // không bấm gì mà cầu tới gần thì tự nhích chân cho vừa tầm
-              const [dx, dz] = [spot.x - pilot.x, spot.z - pilot.lane]
-              if (Math.hypot(dx, dz) < NUDGE) {
-                go.x = Math.abs(dx) < 0.1 ? 0 : dx
-                go.z = Math.abs(dz) < 0.1 ? 0 : dz
-              }
-            }
+            const key = wish()
+            const world = ctx.world()
+            const spot = spotFor(L, world, p, t)
+            pilot.aim = key.z || (swipe.current.until > at ? swipe.current.z : 0)
+            const go = L.walker.step(s0, world, pilot, t, key, spot, helped(cur.current))
+            L.coach.watch(s0, world, pilot, t, spot)
             pilot.step(ctx, t, dt, go.x, Math.random, go.z)
           }
           else {
@@ -312,6 +318,8 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     if (!here) return
     let busy = 0
     const down = (e: KeyboardEvent) => {
+      const { s: st, me: seat, playing: on } = cur.current
+      if (e.code === 'KeyR' && st.real && !st.hand && on && seat >= 0 && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) return flipAuto()
       const a = (cur.current.s.real ? KEYS4 : KEYS)[e.code]
       if (!a || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
       // hết buổi thì trả phím lại cho trang, trừ lúc tay còn đang bấm dở; nút đang được chọn thì để phím cách bấm nút đó
@@ -340,7 +348,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', off)
     }
-  }, [me, here, act])
+  }, [me, here, act, flipAuto])
 
   // ---- nút trên điện thoại: miết ngón tay giữa hai nửa để đổi hướng
   const padEl = useRef<HTMLDivElement>(null)
@@ -360,6 +368,18 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
     pad.current = { x: 0, y: 0 }
     if (padEl.current) Object.assign(padEl.current.dataset, { go: '0', up: '0' })
   }
+  /** Luật sân thật: chờ xem ngón tay có vuốt không rồi mới đánh, để kịp chọn góc */
+  const press = useRef<{ a: Act; id: number; x: number; y: number; dx: number; dy: number; timer: number } | null>(null)
+  const fire = () => {
+    const p = press.current
+    if (!p) return
+    press.current = null
+    clearTimeout(p.timer)
+    const { z } = onCourt(p.dx, p.dy)
+    if (Math.abs(z) >= SWIPE_MIN && Math.abs(z) >= Math.hypot(p.dx, p.dy) * 0.6) swipe.current = { z: Math.sign(z), until: getNow() + 260 }
+    act(p.a)
+  }
+  useEffect(() => () => clearTimeout(press.current?.timer), [])
   const button = (a: Act, cls: string, label: string, sub: string) => (
     <button
       type="button"
@@ -367,8 +387,21 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
-        act(a)
+        if (!s.real || a === 'jump') return act(a)
+        fire() // ngón trước còn chờ thì đánh luôn
+        const shot = live.current?.sim.at(getNow() - s.t0).flight?.e.c
+        const wait = shot === SHOT.smash || shot === SHOT.fire ? SWIPE_FAST_MS : SWIPE_MS
+        press.current = { a, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, timer: window.setTimeout(fire, wait) }
       }}
+      onPointerMove={(e) => {
+        const p = press.current
+        if (!p || p.id !== e.pointerId) return
+        p.dx = e.clientX - p.x
+        p.dy = p.y - e.clientY
+        if (Math.hypot(p.dx, p.dy) >= SWIPE_PX) fire()
+      }}
+      onPointerUp={(e) => press.current?.id === e.pointerId && fire()}
+      onPointerCancel={(e) => press.current?.id === e.pointerId && fire()}
       onContextMenu={(e) => e.preventDefault()}
     >
       {label}
@@ -435,7 +468,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
       simulate(at)
       const cv = canvas.current
       const L = live.current
-      const { s, me, mySeat, mode } = cur.current
+      const { s, me, mySeat, mode, playing } = cur.current
       if (!cv || !L || L.rid !== s.rid) return
       const px = Math.round(cv.clientWidth * Math.min(2, window.devicePixelRatio || 1))
       if (!px) return
@@ -584,7 +617,16 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         const [dx, dz] = [spot.x - mine.x, spot.z - mine.lane]
         const q = ahead(view) ? -sideOf(s.team[me]) : 0
         const c = along(f.path, t - f.t0)
-        guide = { at: view === 'lung' ? -2.1 : 0, x: q ? q * dz : dx, y: q ? q * dx : -dz, hit: c.x * sideOf(s.team[me]) > 0.03 && gap(m, me, mine.x, mine.z(t), c, c.z - mine.lane) < reachOf(m) - 0.1 }
+        const near = helped(cur.current) || Math.hypot(dx, dz) < 0.5
+        const wait = sweetIn(m, w, me, near ? spot.x : mine.x, near ? spot.z : mine.lane, t)
+        guide = { at: view === 'lung' ? -2.1 : 0, x: q ? q * dz : dx, y: q ? q * dx : -dz, hit: c.x * sideOf(s.team[me]) > 0.03 && gap(m, me, mine.x, mine.z(t), c, c.z - mine.lane) < reachOf(m) - 0.1, ring: wait < 0 || wait > RING_MS ? -1 : wait / RING_MS }
+      }
+      // nút đánh sáng khi đánh được, vòng quanh nút khép dần tới đúng nhịp
+      const bt = acts.current
+      if (bt) {
+        const go = s.real && playing && ((!w.n && w.server === me && t >= w.start + SERVE_WAIT) || guide?.hit)
+        bt.dataset.hit = go ? '1' : '0'
+        bt.style.setProperty('--ring', String(guide && guide.ring >= 0 ? guide.ring : 2))
       }
       let box: Stage['box'] = null
       if (s.real && playing && !w.n) {
@@ -593,7 +635,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
         box = { x: [Math.min(a, b), Math.max(a, b)], z: [Math.min(0, z), Math.max(0, z)] }
       }
       const stage: Stage = {
-        real: !!s.real, wide: s.real ? wideOf(m) : 0, box, guide,
+        real: !!s.real, wide: s.real ? wideOf(m) : 0, box, guide, map: view === 'mat',
         pt, dt, small, calm, shake: L.shake, mySide: me >= 0 ? sideOf(s.team[me]) : 0, actors, fans, ball, trail: L.trail, funs, winner,
         net: f && stuck >= 0 && stuck < 700 ? Math.sin(stuck / 45) * 0.14 * (1 - stuck / 700) * Math.sign(f.e.u) : 0,
         mark: f && !w.done && f.path.net < 0 ? { x: f.path.land, z: f.path.side, color: TEAM_COLORS[s.team[f.e.s]] } : null,
@@ -677,7 +719,9 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   else if (w.done) {
     title = w.over >= 0 ? `🏆 ${teamName(w.done.team)} thắng!` : `${teamName(w.done.team)} được điểm!`
     sub = w.done.why === 'in' ? 'Cầu chạm sân' : w.done.why === 'serve' ? 'Giao cầu sai ô' : w.done.why === 'out' ? 'Cầu ra ngoài' : 'Cầu mắc lưới'
-    if (w.n >= 8) sub += `, pha cầu ${w.n} cú`
+    const tip = L && me >= 0 ? L.coach.tip(L.sim.m, w, me, ahead(viewOf(mode, !!s.real, me))) : ''
+    if (tip) sub = tip
+    else if (w.n >= 8) sub += `, pha cầu ${w.n} cú`
   } else if (started && !w.n && w.boost >= 0 && el - w.start < 1_300) title = `📣 Khán giả tiếp lực ${teamName(w.boost)}!`
   else if (started && !w.n && (near[0] || near[1]) && el - w.start < 1_800) title = 'Điểm quyết định!'
 
@@ -691,12 +735,14 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
   } else if (me >= 0) {
     if (over) hint = win === myTeam ? 'Tay vợt số một xóm là đây!' : 'Tiếc quá, ván sau gỡ nhé!'
     else if (el < 0) hint = s.real ? (ahead(viewOf(mode, true, me)) ? 'Đối thủ ở bên kia lưới. Chạy theo mũi tên, thấy chữ Đánh! thì vung vợt.' : `Sân của bạn ở bên ${myTeam ? 'phải' : 'trái'}. Chạy theo mũi tên, thấy Đánh! thì vung vợt.`) : `Sân của bạn ở bên ${myTeam ? 'phải' : 'trái'}. Chạy tới vòng tròn, chờ cầu vào tầm vợt rồi đánh.`
-    else if (!w.n && w.server === me) hint = `Bạn giao cầu${s.real ? ' chéo sang ô vàng' : ''}: Mạnh để giao sâu, Nhẹ để giao ngắn (tự giao sau ${Math.max(0, Math.ceil((w.start + SERVE_MS - el) / 1000))} giây).`
+    else if (!w.n && w.server === me) hint = `${s.real ? `Điểm ${score[myTeam] % 2 ? 'lẻ nên giao từ ô trái' : 'chẵn nên giao từ ô phải'}, chéo vào ô vàng.` : 'Bạn giao cầu.'} Mạnh là sâu, Nhẹ là ngắn (còn ${Math.max(0, Math.ceil((w.start + SERVE_MS - el) / 1000))} giây).`
     else if (s.real && !w.n && w.receiver === me) hint = 'Đối thủ giao chéo sang ô của bạn. Đứng trong ô chờ cầu.'
+    else if (s.real && !w.n && w.k > 0 && s.team[w.server] === myTeam && L?.sim.rallies[w.k - 1]?.server === w.server) hint = 'Đội mình ghi điểm khi đang giao nên hai người đổi ô.'
     else if (s.real && w.n === 1 && w.flight && s.team[w.flight.e.s] !== myTeam && w.receiver !== me) hint = 'Cú giao này đồng đội bạn phải đỡ.'
     else if (w.power[me] >= FULL_POWER) hint = 'Đầy lực rồi! Nhảy lên đánh Mạnh để đập lửa.'
     else if (w.flight && !w.done && s.team[w.flight.e.s] !== myTeam && (Math.abs(w.flight.path.land) > HALF - 0.3 || (s.real && Math.abs(w.flight.path.side) > wideOf(L!.sim.m) - 0.2))) hint = 'Cầu bay sát vạch, ra ngoài thì cứ để rơi!'
-    else if (s.real) hint = 'Giữ hướng trái, phải lúc đánh để lái cầu. Nhảy rồi đánh Mạnh là đập cầu.'
+    else if (s.real && helped({ s, auto })) hint = 'Nhân vật tự chạy. Báo sáng thì đánh, giữ hướng ngang hoặc vuốt trên nút để chọn góc.'
+    else if (s.real) hint = 'Giữ hướng ngang lúc đánh để lái cầu. Nhảy rồi đánh Mạnh là đập cầu.'
     else hint = 'Nhảy rồi đánh Mạnh là đập cầu. Đối thủ đứng xa lưới thì đánh Nhẹ để bỏ nhỏ.'
   }
 
@@ -792,8 +838,22 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
             🎥 {MODES.find((m) => m[0] === mode)![1]}
           </button>
         )}
+        {me >= 0 && playing && s.real && !s.hand && (
+          <button
+            type="button"
+            className="cl-view cl-auto"
+            aria-pressed={auto}
+            title="Nhân vật tự chạy tới chỗ đón cầu (phím R)"
+            onClick={(e) => {
+              flipAuto()
+              e.currentTarget.blur()
+            }}
+          >
+            🏃 Tự chạy: {auto ? 'bật' : 'tắt'}
+          </button>
+        )}
         {title && (
-          <div key={title} className={`cl-title ${count > 0 && count <= 3 ? 'cl-count' : ''}`} role="status">
+          <div key={title} className={`cl-title ${count > 0 && count <= 3 ? 'cl-count' : over ? '' : 'cl-low'}`} role="status">
             {title}
             {sub && <small>{sub}</small>}
           </div>
@@ -829,7 +889,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
             <>
               {s.real ? (
                 <p className="cl-kbd">
-                  <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> hoặc <kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> <kbd>S</kbd> chạy theo hướng nhìn. <kbd>Phím cách</kbd> hoặc <kbd>J</kbd> đánh mạnh, <kbd>C</kbd> hoặc <kbd>K</kbd> đánh nhẹ, <kbd>X</kbd> hoặc <kbd>L</kbd> nhảy.
+                  <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> hoặc <kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> <kbd>S</kbd> chạy theo hướng nhìn. <kbd>Phím cách</kbd> hoặc <kbd>J</kbd> đánh mạnh, <kbd>C</kbd> hoặc <kbd>K</kbd> đánh nhẹ, <kbd>X</kbd> hoặc <kbd>L</kbd> nhảy{s.hand ? '' : <>, <kbd>R</kbd> bật tắt tự chạy</>}.
                 </p>
               ) : <p className="cl-kbd">
                 <kbd>←</kbd> <kbd>→</kbd> chạy, <kbd>↑</kbd> nhảy (hoặc <kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd>). <kbd>Phím cách</kbd> hoặc <kbd>J</kbd> đánh mạnh, <kbd>C</kbd> hoặc <kbd>K</kbd> đánh nhẹ. Chuột trái, chuột phải cũng được.
@@ -859,7 +919,7 @@ export function CauLongBoard({ state: s, seats, mySeat, now, getNow, driver, abs
                     </>
                   )}
                 </div>
-                <div className="cl-acts">
+                <div className="cl-acts" ref={acts}>
                   {button('jump', 'cl-jump', 'Nhảy', '')}
                   {button('soft', 'cl-soft', 'Nhẹ', 'bỏ nhỏ')}
                   {button('strong', 'cl-strong', 'Mạnh', 'sâu, đập')}

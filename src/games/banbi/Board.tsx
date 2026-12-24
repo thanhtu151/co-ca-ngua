@@ -1,4 +1,5 @@
 // Giao diện "Bắn Bi": kéo lùi trên sân rồi thả như giàn thun; mọi máy tự chiếu lại đường lăn từ cùng một cú bắn.
+import { SeatHead } from '../../look/Head'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { BoardProps } from '../types'
 import type { GSignal } from '../../net/groom'
@@ -506,6 +507,7 @@ export function BanBiBoard({ state: s, seats, mySeat, now, getNow, driver, absen
         {[...s.order].sort((a, b) => a - b).map((p) => (
           <div key={p} className={`bi-who ${p === s.cur && !over && !rolling ? 'bi-on' : ''}`} style={{ '--sc': COLORS[p] } as CSSProperties}>
             <Boss seat={p} />
+            <SeatHead seat={p} accent={COLORS[p]} size={28} />
             <b>{name(p)}</b>
             {s.bets[p] > 0 && <span title={s.bets[p] === HIT ? 'Đoán trúng' : 'Đoán trượt'}>{s.bets[p] === HIT ? '🎯' : '💨'}</span>}
             <strong key={pts[p]}>{pts[p]}</strong>

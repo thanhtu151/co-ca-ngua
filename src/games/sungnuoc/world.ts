@@ -4,7 +4,7 @@
 // tự dựng từ tin di chuyển (sim.ts); máy của người bị bắn quyết định mình ướt bao nhiêu.
 // Sự kiện tới trễ hay sai thứ tự thì mọi máy vẫn ra cùng một điểm số.
 // Mọi mốc thời gian là ms tính từ lúc trận bắt đầu.
-import { H, SPAWNS, SPOTS, W, type Pt } from './map'
+import { H, W, type Field, type Pt } from './map'
 
 export const SEATS = 8
 export const DOWN_MS = 3_000 // ướt sũng thì về thay áo chừng này
@@ -83,6 +83,7 @@ export interface Match {
   team: number[]
   dur: number
   rid: string
+  map: Field
 }
 
 export const foes = (m: Match, a: number, b: number) => a !== b && (m.team[a] < 0 || m.team[a] !== m.team[b])
@@ -110,7 +111,7 @@ function fresh(m: Match): World {
   })
   return {
     score: z(), downs: z(), bornAt: Array(SEATS).fill(LONG_AGO), spawn, diedAt: Array.from({ length: SEATS }, () => ({ x: W / 2, y: H / 2 })),
-    balloons: Array(SEATS).fill(1), coat: Array(SEATS).fill(LONG_AGO), taken: SPOTS.map((_, i) => ({ n: 0, at: 2_000 + i * 400 })), crown: -1,
+    balloons: Array(SEATS).fill(1), coat: Array(SEATS).fill(LONG_AGO), taken: m.map.spots.map((_, i) => ({ n: 0, at: 2_000 + i * 400 })), crown: -1,
     grudge: Array(SEATS).fill(-1), streak: z(), mood: Array.from({ length: SEATS }, () => ({ i: 0, t: LONG_AGO })), shots: [], fx: [],
   }
 }
@@ -175,7 +176,7 @@ export class Sim {
       w.score[by] += pts
       w.downs[s]++
       w.bornAt[s] = t + DOWN_MS
-      w.spawn[s] = clamp(Math.round(e.i ?? 0), 0, SPAWNS.length - 1)
+      w.spawn[s] = clamp(Math.round(e.i ?? 0), 0, m.map.spawns.length - 1)
       w.diedAt[s] = { x, y }
       w.balloons[s] = Math.max(1, w.balloons[s])
       w.coat[s] = LONG_AGO
@@ -190,7 +191,7 @@ export class Sim {
       else w.balloons[s]++
       spot.n++
       spot.at = t + ITEM_MS
-      w.fx.push({ id: e.id, t, type: 'pick', s, to: s, ...SPOTS[e.i!], pts: 0, item: kind })
+      w.fx.push({ id: e.id, t, type: 'pick', s, to: s, ...m.map.spots[e.i!], pts: 0, item: kind })
     } else if (e.e === 'q' && w.balloons[s] > 0) {
       const dx = (e.u ?? x) - x
       const dy = (e.v ?? y) - y

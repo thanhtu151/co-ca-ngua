@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { SeatHead } from '../../look/Head'
 import type { BoardProps } from '../types'
 import {
   CAPTURE_SLOW, QUAN_VALUE, SEAT_NAMES, cellCount, isQuanCell, mySide, ownerOf, rank, stepMs, traceMove,
   type Dir, type OQAction, type OQFrame, type OQState,
 } from './engine'
+import { HOUSES, SHARE, compareMatch, houseCount, isBroke, sellable, soldBy } from './houses'
 import './oanquan.css'
 
 const OQ_SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1']
@@ -119,7 +121,11 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
   const quan = frame ? frame.quan : s.quan
   const flashing = new Set(anim ? anim.caps : (s.last?.seq === s.seq ? s.last.captures : []))
   const myTurn = !s.over && mySeat >= 0 && s.turn === mySeat && !anim
-  const canPick = (i: number) => myTurn && !isQuanCell(i) && ownerOf(s, i) === mySeat && s.stones[i] > 0
+  const m = s.match
+  const phase = m?.phase ?? 'play'
+  const sale = m && phase === 'sell' ? m.sales[0] : null
+  const canSell = (i: number) => myTurn && !!m && !!sale && sellable(m, s.sides, mySeat).includes(i)
+  const canPick = (i: number) => myTurn && phase === 'play' && !isQuanCell(i) && ownerOf(s, i) === mySeat && s.stones[i] > 0
   const selCell = sel !== null && canPick(sel) ? sel : null
 
   const go = (dir: Dir) => {
@@ -137,11 +143,20 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
     (_m, pre: string, nm: string) => { const i = SEAT_NAMES.indexOf(nm); return pre + (s.players.includes(i) ? nameOf(i) : nm) })
 
   let status: string
-  if (s.over && ranking) {
+  if (s.over && ranking && m) {
+    const top = ranking.filter((x) => compareMatch(s, x, ranking[0]) === 0)
+    const broke = ranking.filter((x) => isBroke(s, x))
+    status = top.length > 1 ? `Hòa! ${top.map(nameOf).join(', ')} ngang nhau.`
+      : `${nameOf(ranking[0])} thắng cả trận!${broke.length ? ` ${broke.map(nameOf).join(', ')} bán 3 nhà, thua hẳn.` : ''}`
+  } else if (s.over && ranking) {
     const best = s.scores[ranking[0]]
     const top = ranking.filter((x) => s.scores[x] === best)
     status = top.length > 1 ? `Hòa! ${top.map(nameOf).join(', ')} cùng ${best} điểm.` : `${nameOf(ranking[0])} thắng với ${best} điểm!`
   } else if (anim) status = `${nameOf(s.last?.seat ?? 0)} đang rải quân…`
+  else if (sale) {
+    const what = sale.pawn ? 'cầm tạm 1 nhà' : `bán ${sale.n} nhà`
+    status = myTurn ? `Bạn thiếu quân: chạm vào nhà muốn ${sale.pawn ? 'cầm tạm' : 'bán'} cho ${nameOf(sale.to)}${sale.n > 1 ? ` (còn ${sale.n})` : ''}.` : `${nameOf(sale.seat)} thiếu quân, đang chọn để ${what} cho ${nameOf(sale.to)}.`
+  } else if (phase === 'ready') status = `Hết ván ${m!.round}. Chờ vào ván ${m!.round + 1}.`
   else if (myTurn) status = selCell === null ? 'Đến lượt bạn: chọn một ô dân có quân.' : 'Chọn hướng rải: trái hoặc phải.'
   else status = `Đến lượt ${nameOf(s.turn)}.`
 
@@ -150,20 +165,28 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
   const vb = `${-pad} ${-pad} ${geo.w + pad * 2} ${geo.h + pad * 2}`
   const half = U / 2 - 4
 
+  const homes = (p: number) => (shown.match ? houseCount(s.sides, shown.match.keep, p) : HOUSES)
+  const deedText = (d: NonNullable<typeof m>['deeds'][number]) =>
+    d.kind === 'back' ? `${nameOf(d.seat)} chuộc lại 1 nhà từ ${nameOf(d.to)}`
+      : d.kind === 'pawn' ? `${nameOf(d.seat)} cầm 1 nhà cho ${nameOf(d.to)} trong ván sau`
+        : `${nameOf(d.seat)} bán 1 nhà cho ${nameOf(d.to)}`
+
   return (
     <div className={`oq-wrap oq-${s.mode}`}>
       <div className="oq-scores">
         {s.players.map((p) => (
           <div key={p} className={`oq-chip${!shown.over && shown.turn === p ? ' oq-active' : ''}${p === mySeat ? ' oq-me' : ''}`}
             style={{ ['--c' as string]: OQ_SEAT_COLORS[p] }}>
-            <span className="oq-dot" />
+            <SeatHead seat={p} accent={OQ_SEAT_COLORS[p]} size={26} none={<span className="oq-dot" />} />
             <span className="oq-name">{nameOf(p)}{seats[p]?.bot ? ' 🤖' : ''}</span>
             <b className="oq-pts">{shown.scores[p]}</b>
+            {m && <span className="oq-homes" title="Số nhà đang có">🏠 {homes(p)}</span>}
             {shown.capQuan[p] > 0 && <span className="oq-q" title="Số quan đã ăn">{shown.capQuan[p]} quan</span>}
           </div>
         ))}
       </div>
 
+      {m && <div className="oq-round">Ván {m.round}/{m.max}</div>}
       <div className={`oq-status${myTurn ? ' oq-mine' : ''}${s.over ? ' oq-over' : ''}`} role="status">{status}</div>
 
       <div className="oq-board-box">
@@ -221,7 +244,10 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
           {geo.cells.map((g, i) => {
             const owner = ownerOf(s, i)
             const tint = owner >= 0 ? OQ_SEAT_COLORS[owner] : null
-            const pick = canPick(i)
+            const sell = canSell(i)
+            const pick = canPick(i) || sell
+            const buyer = shown.match && shown.match.keep[i] >= 0 ? shown.match.keep[i] : -1
+            const lender = shown.match && shown.match.pawn[i] >= 0 ? shown.match.pawn[i] : -1
             const isSel = selCell === i
             const isHand = frame?.hand === i
             const cls = ['oq-cell', g.quan ? 'oq-cell-quan' : '', pick ? 'oq-pickable' : '', isSel ? 'oq-sel' : '',
@@ -230,10 +256,10 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
             const hasQuan = quan[i] > 0
             const maxR = g.quan ? U * 0.36 : half - 7
             const pebbles = pebbleSpots(i, cnt, hasQuan, maxR)
-            const onClick = pick ? () => setSel(isSel ? null : i) : undefined
+            const onClick = sell ? () => onAction({ sell: i }) : pick ? () => setSel(isSel ? null : i) : undefined
             return (
               <g key={i} className={cls} onClick={onClick}
-                role={pick ? 'button' : undefined} aria-label={pick ? `Ô ${(i % 6)} có ${cnt} quân` : undefined}>
+                role={pick ? 'button' : undefined} aria-label={sell ? `${sale?.pawn ? 'Cầm' : 'Bán'} nhà ${i % 6}` : pick ? `Ô ${(i % 6)} có ${cnt} quân` : undefined}>
                 {g.path ? (
                   <path d={g.path} className="oq-hole" />
                 ) : g.quan ? (
@@ -244,6 +270,14 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
                 {tint && !g.quan && (
                   <rect x={g.x - half} y={g.y - half} width={half * 2} height={half * 2} rx={14} fill={tint} className="oq-tint" />
                 )}
+                {(buyer >= 0 || lender >= 0) && (
+                  <g className="oq-home" transform={`translate(${g.x - half + 12} ${g.y - half + 11})`}>
+                    <title>{buyer >= 0 ? `Nhà đã bán cho ${nameOf(buyer)}` : `Nhà đang cầm cho ${nameOf(lender)}`}</title>
+                    <path d="M -10 0 L 0 -10 L 10 0 H 7 V 9 H -7 V 0 Z" fill={buyer >= 0 ? OQ_SEAT_COLORS[buyer] : '#fff7e6'} />
+                    {buyer < 0 && <path d="M 0 -10 L 10 0 H 7 V 9 H 0 Z" fill={OQ_SEAT_COLORS[lender]} />}
+                  </g>
+                )}
+                {sell && <text x={g.x} y={g.y + 4} dominantBaseline="central" className="oq-sellmark">{sale?.pawn ? 'Cầm' : 'Bán'}</text>}
                 {hasQuan && (
                   <g className="oq-quan">
                     <ellipse cx={g.x} cy={g.y + 3} rx={15} ry={13} fill="rgba(0,0,0,.18)" />
@@ -294,7 +328,27 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
         </svg>
       </div>
 
-      {myTurn && (
+      {m && !anim && (phase !== 'play' || s.over) && (
+        <div className="oq-settle">
+          <b>Kết quả ván {m.round}</b>
+          <ul>
+            {[...s.players].sort((a, b) => s.scores[b] - s.scores[a]).map((p) => (
+              <li key={p}>
+                <span className="oq-dot" style={{ background: OQ_SEAT_COLORS[p] }} />
+                <span className="oq-name">{nameOf(p)}</span>
+                <b>{s.scores[p]} điểm</b>
+                <small>{s.scores[p] < SHARE ? `thiếu ${SHARE - s.scores[p]}` : `đủ ${SHARE}`} · đã bán {soldBy(s.sides, m.keep, p)} nhà</small>
+              </li>
+            ))}
+          </ul>
+          {m.deeds.map((d, i) => <p key={i}>{deedText(d)}</p>)}
+          {phase === 'ready' && !s.over && mySeat >= 0 && s.players.includes(mySeat) && (
+            <button className="btn primary" onClick={() => onAction({ next: true })}>Vào ván {m.round + 1}</button>
+          )}
+        </div>
+      )}
+
+      {myTurn && phase === 'play' && (
         <div className="oq-controls">
           <button className="btn oq-dirbtn" disabled={selCell === null} onClick={() => go(-1)}>◀ Rải sang trái</button>
           <button className="btn oq-dirbtn" disabled={selCell === null} onClick={() => go(1)}>Rải sang phải ▶</button>
@@ -306,7 +360,7 @@ export function OanQuanBoard({ state, seats, mySeat, onAction }: BoardProps<OQSt
           {shown.log.slice(-3).map((l, i) => <li key={shown.seq + ':' + i}>{prettyLog(l)}</li>)}
         </ul>
       )}
-      <p className="oq-help">Mỗi quân 1 điểm, mỗi quan {QUAN_VALUE} điểm. Ván kết thúc khi mọi ô quan đều trống.</p>
+      <p className="oq-help">Mỗi quân 1 điểm, mỗi quan {QUAN_VALUE} điểm. Ván kết thúc khi mọi ô quan đều trống.{m && ' Bán 3 nhà là thua hẳn.'}</p>
     </div>
   )
 }

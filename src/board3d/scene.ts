@@ -10,7 +10,10 @@ import { GEO4, GEO6, HEX_ROT, type Geo } from './geo'
 import { HEX_FACE, HEX_RIM, drawHexFace } from './hexFace'
 import { COLORS } from '../theme'
 import { sfx } from '../sound'
-import { createBodyMat, createHorseGeoms, createSeatMats, type HorseGeoms } from './horse'
+import { HEAD_Y, addFace, addHead } from '../look/head3d'
+import { Kit } from '../look/kit3d'
+import { encode, lookOf } from '../look/look'
+import { BASE_TOP, createBodyMat, createHorseGeoms, createSeatMats, type HorseGeoms } from './horse'
 import { FACE_SIZE, drawBoardFace, drawBoom, drawCenterLabel, drawWood } from './textures'
 
 export interface ViewPreset {
@@ -143,6 +146,8 @@ interface Piece {
   shield: THREE.Group
   heading: number
   hitMeshes: THREE.Mesh[]
+  horseHead: THREE.Mesh[] // ẩn khi người chơi chọn nhân vật khác
+  hero: THREE.Mesh | null
 }
 
 interface MoveAnim {
@@ -180,6 +185,8 @@ export class BoardScene {
 
   private geoms: HorseGeoms
   private pieces: Piece[] = []
+  private dressed: number[] = [] // nhân vật đang hiện ở từng ghế
+  private heroMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.3 })
   private disp: number[][] = []
   private animSeq = -1
   private anim: MoveAnim | null = null
@@ -574,8 +581,8 @@ export class BoardScene {
           return mesh
         }
         const meshes = [mk(G.base, mat), mk(G.head, mat), mk(G.mane, seatMats[s].mane), mk(G.trim, goldMat, false)]
-        mk(G.eyes, eyeMat, false)
-        mk(G.blaze, blazeMat, false)
+        const eyes = mk(G.eyes, eyeMat, false)
+        const blaze = mk(G.blaze, blazeMat, false)
         const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: COLORS[s].main, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }))
         ring.rotation.x = -Math.PI / 2
         ring.position.y = 0.02
@@ -597,7 +604,7 @@ export class BoardScene {
         body.scale.setScalar(PIECE_SCALE)
         anchor.visible = false
         this.scene.add(anchor)
-        this.pieces.push({ seat: s, horse: h, anchor, body, mat, ring, shield, heading, hitMeshes: meshes })
+        this.pieces.push({ seat: s, horse: h, anchor, body, mat, ring, shield, heading, hitMeshes: meshes, horseHead: [meshes[1], meshes[2], eyes, blaze], hero: null })
       }
     }
   }
@@ -606,6 +613,35 @@ export class BoardScene {
 
   setCallbacks(cb: SceneCallbacks) {
     this.cb = cb
+  }
+
+  /** Người đã chọn nhân vật thì đầu nhân vật thay cho đầu ngựa trên đế màu ghế */
+  private dressPieces() {
+    for (let s = 0; s < this.geo.spec.seats; s++) {
+      const look = lookOf(s)
+      const code = look ? encode(look) : 0
+      if (this.dressed[s] === code || (!code && !this.dressed[s])) continue
+      this.dressed[s] = code
+      const mine = this.pieces.filter((p) => p.seat === s)
+      mine[0].hero?.geometry.dispose()
+      const geo = look && addFace(addHead(new Kit(), look, COLORS[s].main)).build().translate(0, -HEAD_Y, 0)
+      for (const p of mine) {
+        if (p.hero) {
+          p.body.remove(p.hero)
+          p.hitMeshes = p.hitMeshes.filter((m) => m !== p.hero)
+          p.hero = null
+        }
+        for (const m of p.horseHead) m.visible = !geo
+        if (!geo) continue
+        p.hero = new THREE.Mesh(geo, this.heroMat)
+        p.hero.position.y = BASE_TOP - 0.01 + HEAD_Y
+        p.hero.rotation.order = 'YZX'
+        p.hero.castShadow = p.hero.receiveShadow = true
+        p.hero.userData = { seat: s, horse: p.horse }
+        p.body.add(p.hero)
+        p.hitMeshes = [...p.hitMeshes, p.hero]
+      }
+    }
   }
 
   update(p: SceneProps) {
@@ -635,6 +671,7 @@ export class BoardScene {
     }
 
     for (const pc of this.pieces) pc.anchor.visible = !!room.seats[pc.seat]
+    this.dressPieces()
 
     // đồng bộ vị trí / hoạt ảnh
     if (!game) {
@@ -920,8 +957,20 @@ export class BoardScene {
     this.lastRender = now
   }
 
+  /** Đầu nhân vật luôn quay mặt, hơi ngửa về phía người xem để nhìn từ trên xuống vẫn nhận ra */
+  private faceViewer() {
+    for (const p of this.pieces) {
+      if (!p.hero) continue
+      p.hero.getWorldPosition(tmpV).sub(this.camera.position).negate()
+      const up = Math.atan2(tmpV.y, Math.hypot(tmpV.x, tmpV.z))
+      p.hero.rotation.y = Math.atan2(-tmpV.z, tmpV.x) - p.body.rotation.y
+      p.hero.rotation.z = Math.min(0.75, Math.max(0, up * 0.7))
+    }
+  }
+
   private render() {
     this.dirty = false
+    this.faceViewer()
     this.renderer.render(this.scene, this.camera)
   }
 

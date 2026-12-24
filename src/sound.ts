@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { getItem, setItem } from './storage'
 let ctx: AudioContext | null = null
 let muted = getItem('ccn_muted') === '1'
@@ -5,10 +6,18 @@ let muted = getItem('ccn_muted') === '1'
 export function isMuted() {
   return muted
 }
+const subs = new Set<() => void>()
 export function setMuted(m: boolean) {
   muted = m
   setItem('ccn_muted', m ? '1' : '0')
+  subs.forEach((f) => f())
 }
+/** Báo khi bật tắt tiếng. Trả về hàm gỡ */
+export function onMuted(f: () => void): () => void {
+  subs.add(f)
+  return () => void subs.delete(f)
+}
+export const useMuted = () => useSyncExternalStore(onMuted, isMuted)
 
 function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.12, delay = 0) {
   if (muted) return

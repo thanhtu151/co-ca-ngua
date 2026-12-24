@@ -1,4 +1,6 @@
 // Hình vẽ SVG tự vẽ cho "Ma Sói Công Sở": mặt nhân viên, biểu tượng vai, ma nhỏ, trăng sao
+import { HeadArt } from '../../look/Head'
+import { lookOf } from '../../look/look'
 import type { Role } from './logic'
 import { HAIRS, INK, SEAT_TINTS, SKINS } from './look'
 
@@ -62,6 +64,7 @@ function Hair({ k, c }: { k: number; c: string }) {
 /** Mặt nhân viên văn phòng (ghế 0..9) */
 export function Face({ seat, size = 56, dead, wolfy }: { seat: number; size?: number; dead?: boolean; wolfy?: boolean }) {
   const k = ((seat % 10) + 10) % 10
+  const look = lookOf(seat)
   const skin = SKINS[k]
   const hair = HAIRS[k]
   const shirt = SEAT_TINTS[k]
@@ -82,40 +85,49 @@ export function Face({ seat, size = 56, dead, wolfy }: { seat: number; size?: nu
           <path d="M26 -18 L34 -48 L10 -32 Z" />
         </g>
       )}
-      {/* tai + đầu */}
-      <circle cx={-29} cy={0} r={6} fill={skin} stroke={INK} strokeWidth={SW} />
-      <circle cx={29} cy={0} r={6} fill={skin} stroke={INK} strokeWidth={SW} />
-      <ellipse cx={0} cy={-2} rx={29} ry={28} fill={skin} stroke={INK} strokeWidth={SW} />
-      <Hair k={k} c={hair} />
-      {/* mắt */}
-      {dead ? (
-        <g stroke={INK} strokeWidth={2.8} strokeLinecap="round">
-          <path d="M-15 -2 l7 7 M-8 -2 l-7 7 M8 -2 l7 7 M15 -2 l-7 7" />
-        </g>
+      {look ? (
+        <>
+          <HeadArt look={look} accent={shirt} mood={dead ? 'dizzy' : 'ok'} />
+          {wolfy && <path d="M-7 14 l3 8 l3 -8 M1 14 l3 8 l3 -8" fill="#fff" stroke={INK} strokeWidth={2} strokeLinejoin="round" />}
+        </>
       ) : (
-        <g className="ms-eyes">
-          <circle cx={-11} cy={2} r={3.8} fill={INK} />
-          <circle cx={11} cy={2} r={3.8} fill={INK} />
-          <circle cx={-9.8} cy={0.6} r={1.2} fill="#fff" />
-          <circle cx={12.2} cy={0.6} r={1.2} fill="#fff" />
-        </g>
+        <>
+          {/* tai + đầu */}
+          <circle cx={-29} cy={0} r={6} fill={skin} stroke={INK} strokeWidth={SW} />
+          <circle cx={29} cy={0} r={6} fill={skin} stroke={INK} strokeWidth={SW} />
+          <ellipse cx={0} cy={-2} rx={29} ry={28} fill={skin} stroke={INK} strokeWidth={SW} />
+          <Hair k={k} c={hair} />
+          {/* mắt */}
+          {dead ? (
+            <g stroke={INK} strokeWidth={2.8} strokeLinecap="round">
+              <path d="M-15 -2 l7 7 M-8 -2 l-7 7 M8 -2 l7 7 M15 -2 l-7 7" />
+            </g>
+          ) : (
+            <g className="ms-eyes">
+              <circle cx={-11} cy={2} r={3.8} fill={INK} />
+              <circle cx={11} cy={2} r={3.8} fill={INK} />
+              <circle cx={-9.8} cy={0.6} r={1.2} fill="#fff" />
+              <circle cx={12.2} cy={0.6} r={1.2} fill="#fff" />
+            </g>
+          )}
+          {glasses && (
+            <g fill="none" stroke={INK} strokeWidth={2.2}>
+              <circle cx={-11} cy={2} r={8} />
+              <circle cx={11} cy={2} r={8} />
+              <path d="M-3 2 h6" />
+            </g>
+          )}
+          <g fill="#ff8fa3" opacity={0.55}>
+            <ellipse cx={-19} cy={12} rx={5} ry={3} />
+            <ellipse cx={19} cy={12} rx={5} ry={3} />
+          </g>
+          {dead
+            ? <path d="M-6 16 q6 -4 12 0" fill="none" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />
+            : wolfy
+              ? <path d="M-8 13 q4 5 8 0 q4 5 8 0 M-5 14 l1.5 4 l1.5 -3 M3 14 l1.5 4 l1.5 -3" fill="#fff" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
+              : <path d="M-6 13 q6 6 12 0" fill="none" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />}
+        </>
       )}
-      {glasses && (
-        <g fill="none" stroke={INK} strokeWidth={2.2}>
-          <circle cx={-11} cy={2} r={8} />
-          <circle cx={11} cy={2} r={8} />
-          <path d="M-3 2 h6" />
-        </g>
-      )}
-      <g fill="#ff8fa3" opacity={0.55}>
-        <ellipse cx={-19} cy={12} rx={5} ry={3} />
-        <ellipse cx={19} cy={12} rx={5} ry={3} />
-      </g>
-      {dead
-        ? <path d="M-6 16 q6 -4 12 0" fill="none" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />
-        : wolfy
-          ? <path d="M-8 13 q4 5 8 0 q4 5 8 0 M-5 14 l1.5 4 l1.5 -3 M3 14 l1.5 4 l1.5 -3" fill="#fff" stroke={INK} strokeWidth={2} strokeLinejoin="round" />
-          : <path d="M-6 13 q6 6 12 0" fill="none" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />}
     </svg>
   )
 }

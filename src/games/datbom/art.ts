@@ -1,4 +1,6 @@
 // Vẽ "Bom Dưa Hấu" trên canvas. Đơn vị là ô: gọi hàm khi ngữ cảnh đã được phóng để 1 = một ô.
+import { drawHead } from '../../look/draw'
+import { lookOf } from '../../look/look'
 import { COLORS, DEEP } from './look'
 import { CELLS, DX, DY, FLAME_MS, H, W, isPillar, xOf, yOf, type Blast, type Item } from './world'
 
@@ -316,29 +318,9 @@ export interface Pose {
   happy?: boolean
 }
 
-/** Nhân vật, gốc = tâm ô */
-export function critter(g: G, seat: number, pose: Pose, t: number) {
-  const main = COLORS[seat]
-  const deep = DEEP[seat]
-  const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
+/** Đầu con vật có sẵn của từng ghế */
+function animal(g: G, seat: number, pose: Pose, t: number, side: number, main: string) {
   const front = pose.dir !== 0
-  const side = pose.dir === 1 ? 1 : pose.dir === 3 ? -1 : 0
-  oval(g, 0, 0.38, 0.3, 0.09, 'rgba(58,36,18,.28)')
-  g.save()
-  if (pose.ko) {
-    g.globalAlpha = Math.max(0, 1 - pose.ko * pose.ko)
-    g.translate(0, -pose.ko * 0.5)
-    g.rotate(pose.ko * 9)
-    g.scale(1 - pose.ko * 0.4, 1 - pose.ko * 0.4)
-  } else if (pose.blink && Math.floor(t / 90) % 2) g.globalAlpha = 0.45
-  if (pose.happy) g.translate(0, -Math.abs(Math.sin(t / 140)) * 0.22)
-  const sw = pose.walk ? Math.sin(pose.walk) * 0.09 : 0
-  oval(g, -0.12 + (side ? sw : 0), 0.35 - (side ? 0 : Math.max(0, sw)), 0.1, 0.07, deep, INK, 0.04)
-  oval(g, 0.12 - (side ? sw : 0), 0.35 - (side ? 0 : Math.max(0, -sw)), 0.1, 0.07, deep, INK, 0.04)
-  g.translate(0, -bob)
-  // thân
-  oval(g, 0, 0.17, 0.23, 0.2, main, INK, 0.045)
-  if (front) oval(g, side * 0.06, 0.2, 0.13, 0.13, '#fff3dc')
   // tai, mào phía sau đầu
   const ear = (fn: (s: number) => void) => [-1, 1].forEach(fn)
   if (seat === 0) ear((s) => {
@@ -389,8 +371,36 @@ export function critter(g: G, seat: number, pose: Pose, t: number) {
       g.stroke()
     }
   }
+}
+
+/** Nhân vật, gốc = tâm ô */
+export function critter(g: G, seat: number, pose: Pose, t: number) {
+  const main = COLORS[seat]
+  const deep = DEEP[seat]
+  const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
+  const front = pose.dir !== 0
+  const side = pose.dir === 1 ? 1 : pose.dir === 3 ? -1 : 0
+  oval(g, 0, 0.38, 0.3, 0.09, 'rgba(58,36,18,.28)')
+  g.save()
+  if (pose.ko) {
+    g.globalAlpha = Math.max(0, 1 - pose.ko * pose.ko)
+    g.translate(0, -pose.ko * 0.5)
+    g.rotate(pose.ko * 9)
+    g.scale(1 - pose.ko * 0.4, 1 - pose.ko * 0.4)
+  } else if (pose.blink && Math.floor(t / 90) % 2) g.globalAlpha = 0.45
+  if (pose.happy) g.translate(0, -Math.abs(Math.sin(t / 140)) * 0.22)
+  const sw = pose.walk ? Math.sin(pose.walk) * 0.09 : 0
+  oval(g, -0.12 + (side ? sw : 0), 0.35 - (side ? 0 : Math.max(0, sw)), 0.1, 0.07, deep, INK, 0.04)
+  oval(g, 0.12 - (side ? sw : 0), 0.35 - (side ? 0 : Math.max(0, -sw)), 0.1, 0.07, deep, INK, 0.04)
+  g.translate(0, -bob)
+  // thân
+  oval(g, 0, 0.17, 0.23, 0.2, main, INK, 0.045)
+  if (front) oval(g, side * 0.06, 0.2, 0.13, 0.13, '#fff3dc')
+  const look = lookOf(seat)
+  if (look) drawHead(g, look, { x: 0, y: -0.16, r: 0.36, accent: deep, mood: pose.ko ? 'dizzy' : pose.happy ? 'happy' : Math.floor(t / 180 + seat * 5) % 19 ? 'ok' : 'blink', turn: side * 0.2, back: !front, bare: pose.hat })
+  else animal(g, seat, pose, t, side, main)
   if (pose.hat) {
-    g.translate(0, seat === 3 ? -0.42 : -0.46)
+    g.translate(0, seat === 3 && !look ? -0.42 : -0.46)
     hat(g)
   }
   g.restore()

@@ -64,8 +64,9 @@ export interface Stage {
   real: boolean // luật sân thật: z trong khung hình là thật, không phải trang trí
   wide: number // biên dọc đang dùng
   box: { x: [number, number]; z: [number, number] } | null // ô phải giao cầu vào
-  /** Chỉ đường cho người chơi: x sang phải, y lên trên theo màn hình; hit = cầu đã vào tầm vợt, at = chỗ treo mũi tên */
-  guide: { x: number; y: number; hit: boolean; at: number } | null
+  /** Chỉ đường cho người chơi: x sang phải, y lên trên theo màn hình; hit = cầu đã vào tầm vợt, ring = vòng canh nhịp khép từ 1 về 0 (-1 = chưa tới lúc), at = chỗ treo mũi tên */
+  guide: { x: number; y: number; hit: boolean; at: number; ring: number } | null
+  map: boolean // sơ đồ sân nhỏ, để thấy cầu rơi sau lưng
   funs: FunView[]
   joy: number // vừa ghi điểm: 1 giảm về 0
   winner: number // đội thắng trận, -1 = chưa xong

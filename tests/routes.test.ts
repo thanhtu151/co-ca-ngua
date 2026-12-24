@@ -42,6 +42,7 @@ describe('định tuyến sảnh', () => {
       expect(kind(routeFor('/co-vua', '', h))).toBe('covua')
       expect(kind(routeFor('/ban-cung', '', h))).toBe('bancung')
       expect(kind(routeFor('/co-tuong', '', h))).toBe('cotuong')
+      expect(kind(routeFor('/co-ca-ro', '', h))).toBe('caro')
       expect(kind(routeFor('/ban-bi', '', h))).toBe('banbi')
       expect(kind(routeFor('/doan-nhac', '', h))).toBe('hub') // đã gỡ khỏi sảnh
       expect(kind(routeFor('/ma-soi', '', h))).toBe('masoi')

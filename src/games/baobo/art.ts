@@ -1,4 +1,8 @@
 // Hình vẽ canvas cho Nhảy Bao Bố: thú trong bao bố, sân đình, vũng bùn, giỏ quà, vỏ chuối
+import { drawHead } from '../../look/draw'
+import { lookOf } from '../../look/look'
+import { skinOf } from '../../look/shapes'
+
 export const INK = '#3a2412'
 /** Màu dây buộc bao, trùng màu ghế ở phòng chờ */
 export const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0', '#8A6A44', '#1F9E89']
@@ -105,8 +109,14 @@ export interface CritterPose {
   t: number
 }
 
-/** Đầu thú, tâm khoảng (0, -72); dùng cả ở thanh tiến trình */
+/** Đầu của người ngồi ghế này, tâm khoảng (0, -72); dùng cả ở thanh tiến trình */
 export function head(c: Ctx, seat: number, face: CritterPose['face'], flap = 0) {
+  const look = lookOf(seat)
+  if (look) drawHead(c, look, { x: 0, y: -74, r: 28, accent: SEAT_COLORS[seat % SEAT_COLORS.length], mood: face, turn: 0.2 })
+  else animal(c, seat, face, flap)
+}
+
+function animal(c: Ctx, seat: number, face: CritterPose['face'], flap = 0) {
   const l = LOOKS[seat % LOOKS.length]
   const panda = seat % LOOKS.length === 7
   c.lineJoin = c.lineCap = 'round'
@@ -143,7 +153,8 @@ export function head(c: Ctx, seat: number, face: CritterPose['face'], flap = 0) 
 export function critter(c: Ctx, seat: number, p: CritterPose) {
   const l = LOOKS[seat % LOOKS.length]
   const color = SEAT_COLORS[seat % SEAT_COLORS.length]
-  const paw = seat % LOOKS.length === 7 ? l.earIn : l.body
+  const look = lookOf(seat)
+  const paw = look ? skinOf(look) : seat % LOOKS.length === 7 ? l.earIn : l.body
   c.save()
   c.lineJoin = c.lineCap = 'round'
   c.rotate(p.tilt)
@@ -385,7 +396,7 @@ export function backdrop(c: Ctx, w: number, g: number, cam: number, m: number, t
     c.translate(x + gap / 2, g + 18 * s - hop)
     c.scale(0.4 * s, 0.4 * s)
     if (i % 3 === 0) flag(c, SEAT_COLORS[((i % 8) + 8) % 8], t + i * 300)
-    head(c, (((i * 5) % 8) + 8) % 8, i % 2 ? 'happy' : 'ok')
+    animal(c, (((i * 5) % 8) + 8) % 8, i % 2 ? 'happy' : 'ok')
     c.restore()
   })
   c.fillStyle = '#c99655'

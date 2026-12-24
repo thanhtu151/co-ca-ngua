@@ -44,6 +44,15 @@ Nút 🌙 / ☀️ ở góc trang chủ và trên thanh phòng chờ, nhớ riê
 - Màu riêng thì thêm dòng `:where([data-theme="dark"]) .lớp { … }` ngay dưới dòng gốc. Bàn cờ, lá bài, giấy vẽ, canvas giữ màu thật.
 - Thử: `E2E_SCRIPT=e2e/dark.mjs npm run cloud` mở mọi game ở hai cỡ màn hình, chụp ảnh vào `e2e/shots/dark` và báo chữ khó đọc.
 
+## Nhạc nền Tết
+Nút 🎵 cạnh nút chế độ tối, nhớ riêng từng máy (`ccn_music`). Ai chưa bấm thì nhạc bật sẵn, phát từ lần chạm đầu tiên vào trang.
+
+- Bài nhạc tự soạn, do `python3 scripts/nhac_tet.py` tổng hợp ra `src/assets/nhac-tet.mp3` (cần numpy, ffmpeg). Đổi độ dài bài thì sửa `LOOP` trong `src/music.ts` cho khớp.
+- Độ lớn ở phòng chờ và lúc chơi nằm ở `LEVELS` trong `src/music.ts`. Game cần lắng nghe thì dùng mức `soft`, game tự phát nhạc thì `off` (chọn trong `src/hub/GameApp.tsx`).
+- Nút 🔇 tắt tiếng thì nhạc cũng im. Tab ẩn đi thì nhạc dừng.
+- Hết Tết muốn tắt mặc định: đổi `getItem(KEY) !== '0'` thành `=== '1'`.
+- Thử: `E2E_SCRIPT=e2e/music.mjs npm run cloud`.
+
 ## Trang quản trị
 `/admin` cho biết đang có bao nhiêu người chơi từng game. Đặt mật khẩu một lần: Firebase Console → **Realtime Database → Data** → rê chuột vào dòng gốc, bấm **+**, khoá `adminKey`, kiểu **string**, giá trị là mật khẩu từ 10 ký tự. Mở `/admin`, nhập mật khẩu, máy đó được nhớ. Đổi hoặc xoá `adminKey` thì mọi máy mất quyền ngay. Game nào dùng Firebase riêng (`VITE_FB_<GAME>`) thì đặt cùng `adminKey` ở project đó.
 

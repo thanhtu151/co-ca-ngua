@@ -1,5 +1,7 @@
 // Mặt thú cưng SVG cho 8 ghế (không dùng ảnh/emoji ngoài để hiển thị đồng nhất mọi máy)
-import { SEAT_TINTS } from './look'
+import { HeadArt } from '../../look/Head'
+import { lookOf } from '../../look/look'
+import { SEAT_DEEP, SEAT_TINTS } from './look'
 
 const INK = '#3a2a14'
 
@@ -26,8 +28,18 @@ const Mouth = ({ y = 13 }: { y?: number }) => (
   <path d={`M-6 ${y} q3 4 6 0 q3 4 6 0`} fill="none" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />
 )
 
-export function Critter({ seat, size = 40, mood }: { seat: number; size?: number; mood?: 'happy' }) {
+/** Nhân vật của ghế này. `bare`: không vẽ mũ, vì game sắp đội đồ khác lên */
+export function Critter({ seat, size = 40, mood, bare }: { seat: number; size?: number; mood?: 'happy'; bare?: boolean }) {
   const k = ((seat % 8) + 8) % 8
+  const look = lookOf(seat)
+  if (look)
+    return (
+      <svg className="vd-critter" viewBox="-52 -62 104 106" width={size} height={size} overflow="visible" aria-hidden>
+        <g transform="translate(0 2) scale(1.12)">
+          <HeadArt look={look} accent={SEAT_DEEP[k]} mood={mood} bare={bare} />
+        </g>
+      </svg>
+    )
   const c = SEAT_TINTS[k]
   const sw = 3.2
   const head = <circle r={34} fill={c} stroke={INK} strokeWidth={sw} />

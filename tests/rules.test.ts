@@ -22,6 +22,7 @@ import { CuopCo } from '../src/games/cuopco/logic'
 import { BaoBo, knowsKey } from '../src/games/baobo/logic'
 import { BanCung, SHOOT_MS } from '../src/games/bancung/logic'
 import { TiPhu } from '../src/games/tiphu/logic'
+import { CaRo } from '../src/games/caro/logic'
 import { CoVua } from '../src/games/covua/logic'
 import { CoTuong } from '../src/games/cotuong/logic'
 import { BanBi } from '../src/games/banbi/logic'
@@ -359,6 +360,17 @@ describe('database rules', () => {
     const next = { ...room, g: CoVua.apply(g, 0, { t: 'mv', m: 'e2e4', now }, Math.random)! }
     await assertSucceeds(db('bob').ref('grooms/COVUA').set(serializeGRoom(next)))
     await assertFails(db('mallory').ref('grooms/COVUA').set(serializeGRoom(room)))
+  })
+  it('cờ ca rô: tạo phòng, bắt đầu và đánh được bằng luật thật, người ngoài thì không', async () => {
+    const g = CaRo.newState([0, 1], () => 0, { now: Date.now() })
+    const room: GRoom = { code: 'CARO2', kind: 'caro', hostId: 'alice', createdAt: 1, status: 'playing', seats: [{ id: 'alice', name: 'A' }, { id: 'bob', name: 'B' }, null, null, null, null, null, null], opts: { need: 2, seconds: 30, block: 'yes', rub: 'yes', level: 'normal' }, g }
+    await env.withSecurityRulesDisabled(async (c) => c.database().ref('limits/alice').remove())
+    await assertSucceeds(db('alice').ref('limits/alice').set(TS))
+    await assertSucceeds(db('alice').ref('grooms/CARO2').set(serializeGRoom({ ...room, status: 'lobby', seats: [room.seats[0], ...Array(7).fill(null)], g: undefined })))
+    await assertSucceeds(db('alice').ref('grooms/CARO2').set(serializeGRoom(room)))
+    const next = { ...room, g: CaRo.apply(g, 1, { t: 'mark', c: 112 }, Math.random)! }
+    await assertSucceeds(db('bob').ref('grooms/CARO2').set(serializeGRoom(next)))
+    await assertFails(db('mallory').ref('grooms/CARO2').set(serializeGRoom(room)))
   })
   it('bắn cung: tạo phòng, bắt đầu và bắn được bằng luật thật, người ngoài thì không', async () => {
     const g = BanCung.newState([0, 1], Math.random, { now: Date.now() - SHOOT_MS })

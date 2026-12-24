@@ -1,83 +1,15 @@
 // Khối dựng "Cầu Lông" 3D: người, vợt, cầu, xóm nhà. Mỗi khối gộp sẵn thành một lưới tô màu theo đỉnh, kèm viền mực,
 // nên cả sân chỉ tốn vài chục lần vẽ và không phải tải ảnh nào.
 import * as THREE from 'three'
+import { addHead } from '../../look/head3d'
+import { Kit } from '../../look/kit3d'
+import { decode } from '../../look/look'
+import { skinOf } from '../../look/shapes'
 import { TEAM_COLORS, TEAM_DEEP } from './look'
 import { HALF, LONG2, NET, SHORT, WIDE, WIDE1 } from './world'
 
-const INK = new THREE.Color('#3a2412')
 const SKIN = '#ffd9b3'
 const HAIR = ['#40291a', '#2c1c12', '#6b4226', '#2c1c12']
-
-type V3 = [number, number, number]
-interface Put {
-  at?: V3
-  rot?: V3
-  size?: V3 | number
-  ink?: number // bề dày viền, 0 = không viền
-}
-
-/** Gom nhiều khối thành một lưới. Viền mực là vỏ phồng ra, lật mặt, nằm chung lưới nên không tốn thêm lần vẽ. */
-export class Kit {
-  base = new THREE.Matrix4()
-  private pos: number[] = []
-  private nor: number[] = []
-  private col: number[] = []
-  private idx: number[] = []
-
-  add(geo: THREE.BufferGeometry, color: string, { at = [0, 0, 0], rot = [0, 0, 0], size = 1, ink = 0.022 }: Put = {}) {
-    const s: V3 = typeof size === 'number' ? [size, size, size] : size
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...s))
-    geo.applyMatrix4(m.premultiply(this.base))
-    const p = geo.attributes.position
-    const n = geo.attributes.normal
-    const index = geo.index ? Array.from(geo.index.array) : Array.from({ length: p.count }, (_, i) => i)
-    const c = new THREE.Color(color)
-    const from = this.pos.length / 3
-    for (let i = 0; i < p.count; i++) {
-      this.pos.push(p.getX(i), p.getY(i), p.getZ(i))
-      this.nor.push(n.getX(i), n.getY(i), n.getZ(i))
-      this.col.push(c.r, c.g, c.b)
-    }
-    for (const i of index) this.idx.push(from + i)
-    if (ink) {
-      // hướng phồng: trung bình các mặt gặp nhau ở đỉnh, để góc hộp không bị hở viền
-      const sum = new Map<string, THREE.Vector3>()
-      const key = (i: number) => `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`
-      for (let i = 0; i < p.count; i++) {
-        const k = key(i)
-        const v = sum.get(k) ?? new THREE.Vector3()
-        sum.set(k, v.add(new THREE.Vector3(n.getX(i), n.getY(i), n.getZ(i))))
-      }
-      sum.forEach((v) => v.normalize().multiplyScalar(ink))
-      const hull = this.pos.length / 3
-      for (let i = 0; i < p.count; i++) {
-        const v = sum.get(key(i))!
-        this.pos.push(p.getX(i) + v.x, p.getY(i) + v.y, p.getZ(i) + v.z)
-        this.nor.push(-n.getX(i), -n.getY(i), -n.getZ(i))
-        this.col.push(INK.r, INK.g, INK.b)
-      }
-      for (let i = 0; i < index.length; i += 3) this.idx.push(hull + index[i], hull + index[i + 2], hull + index[i + 1])
-    }
-    geo.dispose()
-    return this
-  }
-  ball(color: string, at: V3, r: V3 | number, o: Put = {}) {
-    const big = Math.max(...[r].flat())
-    // khối nhỏ xíu thì ít mặt thôi cho nhẹ
-    return this.add(new THREE.SphereGeometry(1, big > 0.2 ? 16 : 10, big > 0.2 ? 12 : 7), color, { at, size: r, ...o })
-  }
-  box(color: string, at: V3, size: V3, o: Put = {}) {
-    return this.add(new THREE.BoxGeometry(1, 1, 1), color, { at, size, ...o })
-  }
-  build() {
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3))
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3))
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3))
-    g.setIndex(this.idx)
-    return g
-  }
-}
 
 // ---------------------------------------------------------------- người. Mặt nhìn về +x, tay phải ở +z
 
@@ -92,16 +24,10 @@ export const NECK = 0.84
 export const HIP = 0.37
 export const ARM = 0.33
 
-export function makeBody(seat: number, team: number): Body {
-  const color = TEAM_COLORS[team]
-  const deep = TEAM_DEEP[team]
+/** Đầu đứa trẻ có sẵn của từng ghế */
+function child(seat: number, deep: string) {
   const hair = HAIR[(seat + (seat >> 2)) % 4]
   const kind = seat % 4
-  const torso = new Kit()
-    .add(new THREE.CylinderGeometry(0.19, 0.22, 0.2, 16), deep, { at: [0, 0.4, 0] })
-    .add(new THREE.CapsuleGeometry(0.19, 0.17, 6, 16), color, { at: [0, 0.64, 0], size: [0.92, 1, 1.08] })
-    .add(new THREE.TorusGeometry(0.197, 0.022, 6, 20), '#ffffff', { at: [0, 0.57, 0], rot: [Math.PI / 2, 0, 0], size: [0.93, 1.09, 1], ink: 0 })
-
   const y = 0.29
   const head = new Kit().ball(SKIN, [0, y, 0], [0.33, 0.32, 0.33])
   for (const z of [-1, 1]) head.ball(SKIN, [0, y - 0.02, z * 0.33], 0.06)
@@ -121,17 +47,32 @@ export function makeBody(seat: number, team: number): Body {
     head.add(new THREE.CylinderGeometry(0.24, 0.24, 0.035, 18), deep, { at: [0.3, y + 0.1, 0], size: [1, 1, 0.95] })
     head.ball('#ffffff', [0.0, y + 0.38, 0], 0.035, { ink: 0 })
   }
+  return head
+}
+
+/** `code`: nhân vật người chơi tự chọn, 0 = hình có sẵn theo ghế */
+export function makeBody(seat: number, team: number, code = 0): Body {
+  const look = decode(code)
+  const skin = look ? skinOf(look) : SKIN
+  const color = TEAM_COLORS[team]
+  const deep = TEAM_DEEP[team]
+  const torso = new Kit()
+    .add(new THREE.CylinderGeometry(0.19, 0.22, 0.2, 16), deep, { at: [0, 0.4, 0] })
+    .add(new THREE.CapsuleGeometry(0.19, 0.17, 6, 16), color, { at: [0, 0.64, 0], size: [0.92, 1, 1.08] })
+    .add(new THREE.TorusGeometry(0.197, 0.022, 6, 20), '#ffffff', { at: [0, 0.57, 0], rot: [Math.PI / 2, 0, 0], size: [0.93, 1.09, 1], ink: 0 })
+
+  const head = look ? addHead(new Kit(), look, deep) : child(seat, deep)
 
   const leg = new Kit()
-    .add(new THREE.CapsuleGeometry(0.058, 0.2, 4, 10), SKIN, { at: [0, -0.15, 0] })
+    .add(new THREE.CapsuleGeometry(0.058, 0.2, 4, 10), skin, { at: [0, -0.15, 0] })
     .add(new THREE.CylinderGeometry(0.066, 0.062, 0.08, 10), '#ffffff', { at: [0, -0.25, 0], ink: 0.014 })
     .ball('#ffffff', [0.045, -0.315, 0], [0.135, 0.062, 0.078])
     .box(deep, [0.045, -0.35, 0], [0.2, 0.022, 0.11], { ink: 0 })
 
   const arm = new Kit()
-    .add(new THREE.CapsuleGeometry(0.046, 0.24, 4, 10), SKIN, { at: [0.17, 0, 0], rot: [0, 0, Math.PI / 2] })
+    .add(new THREE.CapsuleGeometry(0.046, 0.24, 4, 10), skin, { at: [0.17, 0, 0], rot: [0, 0, Math.PI / 2] })
     .add(new THREE.CapsuleGeometry(0.076, 0.07, 4, 10), color, { at: [0.05, 0, 0], rot: [0, 0, Math.PI / 2] })
-    .ball(SKIN, [ARM, 0, 0], 0.062)
+    .ball(skin, [ARM, 0, 0], 0.062)
 
   const racket = new Kit()
     .add(new THREE.CylinderGeometry(0.027, 0.027, 0.2, 8), deep, { at: [0.04, 0, 0], rot: [0, 0, Math.PI / 2], ink: 0.014 })
