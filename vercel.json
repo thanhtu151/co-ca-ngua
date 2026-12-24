@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "cleanUrls": true,
+  "regions": ["sin1"],
+  "headers": [{ "source": "/admin", "headers": [{ "key": "x-robots-tag", "value": "noindex" }, { "key": "cache-control", "value": "no-store" }, { "key": "x-frame-options", "value": "DENY" }] }]
+}

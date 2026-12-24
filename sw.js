@@ -12,7 +12,7 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || /^\/(api|admin)/.test(url.pathname)) return;
   const key = e.request.mode === 'navigate' ? '/' : url.pathname;
   const net = fetch(e.request.mode === 'navigate' ? new Request('/', { cache: 'no-cache' }) : e.request).then(async (r) => {
     if (r.ok) { const copy = r.clone(); const c = await caches.open(CACHE); await c.put(key, copy); }

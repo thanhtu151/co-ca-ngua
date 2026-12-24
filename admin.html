@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Quản trị · Quản Trò</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+:root{--ink:#141a4d;--mid:#565b85;--line:#dcdff1;--soft:#eef0fb;--blue:#2036c7;--yellow:#ffd12e;--red:#c91f35;color-scheme:light}
+*{box-sizing:border-box;margin:0;min-width:0}
+body{background:#f4f5fc;color:var(--ink);font:500 16px/1.5 'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:1120px;margin:auto;padding:20px 16px 60px;display:grid;gap:16px}
+h1{font-size:24px;line-height:1.2}h2{font-size:17px;line-height:1.3}
+ul,ol{list-style:none;padding:0}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:10px;padding:8px 16px;background:var(--soft);cursor:pointer}
+button.on,.main{background:var(--blue);color:#fff}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}header img{width:34px;height:34px}header p{color:var(--mid)}header .end{margin-left:auto;display:flex;gap:8px}
+.live{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:99px;padding:5px 14px;color:var(--ink)}.live i{width:10px;height:10px;border-radius:50%;background:#12854a}
+section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;display:grid;gap:14px;align-content:start}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.kpi li{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px}.kpi b{display:block;font-size:34px;line-height:1.15}.kpi small{color:var(--mid);font-size:14px}
+.moc{display:grid;gap:14px;grid-template-columns:1fr 1fr}.moc p{display:flex;justify-content:space-between;gap:10px}.moc small{color:var(--mid);font-size:14px}.track{height:10px;border-radius:9px;background:#d9ddf6;margin:6px 0 4px;overflow:hidden}.track i{display:block;height:100%;background:var(--blue);border-radius:9px}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{padding:6px 12px}
+.chart{position:relative}.bars{display:flex;align-items:flex-end;gap:2px;height:190px;border-bottom:1px solid #b9bfe0}.bars button{flex:1;height:100%;min-height:0;padding:0;background:none;border-radius:0;display:flex;align-items:flex-end;justify-content:center}.bars i{width:100%;max-width:24px;background:var(--blue);border-radius:4px 4px 0 0}.bars button:hover i,.bars button:focus i{background:#0f1c86}
+.x{display:flex;justify-content:space-between;color:var(--mid);font-size:13px;margin-top:4px}
+.tip{color:var(--mid);min-height:1.5em}.tip b{color:var(--ink)}
+.two{display:grid;gap:16px;grid-template-columns:1.6fr 1fr}
+table{width:100%;border-collapse:collapse;font-size:15px}th{font-weight:500;color:var(--mid);text-align:right;padding:4px 6px;font-size:13px}th:first-child,td:first-child{text-align:left}td{text-align:right;padding:7px 6px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.name{display:grid;gap:4px}.name i{display:block;height:6px;border-radius:0 4px 4px 0;background:var(--blue);min-width:2px}
+.scroll{overflow-x:auto}summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+form{display:grid;gap:12px;max-width:420px}input[type=password]{height:48px;border:2px solid #a9afd6;border-radius:10px;padding:0 12px;width:100%}label.chk{display:flex;gap:10px;align-items:center;min-height:44px}label.chk input{width:20px;height:20px}
+.err{color:var(--red)}.note{color:var(--mid);font-size:14px}
+@media(max-width:760px){.kpi{grid-template-columns:1fr 1fr}.moc,.two{grid-template-columns:1fr}.kpi b{font-size:28px}}
+</style>
+</head>
+<body><main id="m"></main>
+<script type="module">
+const TEN = { hinh: 'Nhìn hình đoán chữ', lat: 'Lật ô đoán ảnh', tucam: 'Diễn tả từ cấm', dien: 'Diễn bằng hành động', imlang: 'Hét trong im lặng', noingay: 'Nói ngay kẻo lỡ', dovui: 'Đố vui loại dần', ne: 'Quay đầu né tay', vongquay: 'Vòng quay thử thách', aitrongnhom: 'Ai trong nhóm?' };
+const NGUON = { threads: 'Threads', facebook: 'Facebook', zalo: 'Zalo', tiktok: 'TikTok', google: 'Google', khac: 'Trang khác', thang: 'Gõ thẳng hoặc không rõ' };
+const DO = { may: 'Máy mở trang', choi: 'Lượt vào trò', buoi: 'Buổi chơi thật' };
+const LOI = { sai: 'Mật khẩu chưa đúng.', cho: 'Thử sai nhiều lần quá. Đợi 10 phút rồi thử lại.', 'sai-ma': 'Lần đầu phải mở bằng đường link đầy đủ được gửi riêng cho bạn.', ngan: 'Mật khẩu cần ít nhất 8 ký tự.', 'da-co': 'Trang này đã có mật khẩu rồi. Tải lại trang để đăng nhập.', 'chua-dat': 'Chưa có mật khẩu. Hãy mở bằng đường link đầy đủ được gửi riêng cho bạn.', 'chua-noi-kho': 'Trang chưa được nối với chỗ lưu số đếm, nên chưa có gì để xem.', kho: 'Chỗ lưu số đếm đang lỗi. Thử lại sau ít phút.', mang: 'Không có mạng. Kiểm tra mạng rồi thử lại.' };
+const m = document.getElementById('m');
+const el = (h) => { m.innerHTML = h; };
+const so = (n) => (n || 0).toLocaleString('vi-VN');
+const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const set = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* chế độ ẩn danh */ } };
+const ma = new URLSearchParams(location.hash.slice(1)).get('ma');
+let phien = get('ct-phien'), d = null, xem = 'may', dai = 30, luc = 0;
+
+async function goi(viec) {
+  try {
+    const r = await fetch('/api/admin', viec ? { method: 'POST', body: JSON.stringify(viec) } : { headers: { authorization: 'Bearer ' + phien } });
+    return await r.json();
+  } catch { return { loi: 'mang' }; }
+}
+function cua(loi = '') {
+  const dat = !!ma;
+  el(`<header><img src="/icon.svg" alt=""><h1>Quản trị Quản Trò</h1></header><section><h2>${dat ? 'Đặt mật khẩu lần đầu' : 'Đăng nhập'}</h2>
+    <form><label>${dat ? 'Mật khẩu mới, ít nhất 8 ký tự' : 'Mật khẩu'}<input type="password" id="mk" autocomplete="${dat ? 'new-password' : 'current-password'}" required minlength="${dat ? 8 : 1}"></label>
+    <p class="err" role="alert">${loi}</p><button class="main">${dat ? 'Lưu mật khẩu và vào' : 'Vào'}</button></form></section>`);
+  m.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mk = document.getElementById('mk').value, r = await goi(dat ? { viec: 'dat', ma, mk } : { viec: 'vao', mk });
+    if (!r.phien) return cua(LOI[r.loi] || 'Chưa vào được, thử lại sau.');
+    phien = r.phien; set('ct-phien', phien);
+    if (get('ct-chu') === null) set('ct-chu', 'true');
+    history.replaceState(null, '', location.pathname);
+    tai();
+  });
+}
+async function tai() {
+  if (!phien) return cua();
+  const r = await goi();
+  if (r.loi === 'chua-vao') { phien = null; set('ct-phien', null); return cua(); }
+  if (r.loi) { if (d) return; el(`<section><h2>Chưa xem được</h2><p>${LOI[r.loi] || 'Có lỗi, thử lại sau.'}</p><button class="main" id="lai">Thử lại</button></section>`); document.getElementById('lai').onclick = tai; return; }
+  d = r; luc = Date.now(); ve();
+}
+const ngay = (s) => s.slice(8) + '/' + s.slice(5, 7);
+function ve() {
+  const kh = d.ngay.slice(-dai), nay = d.ngay.at(-1), qua = d.ngay.at(-2);
+  const tong = (f) => kh.reduce((s, x) => s + (x[f] || 0), 0);
+  const the = (ten, f) => `<li><small>${ten}</small><b>${so(nay[f])}</b><small>hôm qua ${so(qua[f])}</small></li>`;
+  const moc = (ten, n, max, ghi) => `<div><p><span>${ten}</span><b>${so(n)}/${max}</b></p><div class="track"><i style="width:${Math.min(100, 100 * n / max)}%"></i></div><small>${ghi}</small></div>`;
+  const cao = Math.max(1, ...kh.map((x) => x[xem] || 0));
+  const tro = d.tro.map((t) => ({ t, choi: tong('choi:' + t), phut: tong('phut:' + t), xong: tong('xong:' + t) })).sort((a, b) => b.choi - a.choi || b.phut - a.phut);
+  const nhat = Math.max(1, ...tro.map((x) => x.choi));
+  const tu = Object.keys(NGUON).map((k) => [NGUON[k], tong('tu:' + k)]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]), tuMax = Math.max(1, ...tu.map((x) => x[1]));
+  const gio = Array.from({ length: 24 }, (_, i) => tong('gio:' + String(i).padStart(2, '0'))), dinh = gio.indexOf(Math.max(...gio));
+  const buoi = d.ngay.reduce((s, x) => s + (x.buoi || 0), 0), mo = tong('lon') + tong('nho');
+  el(`<header><img src="/icon.svg" alt=""><h1>Quản trị Quản Trò</h1><span class="live"><i></i>${so(d.dang)} máy đang dùng</span>
+      <div class="end"><button id="moi">Tải lại số</button><button id="ra">Thoát</button></div>
+      <p>Cập nhật lúc ${new Date(d.luc).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}. Số ở hàng đầu là của hôm nay.</p></header>
+    <ul class="kpi">${the('Máy mở trang', 'may')}${the('Lượt vào trò', 'choi')}${the('Buổi chơi thật', 'buoi')}${the('Phút chơi', 'phut')}</ul>
+    <section><h2>Mốc trước Tết (6/2)</h2><div class="moc">
+      ${moc('Buổi chơi thật trong 30 ngày', buoi, 100, 'Một máy chơi đủ 5 phút trong ngày là một buổi.')}
+      ${moc('Nhóm quay lại', d.quaylai, 10, `Máy có buổi chơi ở ít nhất 2 ngày, trên tổng ${so(d.nhom)} máy từng chơi thật.`)}</div></section>
+    <section><div class="top"><h2>${DO[xem]} theo ngày</h2><div class="seg">${Object.keys(DO).map((k) => `<button data-xem="${k}" class="${k === xem ? 'on' : ''}" aria-pressed="${k === xem}">${DO[k]}</button>`).join('')}</div>
+      <div class="seg">${[7, 30].map((n) => `<button data-dai="${n}" class="${n === dai ? 'on' : ''}" aria-pressed="${n === dai}">${n} ngày</button>`).join('')}</div></div>
+      <div class="chart"><div class="bars">${kh.map((x) => `<button data-tip="<b>${so(x[xem])}</b> ${DO[xem].toLowerCase()}, ngày ${ngay(x.ngay)}" aria-label="Ngày ${ngay(x.ngay)}: ${so(x[xem])}"><i style="height:${100 * (x[xem] || 0) / cao}%"></i></button>`).join('')}</div>
+      <p class="x"><span>${ngay(kh[0].ngay)}</span><span>cao nhất ${so(Math.max(...kh.map((x) => x[xem] || 0)))}</span><span>${ngay(nay.ngay)}</span></p></div>
+      <p class="tip" id="tip">Chạm vào cột để xem từng ngày.</p></section>
+    <div class="two"><section><h2>Trò được chơi nhiều, ${dai} ngày qua</h2><table><thead><tr><th>Trò</th><th>Lượt</th><th>Phút</th><th>Chơi tới cuối</th></tr></thead><tbody>
+      ${tro.map((x) => `<tr><td><span class="name">${TEN[x.t] || x.t}<i style="width:${100 * x.choi / nhat}%"></i></span></td><td>${so(x.choi)}</td><td>${so(x.phut)}</td><td>${['vongquay', 'aitrongnhom'].includes(x.t) ? 'không có' : x.choi ? Math.min(100, Math.round(100 * x.xong / x.choi)) + '%' : '0%'}</td></tr>`).join('')}</tbody></table>
+      <p class="note">Vòng quay và Ai trong nhóm chơi mãi được nên không có màn kết thúc.</p></section>
+    <section><h2>Họ tới từ đâu</h2>${tu.length ? `<table><tbody>${tu.map(([t, n]) => `<tr><td><span class="name">${t}<i style="width:${100 * n / tuMax}%"></i></span></td><td>${so(n)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Chưa có ai mở trang.</p>'}
+      ${mo ? `<p>${Math.round(100 * tong('lon') / mo)}% mở trên màn hình lớn, ${Math.round(100 * tong('nho') / mo)}% trên điện thoại.</p>` : ''}
+      ${gio[dinh] ? `<p>Hay chơi nhất lúc ${dinh} giờ.</p>` : ''}</section></div>
+    <section><details><summary>Bảng số từng ngày</summary><div class="scroll"><table><thead><tr><th>Ngày</th><th>Máy mở trang</th><th>Lần mở</th><th>Lượt vào trò</th><th>Buổi thật</th><th>Phút</th></tr></thead><tbody>
+      ${[...kh].reverse().map((x) => `<tr><td>${ngay(x.ngay)}</td><td>${so(x.may)}</td><td>${so(x.mo)}</td><td>${so(x.choi)}</td><td>${so(x.buoi)}</td><td>${so(x.phut)}</td></tr>`).join('')}</tbody></table></div></details>
+      <label class="chk"><input type="checkbox" id="chu" ${get('ct-chu') === 'true' ? 'checked' : ''}> Không đếm trình duyệt này, để lúc bạn tự thử không làm sai số</label>
+      <p class="note">Số người là ước lượng: một người đổi máy hoặc xoá dữ liệu trình duyệt sẽ tính thành máy mới. Trang chỉ giữ mã ngẫu nhiên của máy, không giữ tên ai.</p></section>`);
+  document.getElementById('moi').onclick = tai;
+  document.getElementById('ra').onclick = async () => { await goi({ viec: 'ra', phien }); phien = null; d = null; set('ct-phien', null); cua(); };
+  document.getElementById('chu').onchange = (e) => set('ct-chu', String(e.target.checked));
+  m.querySelectorAll('[data-xem]').forEach((b) => { b.onclick = () => { xem = b.dataset.xem; ve(); }; });
+  m.querySelectorAll('[data-dai]').forEach((b) => { b.onclick = () => { dai = +b.dataset.dai; ve(); }; });
+  m.querySelectorAll('[data-tip]').forEach((b) => { b.onmouseenter = b.onfocus = b.onclick = () => { document.getElementById('tip').innerHTML = b.dataset.tip; }; });
+}
+setInterval(() => { if (d && document.visibilityState === 'visible' && Date.now() - luc > 170e3 && !m.querySelector('details[open]')) tai(); }, 10e3);
+if (ma) cua(); else tai();
+</script></body></html>
