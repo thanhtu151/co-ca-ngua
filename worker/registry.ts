@@ -37,6 +37,17 @@ async function sign(secret: string): Promise<string> {
 /** khung 5 phút, số tin, thời gian có người (ms), đông nhất trong phòng */
 export type UseRow = [slot: number, msgs: number, ms: number, most: number]
 
+/** Một lần phòng báo sổ chung: mọi thứ đang nợ đi chung, vì mỗi lần gọi là một yêu cầu */
+export interface Note {
+  code: string
+  kind: string
+  /** ai đang ở phòng, '' là hết người; không có thì giữ nguyên dòng cũ */
+  info?: string
+  past: UseRow[]
+  /** game của các ván vừa bắt đầu */
+  plays: string[]
+}
+
 export class Registry extends DurableObject<Env> {
   private creates = new Map<string, number[]>()
   private asks = new Map<string, number[]>()
@@ -68,6 +79,12 @@ export class Registry extends DurableObject<Env> {
   switches(): { fb: boolean; off: string[] } {
     const on = this.ctx.storage.sql.exec<{ k: string }>("SELECT k FROM flags WHERE v = '1'").toArray().map((r) => r.k)
     return { fb: on.includes('fb'), off: on.filter((k) => k.startsWith('off:')).map((k) => k.slice(4)) }
+  }
+
+  note(n: Note): void {
+    if (n.info !== undefined) this.report(n.code, n.info)
+    for (const kind of n.plays) this.played(kind)
+    if (n.kind && n.past.length) this.usedAll(n.kind, n.past)
   }
 
   /** Một phòng báo mức dùng của vài khung 5 phút */
