@@ -38,6 +38,12 @@ export const GAMES: GameInfo[] = [
   { kind: 'vedoan', path: '/ve-doan', name: 'Vẽ Vời Đoán Ý', tagline: 'Một người vẽ, cả phòng đoán. Dân thiết kế vào đây', players: '2–8 người', emoji: '🎨', color: '#8A5CD1' },
 ]
 
+/** Game chơi một mình, chạy hẳn trên máy người chơi: không có phòng, không đụng máy chủ */
+export const SOLO_GAMES = [
+  { kind: 'banhmi', path: '/banh-mi', name: 'Bánh Mì Đầu Hẻm', tagline: 'Một mình một xe bánh mì: đi chợ, nướng bánh, thối tiền, đuổi gà ông Tám', players: '1 người', emoji: '🥖', color: '#C8742B' },
+] as const
+export type SoloInfo = (typeof SOLO_GAMES)[number]
+
 /** Đường dẫn riêng của cờ cá ngựa, dùng được trên mọi tên miền */
 export const CANGUA_PATH = '/co-ca-ngua'
 /** Link cũ của game đã đổi tên, vẫn mở đúng game */
@@ -60,11 +66,11 @@ export function isHubHost(hostname: string = location.hostname): boolean {
 }
 
 /** Link tới một game, đúng với tên miền đang mở */
-export function gameHref(g: GameInfo): string {
+export function gameHref(g: GameInfo | SoloInfo): string {
   return g.kind === 'cangua' && isHubHost() ? CANGUA_PATH : g.path
 }
 
-export type Route = { page: 'hub' } | { page: 'admin' } | { page: 'game'; info: GameInfo }
+export type Route = { page: 'hub' } | { page: 'admin' } | { page: 'solo'; info: SoloInfo } | { page: 'game'; info: GameInfo }
 
 export function routeFor(pathname: string, search = '', hostname?: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/'
@@ -79,6 +85,8 @@ export function routeFor(pathname: string, search = '', hostname?: string): Rout
     if (isHubHost(hostname) && !new URLSearchParams(search).get('room')) return { page: 'hub' }
     return { page: 'game', info: cangua }
   }
+  const solo = SOLO_GAMES.find((x) => x.path === p)
+  if (solo) return { page: 'solo', info: solo }
   const g = GAMES.find((x) => x.path === (OLD_PATHS[p] ?? p))
   return g ? { page: 'game', info: g } : { page: 'game', info: cangua }
 }

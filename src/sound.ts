@@ -38,7 +38,48 @@ function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.
   }
 }
 
+/** Tiếng rào ngắn (xèo, rộp) lọc quanh `freq` */
+function noise(freq: number, dur: number, vol: number, delay = 0) {
+  if (muted) return
+  try {
+    ctx = ctx || new AudioContext()
+    const t = ctx.currentTime + delay
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = freq
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, t)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    src.connect(f).connect(g).connect(ctx.destination)
+    src.start(t)
+  } catch {
+    /* ignore */
+  }
+}
+
 export const sfx = {
+  sizzle() {
+    noise(5200, 0.7, 0.12)
+  },
+  crunch() {
+    for (let i = 0; i < 4; i++) noise(1800 + Math.random() * 1500, 0.05, 0.25, i * 0.045)
+  },
+  coins() {
+    for (let i = 0; i < 4; i++) tone(2100 + Math.random() * 900, 0.08, 'triangle', 0.06, i * 0.06)
+  },
+  ting() {
+    tone(1318, 0.18, 'sine', 0.12)
+    tone(1760, 0.35, 'sine', 0.12, 0.13)
+  },
+  wrong() {
+    tone(220, 0.14, 'square', 0.05)
+    tone(165, 0.22, 'square', 0.05, 0.12)
+  },
   roll() {
     for (let i = 0; i < 6; i++) tone(300 + Math.random() * 500, 0.05, 'square', 0.04, i * 0.07)
   },

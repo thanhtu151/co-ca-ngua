@@ -9,6 +9,7 @@ import { HubHome } from './hub/HubHome'
 // Mỗi game một đường dẫn riêng. '/' là cờ cá ngựa trên tên miền cũ, là sảnh trên tên miền sảnh.
 const GameApp = lazy(() => import('./hub/GameApp').then((m) => ({ default: m.GameApp })))
 const AdminPage = lazy(() => import('./admin/AdminPage').then((m) => ({ default: m.AdminPage })))
+const BanhMi = lazy(() => import('./games/banhmi/BanhMi').then((m) => ({ default: m.BanhMi })))
 initMusic()
 const route = routeFor(location.pathname, location.search)
 
@@ -19,6 +20,10 @@ createRoot(document.getElementById('root')!).render(
     ) : route.page === 'admin' ? (
       <Suspense fallback={<div className="loading">Đang tải…</div>}>
         <AdminPage />
+      </Suspense>
+    ) : route.page === 'solo' ? (
+      <Suspense fallback={<div className="loading">Đang tải…</div>}>
+        <BanhMi />
       </Suspense>
     ) : route.info.kind !== 'cangua' ? (
       <Suspense fallback={<div className="loading">Đang tải…</div>}>

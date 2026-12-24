@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { HOMOT_PATH } from '../src/games/homot/name'
 import { isHubHost, routeFor } from '../src/hub/games'
 
-const kind = (r: ReturnType<typeof routeFor>) => (r.page !== 'game' ? r.page : r.info.kind)
+const kind = (r: ReturnType<typeof routeFor>) => (r.page === 'game' ? r.info.kind : r.page)
 
 describe('định tuyến sảnh', () => {
   it('tên miền cũ giữ "/" là cờ cá ngựa', () => {
@@ -29,6 +29,7 @@ describe('định tuyến sảnh', () => {
         expect(kind(routeFor(p + '/', '?room=ABCD', h))).toBe('homot')
       }
       expect(kind(routeFor('/bau-cua', '', h))).toBe('baucua')
+      expect(routeFor('/banh-mi/', '', h).page).toBe('solo')
       expect(kind(routeFor('/keo-co', '', h))).toBe('keoco')
       expect(kind(routeFor('/xi-dach', '', h))).toBe('xidach')
       expect(kind(routeFor('/dat-bom', '', h))).toBe('datbom')
