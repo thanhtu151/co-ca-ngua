@@ -20,9 +20,9 @@ export interface RoomInfo {
 const STALE_MS = 86400_000
 /** Dòng lâu không được báo lại thì hỏi thẳng phòng: tin "hết người" có thể đã lạc, hoặc phòng chưa từng thức dậy sau khi máy chủ khởi động lại */
 const ASK_MS = 600_000
-/** Hỏi mỗi đợt chừng này phòng, nhiều nhất 4 phút một lượt */
+/** Hỏi song song từng đợt chừng này phòng; nhiều nhất nửa giờ một lượt, vì mỗi lần hỏi là một yêu cầu tính vào hạn mức */
 const ASK_BATCH = 20
-const ASK_EVERY_MS = 240_000
+const ASK_EVERY_MS = 1800_000
 /** Giữ số liệu mức dùng 14 ngày, gửi cho trang quản trị 48 giờ gần nhất */
 const USAGE_KEEP = (14 * 86400_000) / SLOT_MS
 const USAGE_SHOW = (48 * 3600_000) / SLOT_MS
