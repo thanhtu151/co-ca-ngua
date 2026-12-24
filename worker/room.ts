@@ -5,7 +5,7 @@ import { getAt, overlaps, same, setAt, split, type Node } from '../src/net/tree'
 import { uidOf } from '../src/net/uid'
 import { applyWrites, RULES, type Change, type Write } from './core'
 import type { Env } from './index'
-import type { RoomInfo, UseRow } from './registry'
+import type { Note, RoomInfo, UseRow } from './registry'
 import { SLOT_MS } from '../src/net/usage'
 
 /**
@@ -18,13 +18,13 @@ const SAVE_MS = 120_000
 const BIG_SAVE_MS = 10_000
 /** Phần đính kèm tối đa 16.384 byte, chừa chỗ cho thông tin của kết nối */
 const SNAP_MAX = 11_000
-/** Báo trang quản trị nhiều nhất mỗi phút một lần, trừ khi ván bắt đầu, kết thúc hoặc phòng hết người */
-const REPORT_MS = 60_000
+/** Báo sổ chung nhiều nhất 5 phút một lần, trừ khi phòng vừa có người, vừa hết người hoặc đang chờ người lạ: mỗi lần báo tốn một yêu cầu và một dòng ghi */
+const REPORT_MS = 300_000
 /** Tab bỏ quên vẫn giữ kết nối nhưng không báo “vẫn ở đây” nữa: quá mốc này thì không tính là có người (cùng mốc với src/net/life.ts) */
 const SIGNAL_MS = 180_000
-/** Mốc chống gửi dồn dập: mất cũng không sao, không đáng ghi ổ */
-/** Mức dùng: gom chừng này khung 5 phút rồi mới gửi sổ chung một lần, vì mỗi lần gửi là một yêu cầu */
+/** Mức dùng: gom chừng này khung 5 phút rồi mới gửi sổ chung, hoặc đi nhờ lần báo khác sớm hơn */
 const USE_BATCH = 3
+/** Mốc chống gửi dồn dập: mất cũng không sao, không đáng ghi ổ */
 const TRIVIAL = ['limits', 'chatlimit']
 const ALL = () => true
 /** Không có tin nào chừng này thì Cloudflare cho phòng ngủ và thôi tính tiền thời gian chạy */
@@ -35,7 +35,7 @@ const MAIN = '.room'
 const DEAD_MS = 100_000
 const SWEEP_MS = 10_000
 /** Phòng chỉ còn trang đang ngủ thì không có tin nào tới: tự dậy kiểm tra */
-const WATCH_MS = 300_000
+const WATCH_MS = 900_000
 /** Phòng đang nhận người lạ thì kiểm tra dày hơn, để không ghép ai vào phòng bỏ hoang */
 const WATCH_OPEN_MS = 100_000
 /** Phòng không ai vào quá lâu thì xoá dữ liệu */
@@ -75,6 +75,8 @@ interface Use {
   slot: number
   /** các khung đã xong, đợi gửi chung một lần */
   past?: UseRow[]
+  /** game của các ván vừa bắt đầu, chưa báo */
+  plays?: string[]
 }
 interface Saved {
   code: string
@@ -104,6 +106,13 @@ function fingerprint(s: string): string {
     b = Math.imul(b ^ c, 0x85ebca6b) ^ (b >>> 13)
   }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36)
+}
+
+/** Tin báo sổ chung của một phòng đang chờ người lạ; đã vào ván thì không ghép thêm ai */
+function seeking(told: string): boolean {
+  if (!told.startsWith('{')) return false
+  const i = JSON.parse(told) as RoomInfo
+  return i.pub === true && i.status === 'lobby'
 }
 
 export class Room extends DurableObject<Env> {
@@ -143,6 +152,7 @@ export class Room extends DurableObject<Env> {
       console.error('không đọc được ổ', e) // hết hạn mức: phòng mới vẫn chơi được, chỉ không lưu lại
     }
     if (main) this.setCore(main)
+    for (const b of ['rooms', 'grooms']) this.code ||= Object.keys((getAt(this.tree, [b]) as object) || {})[0] || ''
     // còn tên người trên ổ mà không rõ đã báo gì cho sổ chung: báo lại từ đầu
     if (getAt(this.tree, ['presence']) || getAt(this.tree, ['gpresence'])) this.told = '?'
     for (const ws of ctx.getWebSockets()) this.adopt(ws)
@@ -202,10 +212,7 @@ export class Room extends DurableObject<Env> {
   async fetch(req: Request): Promise<Response> {
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket', { status: 426 })
     const code = new URL(req.url).pathname.split('/').pop()!
-    if (!this.code) {
-      this.code = code
-      this.put("INSERT OR REPLACE INTO kv VALUES ('.code', ?)", code)
-    }
+    this.code ||= code
     if (this.ctx.getWebSockets().length >= 60) return new Response('full', { status: 503 })
     const { 0: client, 1: server } = new WebSocketPair()
     this.ctx.acceptWebSocket(server)
@@ -348,7 +355,8 @@ export class Room extends DurableObject<Env> {
       const status = [branch, this.code, 'status']
       if (getAt(this.tree, status) !== 'playing' || getAt(old, status) === 'playing') continue
       const kind = branch === 'rooms' ? 'cangua' : String(getAt(this.tree, [branch, this.code, 'kind']))
-      this.ctx.waitUntil(this.registry().played(kind).catch(() => {}))
+      this.use.plays = [...(this.use.plays || []), kind]
+      this.moved = true
     }
   }
 
@@ -390,10 +398,10 @@ export class Room extends DurableObject<Env> {
       }
       this.dropGhosts(now)
     }
-    const turned = this.report(now)
     const empty = !this.live().length
     this.meter(now)
-    if (empty || turned || now - this.flushed > (this.big ? BIG_SAVE_MS : SAVE_MS)) this.flush(now)
+    this.report(now)
+    if (empty || now - this.flushed > (this.big ? BIG_SAVE_MS : SAVE_MS)) this.flush(now)
     // những nhánh không nằm trong bản chụp phải xuống ổ trước khi phòng ngủ
     else if (quiet) this.flush(now, this.big ? ALL : (k) => k in KEEP)
     if (this.moved || quiet) {
@@ -405,7 +413,7 @@ export class Room extends DurableObject<Env> {
     if (empty && this.tree !== null) this.sleep(now)
   }
 
-  /** Đo mức dùng cho trang quản trị: đếm theo khung 5 phút, vài khung mới báo sổ chung một lần */
+  /** Đo mức dùng cho trang quản trị, đếm theo khung 5 phút */
   private meter(now: number) {
     const n = this.live().length
     this.use.n = Math.max(this.use.n, n)
@@ -414,13 +422,9 @@ export class Room extends DurableObject<Env> {
     const slot = Math.floor(now / SLOT_MS)
     this.use.slot ||= slot
     if (slot === this.use.slot && n) return
-    const kind = getAt(this.tree, ['rooms', this.code]) ? 'cangua' : getAt(this.tree, ['grooms', this.code, 'kind'])
-    const { msgs, ms, n: most, slot: then } = this.use
-    const past: UseRow[] = [...(this.use.past || []), ...(msgs ? [[then, msgs, ms, most] as UseRow] : [])]
-    const send = typeof kind === 'string' && past.length > 0 && (!n || past.length >= USE_BATCH)
-    this.use = { msgs: 0, ms: 0, n, slot, past: send ? [] : past.slice(-USE_BATCH * 4) }
+    const { msgs, ms, n: most, slot: then, past = [], plays } = this.use
+    this.use = { msgs: 0, ms: 0, n, slot, past: msgs ? [...past, [then, msgs, ms, most] as UseRow].slice(-USE_BATCH * 4) : past, plays }
     this.moved = true
-    if (send) this.ctx.waitUntil(this.registry().usedAll(kind, past).catch(() => {}))
   }
 
   /** Không còn ai: ghi mốc để tính ngày xoá. Mỗi lần ghi, mỗi lần hẹn giờ đều tính một dòng nên mốc còn mới thì thôi. */
@@ -474,8 +478,8 @@ export class Room extends DurableObject<Env> {
     this.write(old.map((k): Write => [`${branch}/${this.code}/${k}`, null]), undefined, Date.now())
   }
 
-  /** Báo cho trang quản trị: ai đang ở phòng này. Chỉ báo khi có thay đổi. Trả về true nếu ván vừa bắt đầu hoặc kết thúc. */
-  private report(now: number): boolean {
+  /** Báo cho trang quản trị: ai đang ở phòng này. Mức dùng và số ván đi chung một lần báo. */
+  private report(now: number) {
     const g = getAt(this.tree, ['grooms', this.code]) as Record<string, Node> | null
     const c = getAt(this.tree, ['rooms', this.code]) as Record<string, Node> | null
     const room = g || c
@@ -491,16 +495,25 @@ export class Room extends DurableObject<Env> {
     // phòng rủ bạn đang mở cửa thì phải có chủ phòng ở đó mới nhận người lạ
     if (info && opts?.pub === true && (opts.auto === true || String(room!.hostId) in info.people)) info.pub = true
     const text = info ? JSON.stringify(info) : ''
-    if (text === this.told) return false
-    const status = (x: string) => (x.startsWith('{') ? (JSON.parse(x) as RoomInfo).status : x)
-    const turned = status(text) !== status(this.told)
-    // phòng đang nhận người lạ thì báo ngay, để ghép đúng số người
-    if (!turned && !info?.pub && !this.open() && now - this.toldAt < REPORT_MS) return false
-    this.told = text
-    this.toldAt = now
+    const { past = [], plays = [] } = this.use
+    // phòng đang chờ người lạ thì báo ngay, để ghép đúng số người
+    const news = text !== this.told && (!text || !this.told.startsWith('{') || seeking(text) || this.open() || now - this.toldAt >= REPORT_MS)
+    const owed = past.length > 0 || plays.length > 0
+    if (!news && past.length < USE_BATCH && !(owed && !this.live().length)) return
+    const note: Note = { code: this.code, past, plays, kind: g ? String(g.kind) : c ? 'cangua' : '' }
+    if (text !== this.told) {
+      note.info = this.told = text
+      this.toldAt = now
+    }
+    this.use = { ...this.use, past: [], plays: [] }
     this.moved = true
-    this.ctx.waitUntil(this.registry().report(this.code, text).catch(() => void (this.told = '?')))
-    return turned
+    const lost = () => {
+      if (note.info !== undefined) this.told = '?'
+      this.use.past = [...past, ...(this.use.past || [])].slice(-USE_BATCH * 4)
+      this.use.plays = [...plays, ...(this.use.plays || [])]
+      this.moved = true
+    }
+    this.ctx.waitUntil(this.registry().note(note).catch(lost))
   }
 
   /** Sổ chung hỏi lại: dọn người đã đứt kết nối rồi trả lời hiện trạng, '' nếu không còn ai */
@@ -509,9 +522,9 @@ export class Room extends DurableObject<Env> {
     return this.told.startsWith('{') ? this.told : ''
   }
 
-  /** Lần báo gần nhất cho biết phòng đang nhận người lạ */
+  /** Lần báo gần nhất cho biết phòng đang chờ người lạ */
   private open() {
-    return this.told.includes('"pub":true')
+    return seeking(this.told)
   }
   private watch() {
     return this.open() ? WATCH_OPEN_MS : WATCH_MS
