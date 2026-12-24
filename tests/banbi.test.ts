@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { AIM_MS, AWAY_MS, BanBi, HIT, MAX_ROCKS, MISS, POWER_MAX, rockFits, MAX_CHAIN, SEATS, deadline, freeX, ringSize, winners, type BBiState } from '../src/games/banbi/logic'
-import { CAT, H, LINE, RING, SHOOTER_R, STEEL, Sim, VALUE, VMAX, W, firstHit, inRing, makeBalls, radiusOf, shooterId } from '../src/games/banbi/sim'
+import { AIM_MS, AWAY_MS, BanBi, CHASE_MODE, CHASE_START, HIT, HOLE_COUNT, HOLE_MODE, RING_MODE, allKnow, knowsKey, MAX_ROCKS, MISS, POWER_MAX, rockFits, MAX_CHAIN, SEATS, deadline, freeX, ringSize, winners, type BBiState } from '../src/games/banbi/logic'
+import { CAT, H, HOLES, HOLE_R, LAND, LINE, LOB, RING, ROLL_SHOT, SHOOTER_R, SINK, STEEL, Sim, THROW, VALUE, VMAX, W, inRing, makeBalls, radiusOf, shooterId, trace } from '../src/games/banbi/sim'
 
 function rng(seed: number) {
   let a = seed >>> 0
@@ -48,12 +48,131 @@ describe('bắn bi: vật lý', () => {
   })
   it('đường ngắm báo đúng viên sẽ chạm đầu tiên', () => {
     const balls = makeBalls([50, 42, 0, 50, 30, 1], [50, LINE])
-    const see = firstHit(balls, shooterId(0), 0, -1, 200)
+    const see = trace(balls, shooterId(0), 0, -100, ROLL_SHOT, [], 200)
     expect(see.ball?.id).toBe(0)
-    expect(see.d).toBeCloseTo(50 - SHOOTER_R - radiusOf(0))
-    expect(firstHit(balls, shooterId(0), 1, 0, 40)).toEqual({ d: 40, ball: null })
+    expect(LINE - see.end[1]).toBeGreaterThan(50 - SHOOTER_R - radiusOf(0) - 1.2)
+    expect(trace(balls, shooterId(0), 100, 0, ROLL_SHOT, [], 30).ball).toBeNull()
+    expect(balls.every((b) => b.vx === 0 && b.vy === 0)).toBe(true) // ngắm thử không đụng vào sân
     const sim = new Sim(balls, shooterId(0), 0, -120).run()
     expect([sim.hits[0].a, sim.hits[0].b]).toContain(0)
+  })
+  it('thả bổng bay qua đầu viên bi và sỏi, lăn thì đâm vào', () => {
+    const go = (k: number) => new Sim(makeBalls([50, 78, 0], [50, LINE], [50, 70, 3]), shooterId(0), 0, -110, k).run()
+    const over = go(LOB)
+    expect(over.hits[0].b).toBe(LAND)
+    expect(over.balls[0].y).toBe(78)
+    expect(over.balls[1].y).toBeLessThan(62)
+    expect(go(ROLL_SHOT).balls[0].y).not.toBe(78)
+    // ném đi xa hơn thả bổng vì chạm đất rồi còn lăn
+    const free = (k: number) => new Sim(makeBalls([], [50, LINE]), shooterId(0), 0, -90, k).run().balls[0].y
+    expect(free(THROW)).toBeLessThan(free(LOB))
+  })
+  it('bi nảy, đè nhau, rơi đâu cũng dừng dưới đất, trong sân, không chồng nhau', () => {
+    const r = rng(5)
+    for (let i = 0; i < 300; i++) {
+      const s = BanBi.newState([0, 1, 2, 3, 4, 5], r, { now: 0 })
+      const a = r() * Math.PI * 2
+      const v = 20 + r() * (VMAX - 20)
+      const sim = new Sim(makeBalls(s.ring, [20 + r() * 60, LINE, 30, 60], [70, 60, 2]), shooterId(0), Math.cos(a) * v, Math.sin(a) * v, i % 3, i % 2 ? HOLES : []).run()
+      expect(sim.step).toBeLessThan(8 * 120)
+      for (const b of sim.balls) {
+        expect([b.z, b.vz]).toEqual([0, 0])
+        expect(b.x >= b.r - 0.3 && b.x <= W - b.r + 0.3 && b.y >= b.r - 0.3 && b.y <= H - b.r + 0.3).toBe(true)
+        if (b.hole < 0) for (const c of sim.balls) if (c !== b && c.hole < 0) expect(Math.hypot(b.x - c.x, b.y - c.y)).toBeGreaterThan(b.r + c.r - 0.4)
+      }
+    }
+  })
+  it('lăn vừa sức thì lọt lỗ, mạnh quá thì vọt qua', () => {
+    const go = (v: number) => new Sim(makeBalls([], [HOLES[0], HOLES[1] + 14]), shooterId(0), 0, -v, ROLL_SHOT, HOLES).run()
+    expect(go(50).balls[0].hole).toBe(0)
+    expect(go(50).hits.at(-1)!.b).toBe(SINK)
+    expect(go(VMAX).balls[0].hole).not.toBe(0)
+  })
+})
+
+describe('bắn bi: kiểu chơi mới', () => {
+  const start = (mode: number, over: Partial<BBiState> = {}) => ({ ...BanBi.newState([0, 1, 2], () => 0, { now: 0, turns: 4, fx: true, mode }), ...over })
+  const pad = (sh: number[]) => [...sh, ...Array(SEATS * 2 - sh.length).fill(-1)]
+  const by = (h: number) => [HOLES[h * 2], HOLES[h * 2 + 1] + 14]
+  const fire = (s: BBiState, vx: number, vy: number, k = ROLL_SHOT) => BanBi.apply(s, s.cur, { t: 'shoot', vx, vy, k, now: s.t0 }, rng(3))!
+  it('có người mở trang cũ thì chơi luật cũ, không ném được', () => {
+    const seats = [{ id: 'alice' }, { id: 'bob' }, { id: 'bot-1', bot: true }]
+    expect(allKnow(seats, { [knowsKey('alice')]: true })).toBe(false)
+    expect(allKnow(seats, { [knowsKey('alice')]: true, [knowsKey('bob')]: true })).toBe(true)
+    const s = BanBi.newState([0, 1], () => 0, { now: 0, mode: HOLE_MODE })
+    expect([s.fx, s.mode]).toEqual([false, RING_MODE])
+    expect(BanBi.apply(s, 0, { t: 'shoot', vx: 0, vy: -100, k: LOB, now: s.t0 }, rng(1))).toBeNull()
+    for (const k of [3, -1, NaN]) expect(BanBi.apply(start(RING_MODE), 0, { t: 'shoot', vx: 0, vy: -100, k, now: s.t0 }, rng(1))).toBeNull()
+  })
+  it('bắn lỗ: vào đúng thứ tự mới được điểm, bi được nhặt ra cạnh miệng lỗ', () => {
+    const n = fire(start(HOLE_MODE, { sh: pad(by(0)) }), 0, -50)
+    expect([n.pts[0], n.next[0], n.cur, n.chain, n.last!.win]).toEqual([1, 1, 0, 1, 1])
+    expect(Math.hypot(n.sh[0] - HOLES[0], n.sh[1] - HOLES[1])).toBeGreaterThan(HOLE_R)
+    const wrong = fire(start(HOLE_MODE, { sh: pad(by(1)) }), 0, -50)
+    expect([wrong.pts[0], wrong.next[0], wrong.cur, wrong.sh[0] >= 0]).toEqual([0, 0, 1, true])
+  })
+  it('bắn lỗ: đẩy người khác xuống đúng lỗ thì họ được điểm; chưa đủ ba lỗ thì chọi trúng không ăn', () => {
+    const n = fire(start(HOLE_MODE, { sh: pad([HOLES[0], HOLES[1] + 25, HOLES[0], HOLES[1] + 14]) }), 0, -65)
+    expect(n.last!.sunk).toEqual([1])
+    expect([n.pts[0], n.pts[1], n.next[1], n.cur]).toEqual([0, 1, 1, 1])
+  })
+  it('bắn lỗ: cọp bắn trúng ai cũng được 1 điểm, người có điểm thì mất 1', () => {
+    const s = start(HOLE_MODE, { next: [HOLE_COUNT, 0, 0, 0, 0, 0], sh: pad([20, 90, 20, 75]) })
+    const poor = fire(s, 0, -60)
+    expect([poor.pts[0], poor.pts[1], poor.cur, poor.last!.robbed.length]).toEqual([1, 0, 0, 0])
+    const rich = fire({ ...s, pts: [3, 2, 0, 0, 0, 0] }, 0, -60)
+    expect([rich.pts[0], rich.pts[1], rich.last!.robbed]).toEqual([4, 1, [1]])
+  })
+  it('rượt bi: ai cũng có sẵn bi trên sân, trúng ai lấy của người đó, tổng không đổi', () => {
+    const s = start(CHASE_MODE, { sh: pad([20, 90, 20, 75, 80, 20]) })
+    expect(BanBi.newState([0, 1, 2], rng(1), { now: 0, fx: true, mode: CHASE_MODE }).sh.slice(0, 6).every((v) => v > 5)).toBe(true)
+    const n = fire(s, 0, -60)
+    expect([n.pts.slice(0, 3), n.cur, n.chain]).toEqual([[CHASE_START + 1, CHASE_START - 1, CHASE_START], 0, 1])
+    const none = fire({ ...s, pts: [3, 0, 3, 0, 0, 0] }, 0, -60)
+    expect([none.pts[0], none.cur]).toEqual([3, 1])
+  })
+  it('đoán trúng hay trượt theo việc có ăn điểm ở mọi kiểu chơi', () => {
+    const s = start(HOLE_MODE, { sh: pad(by(0)), bets: [0, HIT, MISS, 0, 0, 0] })
+    expect(fire(s, 0, -50).last!.right).toEqual([1])
+    expect(fire(s, 60, 0).last!.right).toEqual([2])
+  })
+  it('không thả sỏi lấp miệng lỗ', () => {
+    const s = start(HOLE_MODE)
+    expect(rockFits(s, HOLES[0], HOLES[1])).toBe(false)
+    expect(rockFits(s, 80, 70)).toBe(true)
+  })
+  it('máy chơi trọn ván ở cả ba kiểu, qua Firebase không đổi, trúng vừa phải', () => {
+    for (const mode of [RING_MODE, HOLE_MODE, CHASE_MODE]) {
+      let shots = 0
+      let good = 0
+      const kinds = new Set<number>()
+      for (let g = 0; g < 24; g++) {
+        const r = rng(g + 40)
+        const seats = Array.from({ length: 2 + (g % 5) }, (_, i) => i)
+        let s = BanBi.newState(seats, r, { now: 0, turns: 4, fx: true, mode })
+        expect(BanBi.normalize(wire(s))).toEqual(s)
+        while (s.phase !== 'over') {
+          let a = (BanBi.bot as (s: BBiState, p: number, r: () => number, now: number) => Parameters<typeof BanBi.apply>[2])(s, s.cur, r, s.t0 + 9000)
+          if (a.t === 'wipe') a = { t: 'tick', now: s.until }
+          const n = BanBi.apply(s, s.cur, a, r)!
+          expect(n).not.toBeNull()
+          expect(BanBi.normalize(wire(n))).toEqual(n)
+          expect(n.next.every((v) => v <= HOLE_COUNT)).toBe(true)
+          expect(n.pts.every((v) => v >= 0)).toBe(true)
+          if (mode === CHASE_MODE) expect(n.pts.reduce((x, y) => x + y)).toBe(seats.length * CHASE_START)
+          const b = makeBalls(n.ring, n.sh, n.rocks)
+          for (const x of b) for (const y of b) if (x.id < y.id) expect(Math.hypot(x.x - y.x, x.y - y.y)).toBeGreaterThan(x.r + y.r - 0.4)
+          shots++
+          if (n.last!.win > 0) good++
+          kinds.add(n.last!.k)
+          s = n
+        }
+        expect(s.order.every((p) => s.used[p] === 4)).toBe(true)
+      }
+      expect(kinds.size).toBe(3)
+      expect(good / shots, `kiểu ${mode}`).toBeGreaterThan(0.3)
+      expect(good / shots, `kiểu ${mode}`).toBeLessThan(0.85)
+    }
   })
 })
 

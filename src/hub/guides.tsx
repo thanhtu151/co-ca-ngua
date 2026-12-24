@@ -432,13 +432,22 @@ export const GUIDES: Record<GameKind, Guide> = {
   },
   banbi: {
     cards: [
-      ['👆', 'Bắn', 'Kéo lùi rồi thả ra. Kéo càng xa bắn càng mạnh.'],
-      ['🔮', 'Lấy bi', 'Bi văng ra khỏi vòng là của bạn, và được bắn tiếp, tối đa 3 cú.'],
+      ['👆', 'Bắn', 'Chọn lăn, ném hay thả bổng, kéo lùi rồi thả ra. Kéo càng xa bắn càng mạnh.'],
+      ['🔮', 'Ăn điểm', 'Bắn văng bi khỏi vòng, vào lỗ hoặc trúng bi người khác, tuỳ kiểu chơi. Ăn được thì bắn tiếp, tối đa 3 cú.'],
       ['⚡', 'Lúc chờ', 'Đoán cú bắn trúng hay trượt để lấy ⚡, dùng ⚡ phá người bắn.'],
       ['🏆', 'Thắng', 'Đủ số lượt, ai nhiều điểm nhất thì thắng.'],
     ],
     more: [
       {
+        items: [
+          'Bắn lỗ: vào lỗ 1, 2, 3 theo thứ tự, mỗi lỗ 1 điểm. Đủ ba lỗ thì thành cọp, bắn trúng bi ai cũng được 1 điểm.',
+          'Rượt bi: mỗi người có 3 viên. Bắn trúng bi ai thì lấy của họ 1 viên.',
+          'Thả bổng bay qua được sỏi và bi khác, ném bay thấp rồi lăn tiếp.',
+          'Kéo phần trên của sân để xoay góc nhìn, bấm 🗺️ để nhìn từ trên.',
+        ],
+      },
+      {
+        head: 'Vòng tròn và phá nhau',
         items: [
           'Bi thường 1 điểm, bi sắt 2 (nặng, khó đẩy), bi mắt mèo 3.',
           'Chọi trúng bi cái người khác thì lấy của họ 1 điểm, họ được bù 1 ⚡.',

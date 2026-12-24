@@ -418,6 +418,9 @@ describe('database rules', () => {
     await assertSucceeds(db('bob').ref('grooms/BANBI').set(serializeGRoom(next)))
     await assertFails(db('mallory').ref('grooms/BANBI').set(serializeGRoom(room)))
     for (const u of ['alice', 'bob']) await assertSucceeds(db(u).ref('gpresence/BANBI/' + u).set(TS))
+    // luật mới: dấu của từng người, kiểu chơi, cú thả bổng
+    const g2 = BanBi.newState([0, 1], Math.random, { now, fx: true, mode: 1 })
+    await assertSucceeds(db('alice').ref('grooms/BANBI').set(serializeGRoom({ ...room, opts: { ...room.opts, mode: 1, bi2_alice: true, bi2_bob: true }, g: BanBi.apply(g2, g2.cur, { t: 'shoot', vx: 0, vy: -90, x: 50, k: 2, now: g2.t0 }, Math.random)! })))
     const sig = (u: string, seat: number, m: object = {}) => db(u).ref('gbi/BANBI/' + seat).set({ k: 1, a: -1.57, p: 0.5, x: 50, e: 3, n: 1, ...m })
     await assertSucceeds(sig('bob', 1))
     await assertFails(sig('bob', 0))

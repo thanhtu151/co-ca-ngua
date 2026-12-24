@@ -1,5 +1,6 @@
 // Vẽ "Bắn Bi" trên canvas. Đơn vị là đơn vị sân (xem sim.ts), ngữ cảnh đã được phóng sẵn.
 import { COLORS, DEEP } from './look'
+import { CHASE_MODE, RING_MODE } from './logic'
 import { CAT, H, LINE, LINE_MAX, LINE_MIN, RING, STEEL, W } from './sim'
 
 type G = CanvasRenderingContext2D
@@ -56,7 +57,7 @@ function leaf(g: G, x: number, y: number, a: number, color: string, k = 1) {
 }
 
 /** Sân đất đầu xóm. Vẽ một lần rồi giữ lại. */
-export function ground(g: G) {
+export function ground(g: G, mode: number) {
   g.fillStyle = '#7fae4e'
   g.fillRect(0, 0, VIEW_W, VIEW_H)
   // hàng gạch bờ
@@ -109,20 +110,22 @@ export function ground(g: G) {
   leaf(g, 13, 79, -0.6, '#d9953a', 0.8)
   leaf(g, 86, 9, 1.2, '#8db04a')
   // vòng và vạch
-  scratch(g, () => g.arc(RING.x, RING.y, RING.r, 0, Math.PI * 2))
-  scratch(g, () => {
-    g.moveTo(LINE_MIN - 5, LINE)
-    g.lineTo(LINE_MAX + 5, LINE)
-  })
-  g.fillStyle = 'rgba(94,55,26,.75)'
-  g.font = '800 3.4px "Be Vietnam Pro", system-ui, sans-serif'
-  g.textAlign = 'right'
-  g.textBaseline = 'top'
-  g.fillText('VẠCH BẮN', LINE_MAX + 5, LINE + 8.5)
+  if (mode === RING_MODE) scratch(g, () => g.arc(RING.x, RING.y, RING.r, 0, Math.PI * 2))
+  if (mode !== CHASE_MODE) {
+    scratch(g, () => {
+      g.moveTo(LINE_MIN - 5, LINE)
+      g.lineTo(LINE_MAX + 5, LINE)
+    })
+    g.fillStyle = 'rgba(94,55,26,.75)'
+    g.font = '800 3.4px "Be Vietnam Pro", system-ui, sans-serif'
+    g.textAlign = 'right'
+    g.textBaseline = 'top'
+    g.fillText('VẠCH BẮN', LINE_MAX + 5, LINE + 8.5)
+  }
   g.restore()
 }
 
-const GLASS = ['#3f9be0', '#e4574b', '#46ad63', '#f0a92e', '#9a68d6', '#ec79ae']
+export const GLASS = ['#3f9be0', '#e4574b', '#46ad63', '#f0a92e', '#9a68d6', '#ec79ae']
 
 /** Một viên bi bán kính 1 tại gốc toạ độ. spin: góc xoay của vân bên trong */
 export function marble(g: G, color: string, deep: string, look: 'glass' | 'cat' | 'steel' | 'boss', spin: number) {

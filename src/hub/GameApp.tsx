@@ -50,7 +50,7 @@ import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadlin
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { BLOCKS as CR_BLOCKS, CaRo, CaRoBoard, DEFAULTS as CR_DEFAULTS, LEVELS as CR_LEVELS, NEEDS as CR_NEEDS, RUBS as CR_RUBS, SECONDS as CR_SECONDS, SIDE_COLORS as CR_COLORS, SIDE_NAMES as CR_SIDES, deadline as crDeadline, type CRAction, type CRState } from '../games/caro'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
-import { BanBi, BanBiBoard, DEFAULT_TURNS, TURN_CHOICES, deadline as biDeadline, type BBiAction, type BBiState } from '../games/banbi'
+import { BanBi, BanBiBoard, DEFAULT_TURNS, MODES as BI_MODES, TURN_CHOICES, allKnow as biAllKnow, deadline as biDeadline, knowsKey as biKnowsKey, type BBiAction, type BBiState } from '../games/banbi'
 import { DEFAULT_ROUNDS as XD_ROUNDS, ROUND_CHOICES as XD_ROUND_CHOICES, XiDach, XiDachBoard, type XDAction, type XDState } from '../games/xidach'
 import { SeatHead } from '../look/Head'
 import { LookPicker } from '../look/LookPicker'
@@ -635,15 +635,15 @@ function GameRoomView({
       if (seats.length < cfg.def.minPlayers) return
       const hostSeat = r.seats.findIndex((s) => s?.id === r.hostId)
       const bots = seats.filter((i) => r.seats[i]?.bot)
-      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'tiphu' ? { fx: tpAllKnow(r.seats, r.opts), visit: tpAllVisit(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : {}
+      const extra = kind === 'vedoan' ? { used: loadUsedWords() } : kind === 'baobo' ? { fx: allKnow(r.seats, r.opts) } : kind === 'tiphu' ? { fx: tpAllKnow(r.seats, r.opts), visit: tpAllVisit(r.seats, r.opts) } : kind === 'nammuoi' ? { newMaps: allNewMaps(r, present, conn.now()) } : kind === 'bancung' ? { x: bnAllKnow(r.seats, r.opts) } : kind === 'caulong' ? { real: clAllKnow(r.seats, r.opts) } : kind === 'sungnuoc' ? { maps: snAllKnow(r.seats, r.opts) } : kind === 'banbi' ? { fx: biAllKnow(r.seats, r.opts) } : {}
       r.g = cfg.def.newState(seats, Math.random, { ...r.opts, ...extra, host: hostSeat >= 0 ? hostSeat : seats[0], now: conn.now(), bots })
       if (kind === 'giandiep') r.opts = { ...r.opts, recent: rememberPair(r.opts.recent, (r.g as GDState).pair) }
       if (kind === 'sungnuoc') r.opts = { ...r.opts, last: (r.g as SNState).map }
       r.status = 'playing'
       return r
     })
-  // nhảy bao bố, bắn cung, cầu lông, súng nước: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
-  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'tiphu' ? tpKnowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : ''
+  // nhảy bao bố, bắn cung, cầu lông, súng nước, bắn bi: báo cho cả phòng biết trang này chơi được luật mới, ghi một lần lúc ngồi vào ghế
+  const mark = kind === 'baobo' ? knowsKey(myId) : kind === 'tiphu' ? tpKnowsKey(myId) : kind === 'bancung' ? bnKnowsKey(myId) : kind === 'caulong' ? clKnowsKey(myId) : kind === 'sungnuoc' ? snKnowsKey(myId) : kind === 'banbi' ? biKnowsKey(myId) : ''
   const mark2 = kind === 'tiphu' ? tpVisitKey(myId) : mark // tỉ phú đổi luật hai lần nên có hai dấu, trang bản trước chỉ nhìn dấu đầu
   const unknown = !!mark && room?.status === 'lobby' && mySeat >= 0 && (room.opts[mark] !== true || room.opts[mark2] !== true)
   useEffect(() => {
@@ -1875,6 +1875,27 @@ function GameRoomView({
             )}
             {kind === 'banbi' && (
               <div className="gh-opts">
+                <label>
+                  Kiểu chơi
+                  <select
+                    value={Number(room.opts.mode || 0)}
+                    disabled={!isHost}
+                    onChange={(e) => {
+                      const mode = Number(e.target.value)
+                      mutateLobby((r) => {
+                        r.opts = { ...r.opts, mode }
+                        return r
+                      })
+                    }}
+                  >
+                    {BI_MODES.map((m, i) => (
+                      <option key={i} value={i}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <small>{unknown || biAllKnow(room.seats, room.opts) ? BI_MODES[Number(room.opts.mode || 0)]?.text : 'Có người đang mở trang bản cũ, nhờ họ tải lại trang. Nếu chưa, ván này chơi kiểu vòng tròn cũ.'}</small>
+                </label>
                 <label>
                   Số lượt mỗi người
                   <select

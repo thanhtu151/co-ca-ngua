@@ -14,9 +14,9 @@ const assert = (c, m) => { if (!c) { ok = false; throw new Error('SAI: ' + m) } 
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--mute-audio', '--enable-unsafe-swiftshader'] })
 async function player(name, vp = { width: 1280, height: 860 }, touch = false) {
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: Number(process.env.DSF) || 1, ...(touch ? { hasTouch: true, isMobile: true } : {}) })
-  // máy chạy thử không có card hình: sân cầu lông 3D chỉ bật ở nơi cần thử
+  // máy chạy thử không có card hình: sân cầu lông và bắn bi 3D chỉ bật ở nơi cần thử
   if (process.env.THEME) await ctx.addInitScript((t) => { try { localStorage.setItem('ccn_theme', t) } catch { /* trang trống */ } }, process.env.THEME)
-  await ctx.addInitScript(() => { try { if (!localStorage.getItem('ccn_cau_view')) localStorage.setItem('ccn_cau_view', '2d') } catch { /* trang trống */ } })
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('ccn_cau_view')) localStorage.setItem('ccn_cau_view', '2d'); if (!localStorage.getItem('ccn_bi_flat')) localStorage.setItem('ccn_bi_flat', '1') } catch { /* trang trống */ } })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`))
   p.on('console', (m) => m.type() === 'error' && !/favicon|fonts|firebase-public|ERR_|net::/.test(m.text()) && errors.push(`[${name}] ${m.text()}`))
@@ -843,14 +843,14 @@ async function playMarbles() {
   const { A, others } = await setup('/ban-bi', 2, -1, 1)
   const B = others[0] // điện thoại nhỏ cảm ứng
   for (const i of [2, 3]) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
-  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await A.selectOption('.gh-opts select >> nth=1', '4')
   await sleep(500)
   assert((await groom(B)).opts.turns === 4, 'bi: chủ phòng đổi số lượt')
   await A.screenshot({ path: `${OUT}/banbi-lobby.png` })
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   await A.waitForSelector('.bi-field canvas')
   await B.waitForSelector('.bi-field canvas')
-  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.bi-field canvas', '.bi-act'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
+  const small = await B.evaluate(() => [document.documentElement.scrollWidth <= innerWidth + 1, ...['.bi-field', '.bi-act'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, Math.round(r.top), Math.round(r.bottom)] })])
   assert(small[0] && small.slice(1).every((r) => r[1] >= 0 && r[2] <= 640), 'bi: sân và hàng nút nằm trọn trong điện thoại 360×640 ' + JSON.stringify(small.slice(1)))
   const cdp = await B.context().newCDPSession(B)
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts })
@@ -869,7 +869,7 @@ async function playMarbles() {
           await A.locator('.bi-spot input').fill('30')
           assert(await A.locator('.bi-spot input').inputValue() === '30', 'bi: chọn được chỗ đặt bi')
         }
-        const c = await A.locator('.bi-field canvas').boundingBox()
+        const c = await A.locator('.bi-field').boundingBox()
         await A.mouse.move(c.x + c.width / 2, c.y + c.height * 0.6)
         await A.mouse.down()
         await A.mouse.move(c.x + c.width / 2 - 40, c.y + c.height * 0.6 + 170, { steps: 6 })
@@ -904,7 +904,7 @@ async function playMarbles() {
       await untilP(B, async (P) => (await groom(P)).g?.seq > seq, 'cú bắn của A tới máy B', 5000)
     } else if (b?.canAim) {
       const seq = r.g.seq
-      const c = await B.locator('.bi-field canvas').boundingBox()
+      const c = await B.locator('.bi-field').boundingBox()
       const x = c.x + c.width / 2, y = c.y + c.height * 0.55
       if (!seen.has('tap')) { // chạm nhẹ không được bắn
         await touch('touchStart', [{ x, y, id: 1 }]); await touch('touchEnd', [])
@@ -957,8 +957,10 @@ async function playMarblesPranks() {
   const [S, W] = await untilP(A, async () => ((await biNow(A)).canAim ? [A, B] : (await biNow(B)).canAim ? [B, A] : null), 'có người tới lượt')
   const w = W === A ? 0 : 1
   await W.click('.bi-act button >> nth=3')
-  const c = await W.locator('.bi-field canvas').boundingBox()
-  await W.mouse.click(c.x + c.width * 0.2, c.y + c.height * 0.12)
+  await sleep(1200) // máy quay chuyển sang nhìn từ trên
+  const c = await W.locator('.bi-field').boundingBox()
+  const at = await W.evaluate(() => window.__ccnBiAt(20, 20))
+  await W.mouse.click(c.x + at.x, c.y + at.y)
   const g = await untilP(S, async (P) => { const g = (await groom(P)).g; return g.rocks ? g : null }, 'sỏi tới máy người bắn', 5000)
   assert(g.power[w] === 2, 'bi: thả sỏi trừ 3 năng lượng')
   await W.click('.bi-act button >> nth=2')
@@ -975,7 +977,7 @@ async function playMarblesDrop() {
   const { A, others } = await setup('/ban-bi', 2, 1)
   const B = others[0]
   for (let i = 2; i < 6; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(300) }
-  await A.selectOption('.gh-opts select >> nth=0', '4')
+  await A.selectOption('.gh-opts select >> nth=1', '4')
   await sleep(300)
   await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
   // không ai bắn: hết 20 giây máy bắn thay cả hai người
@@ -993,6 +995,61 @@ async function playMarblesDrop() {
   await untilP(B, async (P) => (await groom(P)).g.last?.seat === 0, 'bắn thay chủ phòng', 15000)
   assert(Date.now() - t0 < 12000, 'bi: chủ phòng rời đi thì chỉ chờ ít giây rồi bắn thay')
   await B.context().close()
+}
+
+/** Bắn Bi: bắn lỗ rồi rượt bi, đủ ba cách bắn, tắt mở sân 3D giữa ván, đếm tin ngắm gửi đi */
+async function playMarblesModes() {
+  log('== Bắn Bi: bắn lỗ, rượt bi ==')
+  const { A, others } = await setup('/ban-bi', 2, 1)
+  const B = others[0]
+  await A.locator('.gh-seat >> nth=2 >> text=Thêm máy').click()
+  // A chơi sân 3D, B chơi sân phẳng: hai cách vẽ phải ra cùng một ván
+  for (const [P, v] of [[A, '0'], [B, '1']]) await P.evaluate((v) => localStorage.setItem('ccn_bi_flat', v), v)
+  for (const [mode, name] of [[1, 'bắn lỗ'], [2, 'rượt bi']]) {
+    await A.selectOption('.gh-opts select >> nth=0', String(mode))
+    await A.selectOption('.gh-opts select >> nth=1', '4')
+    await untilP(B, async (P) => (await groom(P)).opts.mode === mode, 'kiểu chơi tới máy B')
+    await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+    await untilP(B, async (P) => (await groom(P)).g?.mode === mode, 'vào ván', 8000)
+    assert((await groom(B)).g.fx === true, `bi: ${name}, cả phòng chơi luật mới`)
+    await untilP(A, async (P) => (await biNow(P))?.flat === false, 'sân 3D', 20000)
+    assert((await biNow(B)).flat === true, 'bi: máy tắt 3D thì có sân phẳng')
+    const kinds = new Set()
+    let n = 0, same = 0, shown = false
+    const end = Date.now() + 5 * 60000
+    while (Date.now() < end && (await groom(A)).status !== 'over') {
+      const r = await groom(A)
+      for (const [P, Q, seat] of [[A, B, 0], [B, A, 1]]) {
+        const v = await biNow(P)
+        if (!v?.canAim) continue
+        const k = n++ % 3
+        await P.locator(`.bi-shots button >> nth=${k}`).click()
+        const c = await P.locator('.bi-field').boundingBox()
+        const [x, y] = [c.x + c.width / 2, c.y + c.height * 0.62]
+        await P.mouse.move(x, y)
+        await P.mouse.down()
+        await P.mouse.move(x + 4, y + 105, { steps: 6 })
+        await untilP(Q, async (P) => { const m = (await biNow(P)).signals[seat]; return m?.k === r.g.seq && m.p > 0 && Math.round(m.p * 1000) % 10 === k }, 'thấy đúng cách bắn', 5000)
+        if (!shown) { shown = true; await sleep(900); await P.screenshot({ path: `${OUT}/banbi-mode${mode}.png` }) }
+        await P.mouse.up()
+        const g = await untilP(Q, async (P) => { const g = (await groom(P)).g; return g.seq > r.g.seq ? g : null }, 'cú bắn', 5000)
+        assertQuiet((g.last.k || 0) === k, 'bi: đúng cách bắn đã chọn')
+        kinds.add(k)
+        if (n < 5 && P === A) for (const to of [true, false]) { await P.click('.bi-mode'); await untilP(P, async (P) => (await biNow(P))?.flat === to, 'đổi kiểu sân', 20000) }
+      }
+      const g = (await groom(A)).g
+      if (g?.last) {
+        const v = await Promise.all([A, B].map(biNow))
+        if (v.every((q) => q && !q.rolling && q.key.startsWith(g.seq + ',')) && v[0].key === v[1].key) { assertQuiet(JSON.stringify(v[0].balls) === JSON.stringify(v[1].balls), 'bi: hai máy chiếu khớp'); same++ }
+      }
+      await sleep(120)
+    }
+    assert((await groom(B)).status === 'over' && kinds.size === 3 && same > 5, `bi: ${name} xong ván, ba cách bắn, ${same} lần so hai máy khớp`)
+    await sleep(2500)
+    await A.click('text=Về phòng chờ, chơi ván mới')
+    await untilP(B, async (P) => (await groom(P)).status === 'lobby', 'về phòng chờ')
+  }
+  for (const P of [A, B]) await P.context().close()
 }
 
 /** Tạt Lon: chuột, phím, cảm ứng, máy; mở lại trang và chủ phòng rời đi giữa trận */
@@ -3151,7 +3208,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'cuopco') await Promise.all([playFlag(), playFlagDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'nammuoi') await Promise.all([playHide(), playHideDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'sungnuoc') await Promise.all([playWater(), playWaterDrop()])
-  if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesPranks().then(playMarblesDrop)])
+  if (!process.env.ONLY || process.env.ONLY === 'banbi') await Promise.all([playMarbles(), playMarblesModes(), playMarblesPranks().then(playMarblesDrop)])
   if (!process.env.ONLY || process.env.ONLY === 'xidach') await Promise.all([playSqueeze(), playSqueezeDrop()])
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull(), process.env.OLD_BASE && playRichFull(process.env.OLD_BASE)])
   if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
