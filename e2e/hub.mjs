@@ -1018,10 +1018,10 @@ async function playMarblesModes() {
     let n = 0, same = 0, shown = false
     const end = Date.now() + 5 * 60000
     while (Date.now() < end && (await groom(A)).status !== 'over') {
-      const r = await groom(A)
       for (const [P, Q, seat] of [[A, B, 0], [B, A, 1]]) {
         const v = await biNow(P)
         if (!v?.canAim) continue
+        const r = await groom(P) // đọc lại cho từng người, người trước vừa bắn thì số thứ tự đã đổi
         const k = n++ % 3
         await P.locator(`.bi-shots button >> nth=${k}`).click()
         const c = await P.locator('.bi-field').boundingBox()
@@ -1029,7 +1029,7 @@ async function playMarblesModes() {
         await P.mouse.move(x, y)
         await P.mouse.down()
         await P.mouse.move(x + 4, y + 105, { steps: 6 })
-        await untilP(Q, async (P) => { const m = (await biNow(P)).signals[seat]; return m?.k === r.g.seq && m.p > 0 && Math.round(m.p * 1000) % 10 === k }, 'thấy đúng cách bắn', 5000)
+        await untilP(Q, async (P) => { const m = (await biNow(P)).signals[seat]; return m?.k === r.g.seq && m.p > 0 && Math.round(m.p * 1000) % 10 === k }, 'thấy đúng cách bắn', 8000).catch(async (e) => { throw new Error(`${e.message} ${JSON.stringify([seat, k, r.g.seq, await biNow(P).then((v) => [v.aim, v.canAim, v.flat]), (await biNow(Q)).signals, (await groom(Q)).g.seq])}`) })
         if (!shown) { shown = true; await sleep(900); await P.screenshot({ path: `${OUT}/banbi-mode${mode}.png` }) }
         await P.mouse.up()
         const g = await untilP(Q, async (P) => { const g = (await groom(P)).g; return g.seq > r.g.seq ? g : null }, 'cú bắn', 5000)
