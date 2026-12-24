@@ -2,6 +2,7 @@
 // Luật chỉ có trái phải và cao thấp; bề sâu (z) ở đây là phần trang trí, tính trên từng máy nên không cần gửi qua mạng.
 import * as THREE from 'three'
 import { VIEW_H, VIEW_W, UP } from './art'
+import { encode, lookOf } from '../../look/look'
 import { ARM, COURT, HIP, NECK, courtTexture, makeBody, makeCrowd, makeFaces, makeFlower, makeShuttle, makeSplat, makeTomato, makeTown, netTexture, type Body } from './models3d'
 import type { Actor, Spot, Stage } from './stage'
 import { HALF, NET, WIDE } from './world'
@@ -18,7 +19,11 @@ export type View = keyof typeof VIEWS
 
 const FOV = 34
 const STAND_Z = -3.05
-const TRAIL = 18
+/** Bốn góc sân, lúc chơi luôn phải nằm trong khung hình */
+const CORNERS = [-1, 1].flatMap((s) => [-1, 1].map((q) => [s * (HALF + 0.15), q * (WIDE + 0.1)] as const))
+const TRAIL = 26
+/** Cỡ quả cầu so với mẫu, màn hình nhỏ thì nhỉnh hơn một chút cho dễ thấy */
+const BIRDIE = { wide: 0.66, small: 0.88 }
 const CONFETTI = 90
 /** Mỗi nấc giảm bớt độ nét và bóng đổ cho máy yếu */
 const LEVELS = [
@@ -54,11 +59,14 @@ class Rig {
   shadow: THREE.Mesh
   hand = new THREE.Object3D()
   look: string
+  shape: Body
   z: number
   yaw = NaN
+  thin = false // đang mờ đi vì đứng chắn trước mắt
   scale = 1
   constructor(b: Body, look: string, s: Shared, z: number, casts: boolean) {
     this.look = look
+    this.shape = b
     this.z = z
     const mesh = (g: THREE.BufferGeometry, cast = casts) => {
       const m = new THREE.Mesh(g, s.toon)
@@ -102,12 +110,14 @@ export class Court3D {
   private sun = new THREE.DirectionalLight('#ffe9c4', 2.3)
   private shared: Shared
   private blaze: THREE.MeshToonMaterial // vợt và cầu đang có lửa
+  private veil: THREE.MeshToonMaterial // đồng đội đứng chắn trước mắt
   private rigs = new Map<number, Rig>()
   private bodies = new Map<string, Body>()
   private crowd: THREE.Mesh[]
   private net: THREE.Mesh
   private netRest: Float32Array
   private shuttle: THREE.Mesh
+  private ghost: THREE.Mesh // bóng của cầu, hiện xuyên qua người và vợt đứng chắn
   private spare: THREE.Mesh // cầu đang cầm chờ giao
   private ballShade: THREE.Mesh
   private mark: THREE.Group
@@ -119,7 +129,7 @@ export class Court3D {
   /** Tay và vợt của mình khi nhìn từ mắt mình */
   private hand = new THREE.Group()
   private handLook = ''
-  private eye: { x: number; z: number; up: number; pitch: number; yaw: number } | null = null
+  private eye: { x: number; z: number; pitch: number; yaw: number; fov: number } | null = null
   private name: View = 'vai'
   private trail: THREE.Mesh
   private path: { x: number; y: number; z: number; t: number }[] = [] // vệt cầu
@@ -158,6 +168,7 @@ export class Court3D {
     steps.needsUpdate = true
     const toon = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: steps })
     this.blaze = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: steps, emissive: '#ff7a10' })
+    this.veil = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: steps, transparent: true, opacity: 0.22 })
     const arc = new THREE.RingGeometry(0.5, 1.02, 20, 1, 0, 2.7)
     this.shared = { toon, shade: new THREE.MeshBasicMaterial({ color: '#0c2a22', transparent: true, opacity: 0.35, depthWrite: false }), faces: makeFaces(), splat: makeSplat(), arc, disc: new THREE.CircleGeometry(0.34, 20).rotateX(-Math.PI / 2) }
 
@@ -198,9 +209,12 @@ export class Court3D {
 
     const birdie = makeShuttle()
     this.shuttle = new THREE.Mesh(birdie, toon)
+    this.ghost = new THREE.Mesh(birdie, new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.8, depthFunc: THREE.GreaterDepth, depthWrite: false }))
+    this.ghost.renderOrder = 3
+    this.shuttle.add(this.ghost)
     this.spare = new THREE.Mesh(birdie, toon)
     this.shuttle.castShadow = this.spare.castShadow = true
-    this.ballShade = new THREE.Mesh(this.shared.disc, this.shared.shade)
+    this.ballShade = new THREE.Mesh(this.shared.disc, new THREE.MeshBasicMaterial({ color: '#0c2a22', transparent: true, opacity: 0.55, depthWrite: false }))
     this.ballShade.position.y = 0.014
 
     const flatRing = (a: number, b: number) => new THREE.RingGeometry(a, b, 32).rotateX(-Math.PI / 2)
@@ -253,13 +267,15 @@ export class Court3D {
   }
 
   private rig(a: Actor, stand: boolean): Rig {
-    const look = `${a.p}:${a.team}:${stand}`
+    const mine = lookOf(a.p)
+    const code = mine ? encode(mine) : 0
+    const look = `${a.p}:${a.team}:${stand}:${code}`
     const old = this.rigs.get(a.p)
     if (old?.look === look) return old
     if (old) this.drop(a.p, old)
-    const key = `${a.p}:${a.team}`
+    const key = `${a.p}:${a.team}:${code}`
     let b = this.bodies.get(key)
-    if (!b) this.bodies.set(key, (b = makeBody(a.p, a.team)))
+    if (!b) this.bodies.set(key, (b = makeBody(a.p, a.team, code)))
     const r = new Rig(b, look, this.shared, stand ? STAND_Z : 0, !stand)
     this.rigs.set(a.p, r)
     this.scene.add(r.root, r.shadow)
@@ -427,15 +443,15 @@ export class Court3D {
       const lie = b.moving ? Math.atan2((this.z1 - this.z0) * 0.5, Math.abs(b.land - b.x0) || 1) : 0.4
       this.shuttle.rotation.set(0, -Math.sign(Math.cos(b.ang)) * lie, b.ang, 'YZX')
       const away = Math.hypot(b.x - this.camera.position.x, this.ballZ - this.camera.position.z)
-      // nhìn dọc sân thì cầu ở xa bé tí: phóng to dần theo khoảng cách cho dễ thấy
-      this.shuttle.scale.setScalar((st.small ? 1.45 : 1.2) * (ahead(this.name) ? clamp(away / 6, 0.8, 1.9) : 1))
+      // nhìn dọc sân thì cầu ở xa bé tí: nhỉnh lên một chút theo khoảng cách, còn lại nhờ vệt bay
+      this.shuttle.scale.setScalar((st.small ? BIRDIE.small : BIRDIE.wide) * (ahead(this.name) ? clamp(away / 9, 0.8, 1.6) : 1))
       this.shuttle.material = b.hot ? this.blaze : this.shared.toon
       this.ballShade.position.set(b.x, 0.014, this.ballZ)
       this.ballShade.scale.setScalar(clamp(0.55 - b.y * 0.05, 0.28, 0.55))
       if (b.moving) this.path.push({ x: b.x, y, z: this.ballZ, t: st.pt })
       else if (this.thump < 0) this.thump = b.y < 0.1 ? st.pt : 0
     }
-    this.path = this.path.filter((q) => st.pt - q.t < (b?.smash ? 260 : 190)).slice(-TRAIL)
+    this.path = this.path.filter((q) => st.pt - q.t < (b?.smash ? 360 : 300)).slice(-TRAIL)
     this.ribbon(b?.hot ?? false, b?.smash ?? false, st.small)
 
     const holder = st.actors.find((a) => a.hold)
@@ -446,7 +462,7 @@ export class Court3D {
       r.hand.getWorldPosition(this.spare.position)
       this.spare.position.y -= 0.04
       this.spare.rotation.z = -Math.PI / 2
-      this.spare.scale.setScalar(st.small ? 1.3 : 1.1)
+      this.spare.scale.setScalar(st.small ? BIRDIE.small : BIRDIE.wide)
     }
 
     this.mark.visible = !!st.mark
@@ -482,8 +498,26 @@ export class Court3D {
     this.crowd.forEach((m, i) => (m.position.y = st.calm ? 0 : Math.abs(Math.sin(st.pt / 140 + i * 1.57)) * (st.winner >= 0 ? 0.16 : st.joy * 0.2)))
     this.party(st)
     this.aim(st, view)
+    this.clear(st)
+    ;(this.net.material as THREE.Material).opacity = ahead(this.name) ? 0.6 : 1 // nhìn qua lưới vẫn rõ sân bên kia
     this.front.visible = this.camera.position.z < 5
     this.renderer.render(this.scene, this.camera)
+  }
+
+  /** Nhìn từ mắt mình: đồng đội đứng ngay phía trước thì mờ đi cho khỏi che sân */
+  private clear(st: Stage) {
+    const eye = this.camera.position
+    for (const a of st.actors) {
+      const r = this.rigs.get(a.p)!
+      const thin = this.hand.visible && !a.me && a.team === (st.mySide > 0 ? 1 : 0) && Math.hypot(a.x - eye.x, r.z - eye.z) < 3.2
+      if (thin !== r.thin)
+        r.root.traverse((o) => {
+          const m = o as THREE.Mesh
+          if (m.isMesh && m !== r.arc) m.material = thin ? this.veil : this.shared.toon
+        })
+      if (thin) r.racket.material = this.veil // pose() gán lại chất liệu vợt mỗi khung hình
+      r.thin = thin
+    }
   }
 
   private fit(w: number, h: number) {
@@ -521,34 +555,19 @@ export class Court3D {
   private ride(st: Stage, me: Actor) {
     const own = this.name === 'mat'
     const f = -(st.mySide || -1)
-    const b = st.ball
-    const z = me.z
-    const e = (this.eye ??= { x: me.x, z, up: 0, pitch: 0, yaw: 0 })
-    const k = own ? 1 : ease(st.dt, 9)
+    const e = (this.eye ??= { x: me.x, z: me.z, pitch: 0, yaw: 0, fov: 0 })
+    const k = own ? 1 : ease(st.dt, 5)
     e.x += (me.x - e.x) * k
-    e.z += (z - e.z) * k
-    // cầu bay về phía mình thì ngước theo cầu, xoay nhẹ sang bên cầu
-    // sát lưới thì lùi mắt lại một chút, không thì mép lưới che hết khung hình
-    const cx = own ? -f * Math.max(1.2, Math.abs(e.x)) : e.x - f * 4.2
-    const cy = own ? 1.62 + me.up : 3.3
-    const cz = own ? e.z : e.z * 0.82
-    let pitch = own ? -0.16 : -0.3
-    let yaw = own ? clamp((e.z * f) / 9, -0.3, 0.3) : clamp((cz * f) / 14, -0.2, 0.2)
-    if (b && b.moving) {
-      const [ax, az] = [(b.x - cx) * f, (this.ballZ - cz) * f]
-      const flatD = Math.max(1.2, Math.hypot(ax, az))
-      const rise = Math.atan2(b.y - cy, flatD)
-      // giữ cầu trong khung mà không rời mắt khỏi sân quá nhiều
-      const room = own ? 0.3 : 0.24
-      if (rise > pitch + room) pitch = Math.min(own ? 0.32 : -0.06, rise - room)
-      if (ax > 0.5) yaw += clamp((-Math.atan2(az, ax) - yaw) * (own ? 0.45 : 0.25), -0.4, 0.4)
-    }
-    e.pitch += (pitch - e.pitch) * ease(st.dt, 6)
-    e.yaw += (yaw - e.yaw) * ease(st.dt, 5)
+    e.z += (me.z - e.z) * k
+    const see = own ? this.fromEyes(st, me, f) : this.fromBehind(st, me, f)
+    if (!e.fov) Object.assign(e, see)
+    e.pitch += (see.pitch - e.pitch) * ease(st.dt, 6)
+    e.yaw += (see.yaw - e.yaw) * ease(st.dt, 5)
+    e.fov += (see.fov - e.fov) * ease(st.dt, see.fov > e.fov ? 9 : 1.5) // mở rộng nhanh, thu lại từ từ
     const sh = st.calm ? 0 : st.shake * 0.04
     const cam = this.camera
-    cam.fov = own ? 64 : 48
-    cam.position.set(clamp(cx, -8.9, 8.9) + Math.sin(st.pt / 17) * sh, cy + Math.cos(st.pt / 13) * sh, cz)
+    cam.fov = e.fov
+    cam.position.set(see.x + Math.sin(st.pt / 17) * sh, see.y + Math.cos(st.pt / 13) * sh, see.z)
     // f = 1: nhìn về +x; yaw dương là quay sang trái
     cam.rotation.set(e.pitch, (f > 0 ? -Math.PI / 2 : Math.PI / 2) + e.yaw, 0, 'YXZ')
     this.view = null
@@ -557,11 +576,37 @@ export class Court3D {
     if (own) this.myHand(st, me)
   }
 
+  /** Máy đứng cao sau vạch cuối sân: thấy trọn hai bên, người mình không che được đối thủ */
+  private fromBehind(st: Stage, me: Actor, f: number) {
+    const [back, y] = [10.5, 6.4]
+    const angle = (x: number, h: number) => Math.atan2(h - y, Math.max(1, x * f + back))
+    const b = st.ball
+    let top = -0.2
+    if (b) top = clamp(angle(b.x, b.y) + 0.05, top, 0.25)
+    const low = Math.min(angle(-f * (HALF + 0.35), 0), angle(me.x, 0) - 0.03)
+    return { x: -f * back, y, z: this.eye!.z * 0.3, pitch: (top + low) / 2, yaw: 0, fov: ((top - low) * 180) / Math.PI + 1 }
+  }
+
+  private fromEyes(st: Stage, me: Actor, f: number) {
+    const b = st.ball
+    // sát lưới thì lùi mắt lại một chút, không thì mép lưới che hết khung hình
+    const [x, y, z] = [-f * Math.max(1.6, Math.abs(me.x)), 1.95 + me.up, me.z]
+    let pitch = -0.16
+    let yaw = clamp((z * f) / 9, -0.3, 0.3)
+    if (b && b.moving) {
+      const [ax, az] = [(b.x - x) * f, (this.ballZ - z) * f]
+      const rise = Math.atan2(b.y - y, Math.max(1.2, Math.hypot(ax, az)))
+      // giữ cầu trong khung mà không rời mắt khỏi sân quá nhiều
+      if (rise > pitch + 0.3) pitch = Math.min(0.14, rise - 0.3)
+      if (ax > 0.5) yaw += clamp((-Math.atan2(az, ax) - yaw) * 0.45, -0.4, 0.4)
+    }
+    return { x, y, z, pitch, yaw, fov: 68 }
+  }
+
   private myHand(st: Stage, me: Actor) {
-    const look = `${me.p}:${me.team}`
+    const { look, shape: g } = this.rigs.get(me.p)!
     if (this.handLook !== look) {
       this.handLook = look
-      const g = this.bodies.get(look)!
       const arm = new THREE.Mesh(g.arm, this.shared.toon)
       const racket = new THREE.Mesh(g.racket, this.shared.toon)
       racket.position.x = ARM + 0.02
@@ -570,18 +615,20 @@ export class Court3D {
     }
     const h = this.hand
     ;(h.children[1] as THREE.Mesh).material = me.fire ? this.blaze : this.shared.toon
+    // lúc nghỉ vợt ngả ra mép phải để không che cầu và đối thủ
+    const REST = -0.85
     // 0 = vợt dựng đứng, âm là ngả về phía trước
     let tip = -0.35 + Math.sin(st.pt / 300) * 0.03
-    let side = -0.3
+    let side = REST
     if (me.swing >= 0) {
       const k = me.swing < 0.4 ? 1 - (1 - me.swing / 0.4) ** 2 : 1
       const back = me.swing > 0.6 ? (me.swing - 0.6) / 0.4 : 0
       tip = me.high ? 0.5 - k * 2 : -2.7 + k * 2.2
       tip += (-0.35 - tip) * back
-      side = -0.3 + Math.sin(Math.min(1, me.swing / 0.6) * Math.PI) * 0.5
+      side = REST + Math.sin(Math.min(1, me.swing / 0.6) * Math.PI) * 1.05
     } else if (me.hold) tip = -2.3
     else if (me.run) tip += Math.sin(me.run) * 0.06
-    h.position.set(0.5, -0.62 + (me.run ? Math.abs(Math.cos(me.run)) * 0.03 : 0), -0.95)
+    h.position.set(0.62, -0.7 + (me.run ? Math.abs(Math.cos(me.run)) * 0.03 : 0), -0.95)
     h.rotation.set(tip, 0, Math.PI / 2 + side, 'XYZ')
     if (me.hold) {
       this.spare.position.set(-0.28, -0.34, -1)
@@ -631,8 +678,9 @@ export class Court3D {
         const across = Math.abs(dx * Math.cos(az) - pz * Math.sin(az))
         const ahead = -dx * Math.sin(az) * Math.cos(pitch) - dy * Math.sin(pitch) - pz * Math.cos(az) * Math.cos(pitch)
         const rise = Math.abs(dy * Math.cos(pitch) - (dx * Math.sin(az) + pz * Math.cos(az)) * Math.sin(pitch))
-        w = Math.max(w, Math.min(8.6, Math.max(across / 0.86, (rise / 0.94) * this.camera.aspect) - ahead * half))
+        w = Math.max(w, Math.min(10, Math.max(across / 0.86, (rise / 0.94) * this.camera.aspect) - ahead * half))
       }
+      for (const [cx, cz] of CORNERS) see(cx, 0, cz)
       for (const a of st.actors) see(a.x, 0, this.rigs.get(a.p)?.z ?? 0)
       if (b) {
         see(b.x, Math.min(b.y, 4.3), this.ballZ)
@@ -668,13 +716,15 @@ export class Court3D {
       // bề rộng của vệt luôn nằm ngang với mắt nhìn
       const d = new THREE.Vector3(e.x - a.x, e.y - a.y, e.z - a.z).cross(new THREE.Vector3(eye.x - q.x, eye.y - q.y, eye.z - q.z)).normalize()
       const k = i / (n - 1)
-      const half = (smash ? 0.13 : 0.055) * k * (small ? 1.3 : 1)
+      // càng xa mắt vệt càng rộng ra để trên màn hình vẫn đủ nhìn
+      const far = clamp(Math.hypot(eye.x - q.x, eye.y - q.y, eye.z - q.z) / 10, 0.5, 1.5)
+      const half = (smash ? 0.11 : 0.075) * k * far * (small ? 1.3 : 1)
       d.multiplyScalar(half)
       pos.setXYZ(i * 2, q.x + d.x, q.y + d.y, q.z + d.z)
       pos.setXYZ(i * 2 + 1, q.x - d.x, q.y - d.y, q.z - d.z)
       if (hot) c.setRGB(1, 0.12 + k * 0.45, 0.02)
       else c.set('#ffffff')
-      for (const o of [0, 1]) col.setXYZW(i * 2 + o, c.r, c.g, c.b, k * (smash ? 0.85 : 0.5))
+      for (const o of [0, 1]) col.setXYZW(i * 2 + o, c.r, c.g, c.b, k * (smash ? 0.95 : 0.9))
     })
     pos.needsUpdate = col.needsUpdate = true
     this.trail.geometry.setDrawRange(0, (n - 1) * 6)
@@ -746,7 +796,13 @@ export class Court3D {
       if (!r) return null
       const p = r.root.position
       // nhìn từ mắt mình thì chữ của mình hiện ở mép dưới, không cần tên
-      if (!r.root.visible) return h > 1.7 && h < 2 ? null : { x: -2.2, y: 0.2, s: 1 }
+      const tag = h > 1.7 && h < 2
+      if (!r.root.visible) return tag ? null : { x: -2.2, y: 0.2, s: 1 }
+      // nhìn dọc sân thì tên nằm dưới chân, chừa chỗ trên đầu cho cầu
+      if (tag && ahead(this.name)) {
+        const foot = this.project(p.x, 0, p.z, st.small)
+        return foot && { ...foot, y: foot.y + 0.24 * foot.s }
+      }
       const at = this.project(p.x, p.y + Math.min(h, 1.5) * r.scale, p.z, st.small)
       if (!at) return null
       // phần trên đầu tính theo cỡ chữ để không đè lên mặt
@@ -761,7 +817,9 @@ export class Court3D {
   /** Số đo cho kiểm thử */
   info() {
     const { calls, triangles } = this.renderer.info.render
-    return { calls, triangles, level: this.level }
+    // góc sân nào đang lọt ra ngoài khung
+    const cut = CORNERS.filter(([x, z]) => new THREE.Vector3(x, 0, z).project(this.camera).toArray().some((v) => Math.abs(v) > 1)).length
+    return { calls, triangles, level: this.level, cut }
   }
 
   dispose() {
@@ -780,6 +838,7 @@ export class Court3D {
     this.shared.toon.gradientMap?.dispose()
     this.shared.toon.dispose()
     this.blaze.dispose()
+    this.veil.dispose()
     this.sun.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()

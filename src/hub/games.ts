@@ -18,6 +18,7 @@ export const GAMES: GameInfo[] = [
   { kind: 'oanquan', path: '/o-an-quan', name: 'Ô Ăn Quan', tagline: 'Rải quân, ăn quan, bàn 4 cạnh cho cả nhóm', players: '2–4 người', emoji: '🪨', color: '#2FA05A' },
   { kind: 'covua', path: '/co-vua', name: 'Cờ Vua', tagline: 'Hai người đấu, cả phòng đoán nước, cổ vũ, ném cà chua. Thắng ở lại!', players: '2–8 người', emoji: '♟️', color: '#5B5478' },
   { kind: 'cotuong', path: '/co-tuong', name: 'Cờ Tướng', tagline: 'Đấu trí hai người hoặc với máy, có đồng hồ và xem lại ván', players: '2 người', emoji: '🐘', color: '#B23A2A' },
+  { kind: 'caro', path: '/co-ca-ro', name: 'Cờ Ca Rô', tagline: 'Hai phe thay nhau đánh trên giấy ô ly, đoán trúng nước đối thủ thì được cục tẩy', players: '2–8 người', emoji: '❌', color: '#2467B8' },
   { kind: 'homot', path: HOMOT_PATH, name: HOMOT_NAME, tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
   { kind: 'xidach', path: '/xi-dach', name: 'Xì Dách', tagline: 'Nặn từng lá cho hồi hộp, cả bàn thổi phù phù, nhà cái xét bài', players: '2–8 người', emoji: '🃏', color: '#1E7A4C' },

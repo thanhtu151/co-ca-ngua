@@ -26,9 +26,15 @@
 .cl-field > canvas { position: relative; }
 .cl-view { position: absolute; top: 8px; right: 8px; padding: 5px 11px; border-radius: 99px; border: 2px solid var(--edge); background: rgba(255, 250, 240, .9); color: var(--ink); font: inherit; font-size: .8rem; font-weight: 800; cursor: pointer; }
 :where([data-theme="dark"]) .cl-view { background: rgba(42, 35, 28, .9); }
+.cl-auto { right: auto; left: 8px; }
+.cl-auto[aria-pressed='true'] { background: #d5eec7; }
+:where([data-theme="dark"]) .cl-auto[aria-pressed='true'] { background: #273e17; }
 .cl-title { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); width: max-content; max-width: 94%; text-align: center; padding: 7px 22px; border-radius: 24px; pointer-events: none;
   background: var(--surface); border: 3px solid var(--edge); box-shadow: 0 5px 0 var(--drop); font-weight: 800; font-size: clamp(1.05rem, 3.4vw, 1.6rem); line-height: 1.25; animation: clPop .25s ease-out; }
 .cl-title small { display: block; font-size: .62em; font-weight: 700; color: var(--ink-soft); }
+/* đang trong trận thì chữ nằm sát mép dưới, không che đối thủ và lưới */
+.cl-low { top: auto; bottom: 7px; padding: 3px 16px; border-radius: 18px; font-size: clamp(.86rem, 2.2vw, 1.15rem); }
+.cl-low small { font-size: .8em; }
 .cl-count { font-size: clamp(2.4rem, 9vw, 4rem); padding: 0 32px; }
 @keyframes clPop { from { transform: translateX(-50%) scale(.5); opacity: 0; } }
 
@@ -61,6 +67,12 @@
 .cl-strong { background: #ffc46b; }
 :where([data-theme="dark"]) .cl-strong { --ink: var(--on-bright); color: var(--ink); }
 
+.cl-acts[data-hit='1'] .cl-soft, .cl-acts[data-hit='1'] .cl-strong { background: #ffe45c; }
+:where([data-theme="dark"]) .cl-acts[data-hit='1'] .cl-soft, :where([data-theme="dark"]) .cl-acts[data-hit='1'] .cl-strong { --ink: var(--on-bright); color: var(--ink); }
+.cl-acts .cl-strong { position: relative; }
+/* vòng canh nhịp: --ring đi từ 1 về 0, 2 = ẩn */
+.cl-acts .cl-strong::after { content: ''; position: absolute; inset: calc(var(--ring, 2) * -22px - 4px); border: 4px solid #e2483d; border-radius: calc(24px + var(--ring, 2) * 16px); opacity: calc((1.5 - var(--ring, 2)) * 2); pointer-events: none; }
+
 .cl-fun { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 14px; margin-top: 10px; }
 .cl-fun button { height: 40px; min-width: 42px; padding: 0 8px; border-radius: 13px; border: 2.5px solid var(--edge); background: var(--surface); color: var(--ink); font: inherit; font-weight: 800; font-size: 1.2rem; line-height: 1; box-shadow: 0 3px 0 var(--drop); cursor: pointer; touch-action: manipulation; }
 .cl-fun button:active { transform: translateY(3px); box-shadow: none; }
@@ -87,6 +99,7 @@
 }
 @media (max-width: 700px) {
   .cl-view { top: 5px; right: 5px; padding: 3px 8px; font-size: .68rem; }
+  .cl-auto { right: auto; left: 5px; }
   .cl-team { padding: 4px 34px 4px 8px; gap: 4px; }
   .cl-right { padding: 4px 8px 4px 34px; }
   .cl-who { gap: 0 8px; font-size: .82rem; }

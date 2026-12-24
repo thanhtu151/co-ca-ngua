@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Brain } from '../src/games/sungnuoc/brain'
-import { BODY, BUSHES, H, JARS, SPAWNS, SPOTS, W, blocked, clear, dist, nearJar, nextStep, pathLen, settle, walk } from '../src/games/sungnuoc/map'
-import { SungNuoc, matchOf, normalize, ranking, splitTeams, winTeam, winners, type SNState } from '../src/games/sungnuoc/logic'
+import { BODY, H, MAPS, W, dist } from '../src/games/sungnuoc/map'
+import { SungNuoc, allKnow, knowsKey, matchOf, normalize, ranking, splitTeams, winTeam, winners, type SNState } from '../src/games/sungnuoc/logic'
 import { Pilot, RANGE, Spray, assist, hiddenFrom, predict, spraying, type Ctx, type MoveMsg, type NewEv } from '../src/games/sungnuoc/sim'
 import { DOWN_MS, ITEM_MS, SAFE_MS, SEATS, Sim, isUp, itemAt, type Ev, type Match } from '../src/games/sungnuoc/world'
 
@@ -15,7 +15,7 @@ function rng(seed: number) {
   }
 }
 const solo = Array(SEATS).fill(-1) as number[]
-const M: Match = { players: [0, 1, 2], team: solo, dur: 120_000, rid: 'rtest' }
+const M: Match = { players: [0, 1, 2], team: solo, dur: 120_000, rid: 'rtest', map: MAPS[0] }
 let n = 0
 const ev = (s: number, t: number, e: Ev['e'], x: Partial<Ev> = {}): Ev => ({ id: 'e' + String(n++).padStart(6, '0'), s, t, k: 0, e, ...x })
 const run = (evs: Ev[], t: number, m = M) => {
@@ -24,34 +24,65 @@ const run = (evs: Ev[], t: number, m = M) => {
   return s.at(t)
 }
 
-describe('súng nước: bản đồ', () => {
-  it('chỗ xuất phát, chỗ đồ, lu nước đều đi tới được', () => {
-    for (const p of [...SPAWNS, ...SPOTS, ...BUSHES]) {
-      expect(blocked(p.x, p.y, BODY - 0.01)).toBe(false)
-      expect(pathLen(SPAWNS[0], p)).toBeGreaterThanOrEqual(0)
+describe.each(MAPS)('súng nước: bản đồ $name', (map) => {
+  const { spawns, spots, bushes, jars, taps } = map
+  it('chỗ xuất phát, chỗ đồ, bụi, lu nước đều đi tới được', () => {
+    expect([spawns.length, spots.length]).toEqual([8, 8]) // luật máy chủ chỉ nhận số thứ tự 0..9
+    for (const p of [...spawns, ...spots, ...bushes]) {
+      expect(map.blocked(p.x, p.y, BODY - 0.01), JSON.stringify(p)).toBe(false)
+      expect(map.pathLen(spawns[0], p)).toBeGreaterThanOrEqual(0)
     }
-    for (const j of JARS) expect([0, 1, 2, 3, 4, 5, 6, 7].some((i) => nearJar(settle({ x: j.x + Math.cos(i) * 1.1, y: j.y + Math.sin(i) * 1.1 })))).toBe(true)
+    // Xóm Nhỏ có sẵn một chỗ xuất phát trong bụi, giữ nguyên để khớp với trang bản cũ
+    for (const p of map.id ? [...spawns, ...spots] : spots) expect(map.bushAt(p), 'đồ hay chỗ xuất phát bị bụi che ' + JSON.stringify(p)).toBe(-1)
+    for (const j of jars) expect([0, 1, 2, 3, 4, 5, 6, 7].some((i) => map.nearWater(map.settle({ x: j.x + Math.cos(i) * 1.1, y: j.y + Math.sin(i) * 1.1 })))).toBe(true)
   })
-  it('chạy húc vào tường không xuyên qua, không ra khỏi xóm', () => {
+  it('đối xứng qua tâm, hai nửa sân công bằng', () => {
+    const flip = (p: { x: number; y: number }) => ({ x: W - p.x, y: H - p.y })
+    for (const list of [spawns, spots, bushes, jars]) for (const p of list) expect(list.some((q) => dist(q, flip(p)) < 1e-6), JSON.stringify(p)).toBe(true)
+    for (let x = 0.25; x < W; x += 0.5) for (let y = 0.25; y < H; y += 0.5) expect(map.blocked(x, y)).toBe(map.blocked(W - x, H - y))
+    expect(spawns.map((p) => (p.x < W / 2 ? 0 : 1))).toEqual([0, 1, 1, 0, 0, 1, 1, 0])
+  })
+  it('chạy húc vào vật cản không xuyên qua, không ra khỏi sân', () => {
     const r = rng(5)
-    let p = { ...SPAWNS[0] }
-    for (let i = 0; i < 6000; i++) {
+    let p = { ...spawns[0] }
+    for (let i = 0; i < 9000; i++) {
       const a = r() * 7
-      p = walk(p, Math.cos(a) * 0.9, Math.sin(a) * 0.9)
-      if (blocked(p.x, p.y, BODY - 0.05)) throw new Error('lọt vào vật cản ' + JSON.stringify(p))
+      p = map.walk(p, Math.cos(a) * 0.9, Math.sin(a) * 0.9)
+      if (map.blocked(p.x, p.y, BODY - 0.05)) throw new Error('lọt vào vật cản ' + JSON.stringify(p))
     }
   })
-  it('máy tìm được đường tới mọi chỗ', () => {
-    for (const a of SPAWNS)
-      for (const b of [...SPOTS, ...JARS]) {
+  it('máy tìm được đường tới mọi chỗ, tới chỗ nước thì múc được', () => {
+    for (const a of spawns)
+      for (const b of [...spots, ...taps]) {
         let p = { ...a }
         for (let i = 0; i < 500 && dist(p, b) > 1.3; i++) {
-          const s = nextStep(p, b)
+          const s = map.nextStep(p, b)
           const d = Math.max(0.01, dist(s, p))
-          p = walk(p, ((s.x - p.x) / d) * 0.2, ((s.y - p.y) / d) * 0.2)
+          p = map.walk(p, ((s.x - p.x) / d) * 0.2, ((s.y - p.y) / d) * 0.2)
         }
-        expect(dist(p, b), JSON.stringify([a, b, p])).toBeLessThan(1.7)
+        expect(dist(p, b), JSON.stringify([a, b, p])).toBeLessThan(1.8)
       }
+  })
+})
+
+describe('súng nước: bản đồ', () => {
+  it('nước bay qua vật thấp, không qua vật cao; người thì không đi qua được cả hai', () => {
+    const [, , ao, truong] = MAPS
+    expect([ao.clear({ x: 5.5, y: 9 }, { x: 12.8, y: 9 }), ao.clear({ x: 5.5, y: 9 }, { x: 12.8, y: 9 }, 0, true)]).toEqual([false, true])
+    expect(truong.clear({ x: 13, y: 1 }, { x: 13, y: 5 }, 0, true)).toBe(false)
+    expect(ao.nearWater({ x: 5.6, y: 9 })).toBe(true)
+    expect(ao.nearWater({ x: 5, y: 9 })).toBe(false)
+  })
+  it('đổi bản đồ mỗi trận, không lặp nơi vừa chơi; phòng còn trang cũ thì chơi Xóm Nhỏ', () => {
+    const go = (o: object, r = Math.random) => SungNuoc.newState([0, 1], r, { now: 1, ...o }).map
+    const r = rng(9)
+    const got = new Set(Array.from({ length: 200 }, () => go({ maps: true, map: 'mix', last: 2 }, r)))
+    expect([...got].sort()).toEqual([0, 1, 3, 4])
+    expect([go({ maps: true, map: 3 }), go({ maps: true, map: 0 }), go({ maps: false, map: 3 }), go({ map: 3 })]).toEqual([3, 0, 0, 0])
+    expect([normalize({ map: 99 }).map, normalize({}).map, normalize({ map: 4 }).map]).toEqual([0, 0, 4])
+    const seats = [{ id: 'aaa' }, null, { id: 'bot1', bot: true }, { id: 'bbb' }]
+    expect(allKnow(seats, { [knowsKey('aaa')]: true })).toBe(false)
+    expect(allKnow(seats, { [knowsKey('aaa')]: true, [knowsKey('bbb')]: true })).toBe(true)
   })
 })
 
@@ -91,7 +122,7 @@ describe('súng nước: điểm và đồ', () => {
   })
   it('đồ chỉ một người nhặt được, lát sau mới có lại; bóng nước ném hết là hết', () => {
     const w0 = run([], 20_000)
-    const i = SPOTS.findIndex((_, k) => itemAt(M, w0, k, 20_000) === 'balloon')
+    const i = M.map.spots.findIndex((_, k) => itemAt(M, w0, k, 20_000) === 'balloon')
     const w = run([ev(0, 20_000, 'n', { i }), ev(1, 20_050, 'n', { i })], 20_100)
     expect(w.balloons.slice(0, 2)).toEqual([2, 1])
     expect(itemAt(M, w, i, 20_100)).toBeNull()
@@ -102,17 +133,17 @@ describe('súng nước: điểm và đồ', () => {
   })
 })
 
-function play(count: number, seed: number, dur: number, team = false) {
+function play(count: number, seed: number, dur: number, team = false, map = MAPS[0]) {
   const rnd = rng(seed)
   const players = [...Array(count).keys()]
-  const m: Match = { players, team: team ? splitTeams(players) : solo, dur, rid: 'r' + seed }
+  const m: Match = { players, team: team ? splitTeams(players) : solo, dur, rid: 'r' + seed, map }
   const sim = new Sim(m)
   const evs: Ev[] = []
   const moves: Record<number, MoveMsg> = {}
   let t = 0
   let far = 0
   let sent = 0
-  const pilots = players.map((p) => new Pilot(p, SPAWNS[sim.at(0).spawn[p]], 0))
+  const pilots = players.map((p) => new Pilot(p, map.spawns[sim.at(0).spawn[p]], 0))
   const brains = players.map(() => new Brain(rnd))
   const spray = new Spray()
   let empty = 0
@@ -134,9 +165,9 @@ function play(count: number, seed: number, dur: number, team = false) {
       if (!was && pilots[p].empty) empty++
       if (pilots[p].filling) filled++
       const at = pilots[p].p
-      if (blocked(at.x, at.y, BODY - 0.05)) throw new Error('lọt vào vật cản')
+      if (map.blocked(at.x, at.y, BODY - 0.05)) throw new Error('lọt vào vật cản')
       if (moves[p]?.k === pilots[p].k) {
-        far = Math.max(far, dist(predict(moves[p], t), at))
+        far = Math.max(far, dist(predict(m.map, moves[p], t), at))
         if (t - moves[p].t > 200) expect(spraying(moves[p], t)).toBe(pilots[p].firing)
       }
     }
@@ -192,26 +223,26 @@ describe('súng nước: điều khiển, tia nước và máy chơi', () => {
     expect(assist(me, 0, 7, [{ x: 25, y: 9 }])).toBeNull()
   })
   it('núp bụi thì khuất, lại gần, cùng bụi hay đang bắn thì lộ', () => {
-    const q = BUSHES[0]
-    expect(hiddenFrom({ x: q.x + 4, y: q.y }, q, false)).toBe(true)
-    expect(hiddenFrom({ x: q.x + 4, y: q.y }, q, true)).toBe(false)
-    expect(hiddenFrom({ x: q.x + 2, y: q.y }, q, false)).toBe(false)
-    expect(clear(q, { x: q.x + 0.5, y: q.y })).toBe(true)
+    const q = M.map.bushes[0]
+    expect(hiddenFrom(M.map, { x: q.x + 4, y: q.y }, q, false)).toBe(true)
+    expect(hiddenFrom(M.map, { x: q.x + 4, y: q.y }, q, true)).toBe(false)
+    expect(hiddenFrom(M.map, { x: q.x + 2, y: q.y }, q, false)).toBe(false)
+    expect(M.map.clear(q, { x: q.x + 0.5, y: q.y })).toBe(true)
   })
-  it('máy chơi hết trận, có ghi điểm, có múc nước, tin gửi vừa phải, máy khác đoán vị trí sát', () => {
+  it.each(MAPS)('$name: máy chơi hết trận, có ghi điểm, có múc nước, tin gửi vừa phải, máy khác đoán vị trí sát', (map) => {
     let talk = 0
     for (const [count, team] of [[2, false], [4, false], [8, false], [6, true]] as const) {
-      const { w, far, evs, sent, filled, m } = play(count, 20 + count, 120_000, team)
+      const { w, far, evs, sent, filled, m } = play(count, 20 + count, 120_000, team, map)
       const c = (x: string) => evs.filter((e) => e.e === x).length
       talk += c('m')
       const rate = sent / 120 / count
-      console.log(count, team ? 'đội' : 'đơn', 'điểm', w.score.slice(0, count).join(), 'nhặt', c('n'), 'ném', c('q'), 'tin/giây/người', rate.toFixed(1), 'lệch', far.toFixed(2), 'múc', filled)
+      console.log(map.name, count, team ? 'đội' : 'đơn', 'điểm', w.score.slice(0, count).join(), 'nhặt', c('n'), 'ném', c('q'), 'tin/giây/người', rate.toFixed(2), 'lệch', far.toFixed(2), 'múc', filled)
       expect(c('u')).toBeGreaterThan(count)
       expect(c('u')).toBeLessThan(count * 25)
       expect(c('q')).toBeGreaterThan(1)
       expect(filled).toBeGreaterThan(20)
       expect(rate).toBeLessThan(8)
-      expect(far).toBeLessThan(1.1) // lúc bị bóng nước hất
+      expect(far).toBeLessThan(1.5) // lúc bị hai bóng nước hất liền
       expect(evs.length).toBeLessThan(500)
       if (count > 4) expect(talk).toBeGreaterThan(5)
       // tới trễ, sai thứ tự vẫn ra cùng kết quả

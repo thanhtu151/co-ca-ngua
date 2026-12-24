@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_MOVES, QUAN_VALUE, cellCount, isLegal, legalMoves, oanquan, traceMove, type OQAction, type OQState,
 } from '../src/games/oanquan/engine'
+import type { OQMatch } from '../src/games/oanquan/houses'
 
 function rng(seed: number) {
   let x = seed >>> 0 || 1
@@ -260,5 +261,100 @@ describe('fuzz', () => {
     expect(games).toBe(2400)
     expect(moves).toBeGreaterThan(games)
     expect(overs).toBeGreaterThan(games * 0.5) // phần lớn ván kết thúc tự nhiên
+  })
+})
+
+describe('bán nhà', () => {
+  const on = { houses: 'on' }
+  /** Kết thúc ván với điểm cho sẵn: a ăn quan cuối, bàn đã sạch */
+  const endWith = (scores: number[], patch: Partial<OQMatch> = {}, seats = [0, 1]) => {
+    const s = custom(seats, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0], on)
+    // ghế 0 rải 1 viên vào ô 4 rồi ăn quan: cộng 11 điểm
+    s.capStones = [scores[0] - 11, scores[1], 0, 0]
+    s.match = { ...s.match!, ...patch }
+    return oanquan.apply(s, 0, { cell: 3, dir: 1 }, R)!
+  }
+  const keepAt = (o: Record<number, number>) => Array.from({ length: 12 }, (_, i) => o[i] ?? -1)
+
+  it('không bật thì vẫn chơi một ván như cũ', () => {
+    expect(oanquan.newState([0, 1], R).match).toBeNull()
+    expect(oanquan.newState([0, 1], R, { houses: 'off' }).match).toBeNull()
+  })
+  it('thiếu 10 bán 1, thiếu 20 bán 2, lẻ từ 5 thì cầm tạm 1', () => {
+    const sales = (b: number) => endWith([70 - b, b]).match!.sales.map((x) => [x.seat, x.to, x.n, x.pawn])
+    expect(sales(31)).toEqual([])
+    expect(sales(30)).toEqual([[1, 0, 1, true]])
+    expect(sales(26)).toEqual([[1, 0, 1, true]])
+    expect(sales(25)).toEqual([[1, 0, 1, false]])
+    expect(sales(20)).toEqual([[1, 0, 1, false], [1, 0, 1, true]])
+    expect(sales(15)).toEqual([[1, 0, 2, false]])
+    expect(sales(-4)).toEqual([[1, 0, 3, false]])
+  })
+  it('người thua tự chọn nhà, rồi vào ván sau với bàn đủ quân', () => {
+    let s = endWith([50, 20])
+    expect([s.over, s.turn, s.match!.phase]).toEqual([false, 1, 'sell'])
+    expect(legalMoves(s, 1)).toEqual([])
+    expect(oanquan.apply(s, 0, { sell: 7 }, R)).toBeNull()
+    expect(oanquan.apply(s, 1, { sell: 1 }, R)).toBeNull()
+    expect(oanquan.apply(s, 1, { next: true }, R)).toBeNull()
+    s = oanquan.apply(s, 1, { sell: 8 }, R)!
+    expect(s.match!.keep[8]).toBe(0)
+    expect(oanquan.apply(s, 1, { sell: 8 }, R)).toBeNull() // đã bán rồi thì không cầm được nữa
+    s = oanquan.apply(s, 1, { sell: 9 }, R)!
+    expect(s.match!.pawn[9]).toBe(0)
+    expect(s.match!.phase).toBe('ready')
+    s = oanquan.apply(s, 0, { next: true }, R)!
+    expect([s.match!.round, s.turn, s.last]).toEqual([2, 1, null])
+    expect(totals(s)).toEqual({ stones: 50, quan: 2 })
+    expect(isLegal(s, 1, { cell: 8, dir: 1 })).toBe(true) // chủ cũ vẫn bốc được
+    expect(isLegal(s, 0, { cell: 8, dir: 1 })).toBe(false)
+  })
+  it('hết ván: quân trong nhà đã bán về chủ mới, nhà cầm chia đôi', () => {
+    const s = custom([0, 1], [0, 0, 0, 1, 0, 0, 0, 4, 6, 5, 0, 0], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0], on)
+    s.match = { ...s.match!, keep: keepAt({ 8: 0 }), pawn: keepAt({ 9: 0 }) }
+    const a = oanquan.apply(s, 0, { cell: 3, dir: 1 }, R)!
+    expect(a.scores.slice(0, 2)).toEqual([11 + 6 + 2, 4 + 3])
+    expect(a.match!.pawn.every((x) => x === -1)).toBe(true) // chỉ cầm một ván
+  })
+  it('hơn 10 điểm thì chuộc lại một nhà, chưa tới 10 thì không', () => {
+    const lost = keepAt({ 1: 1, 2: 1 })
+    expect(endWith([39, 31], { keep: lost }).match!.keep).toEqual(lost)
+    const a = endWith([40, 30], { keep: lost }).match!
+    expect(a.keep).toEqual(keepAt({ 2: 1 }))
+    expect(a.sales.map((x) => x.pawn)).toEqual([true])
+    // người thua thiếu 25: trả lại 2 nhà trước, còn lẻ 5 thì cầm
+    const b = endWith([60, 10], { keep: lost }).match!
+    expect(b.keep).toEqual(keepAt({}))
+    expect(b.sales.map((x) => [x.n, x.pawn])).toEqual([[1, true]])
+  })
+  it('bán tới 3 nhà là thua hẳn; ván cuối không cầm nhà', () => {
+    let s = endWith([50, 20], { keep: keepAt({ 7: 0, 8: 0 }), total: [0, 200, 0, 0] })
+    expect(s.match!.sales).toEqual([{ seat: 1, to: 0, n: 1, pawn: false }])
+    s = oanquan.apply(s, 1, { sell: 11 }, R)!
+    expect(s.over).toBe(true)
+    expect(oanquan.result(s)).toEqual([0, 1])
+    const last = endWith([40, 30], { round: 5 })
+    expect(last.over).toBe(true)
+    expect(oanquan.result(last)).toEqual([0, 1])
+  })
+  it('1.200 trận bán nhà: mỗi ván đủ quân, máy luôn đi hợp lệ, normalize đúng', () => {
+    const rnd = rng(7)
+    for (let g = 0; g < 1200; g++) {
+      const seats = [[0, 1], [1, 3], [0, 1, 3], [0, 1, 2, 3]][g % 4]
+      let s = oanquan.newState(seats, rnd, on)
+      const t0 = totals(s)
+      let n = 0
+      while (oanquan.turn(s) >= 0) {
+        const next = oanquan.apply(s, s.turn, oanquan.bot(s, s.turn, rnd), rnd)
+        expect(next).not.toBeNull()
+        s = next!
+        expect(totals(s)).toEqual(t0)
+        if (n++ % 13 === 0 || s.match!.phase !== 'play') expect(oanquan.normalize(firebaseize(JSON.parse(JSON.stringify(s))))).toEqual(s)
+        if (n > 5 * (MAX_MOVES + 20)) throw new Error('no termination')
+      }
+      expect(oanquan.result(s)!.slice().sort()).toEqual(seats)
+      expect(s.match!.round).toBeLessThanOrEqual(5)
+      expect(s.match!.sales).toEqual([])
+    }
   })
 })

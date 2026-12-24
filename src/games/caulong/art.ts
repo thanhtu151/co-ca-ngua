@@ -1,4 +1,7 @@
 // Vẽ "Cầu Lông" trên canvas, nhìn ngang sân. Đơn vị là mét: gốc ở chân lưới, y hướng xuống.
+import { drawHead } from '../../look/draw'
+import { lookOf } from '../../look/look'
+import { skinOf } from '../../look/shapes'
 import { TEAM_COLORS, TEAM_DEEP } from './look'
 import { HALF, NET } from './world'
 
@@ -243,38 +246,12 @@ function racket(g: G, x: number, y: number, ang: number, deep: string, fire: boo
   g.restore()
 }
 
-/** Một người chơi, gốc ở giữa hai chân */
-export function player(g: G, seat: number, team: number, p: Pose, pt: number) {
-  const color = TEAM_COLORS[team]
-  const deep = TEAM_DEEP[team]
+const HEAD_Y = -1.13
+/** Đầu đứa trẻ có sẵn của từng ghế */
+function child(g: G, seat: number, deep: string, p: Pose, pt: number) {
   const hair = HAIR[(seat + (seat >> 2)) % 4]
+  const hy = HEAD_Y
   seat %= 4
-  g.save()
-  g.scale(p.face, 1)
-  const step = Math.sin(p.run)
-  const bob = p.run ? Math.abs(Math.cos(p.run)) * 0.045 : p.mood === 'win' ? Math.abs(Math.sin(pt / 130)) * 0.16 : Math.sin(pt / 260) * 0.012
-  // chân
-  const legs: [number, number, number][] = p.air
-    ? [[-0.09, -0.3, -0.14], [0.1, 0.1, -0.02]]
-    : [[-0.1, -0.1 - step * 0.2, p.run ? -Math.max(0, step) * 0.12 : 0], [0.1, 0.12 + step * 0.2, p.run ? -Math.max(0, -step) * 0.12 : 0]]
-  for (const [hx, fx, fy] of legs) {
-    line(g, [hx, -0.38, fx, fy - 0.07], INK, 0.17)
-    line(g, [hx, -0.38, fx, fy - 0.07], SKIN, 0.095)
-    oval(g, fx + 0.05, fy - 0.05, 0.13, 0.065, '#fff', INK, 0.035)
-  }
-  g.translate(0, -bob)
-  // tay sau
-  const back = p.mood === 'win' ? [-0.18, -0.68, -0.34, -1.02] : p.hold ? [0.16, -0.64, 0.36, -0.62] : [-0.16, -0.68, -0.33, -0.52]
-  if (!p.hold) {
-    line(g, back, INK, 0.14)
-    line(g, back, SKIN, 0.075)
-  }
-  // quần, áo
-  box(g, -0.2, -0.5, 0.4, 0.2, 0.06, deep, INK, 0.04)
-  box(g, -0.22, -0.82, 0.44, 0.4, 0.13, color, INK, 0.04)
-  line(g, [-0.17, -0.56, 0.17, -0.56], '#fff', 0.045)
-  // đầu
-  const hy = -1.13
   if (seat === 1) {
     // đuôi gà
     g.save()
@@ -330,9 +307,44 @@ export function player(g: G, seat: number, team: number, p: Pose, pt: number) {
   else if (p.mood === 'win' || p.swing >= 0) g.ellipse(0.15, hy + 0.13, 0.055, 0.06, 0, 0, Math.PI * 2)
   else g.arc(0.15, hy + 0.1, 0.055, 0.15 * Math.PI, 0.85 * Math.PI)
   paint(g, p.mood !== 'sad' && (p.mood === 'win' || p.swing >= 0) ? '#a8322a' : undefined, INK, 0.028)
+}
+
+/** Một người chơi, gốc ở giữa hai chân */
+export function player(g: G, seat: number, team: number, p: Pose, pt: number) {
+  const color = TEAM_COLORS[team]
+  const deep = TEAM_DEEP[team]
+  const look = lookOf(seat)
+  const skin = look ? skinOf(look) : SKIN
+  g.save()
+  g.scale(p.face, 1)
+  const step = Math.sin(p.run)
+  const bob = p.run ? Math.abs(Math.cos(p.run)) * 0.045 : p.mood === 'win' ? Math.abs(Math.sin(pt / 130)) * 0.16 : Math.sin(pt / 260) * 0.012
+  // chân
+  const legs: [number, number, number][] = p.air
+    ? [[-0.09, -0.3, -0.14], [0.1, 0.1, -0.02]]
+    : [[-0.1, -0.1 - step * 0.2, p.run ? -Math.max(0, step) * 0.12 : 0], [0.1, 0.12 + step * 0.2, p.run ? -Math.max(0, -step) * 0.12 : 0]]
+  for (const [hx, fx, fy] of legs) {
+    line(g, [hx, -0.38, fx, fy - 0.07], INK, 0.17)
+    line(g, [hx, -0.38, fx, fy - 0.07], skin, 0.095)
+    oval(g, fx + 0.05, fy - 0.05, 0.13, 0.065, '#fff', INK, 0.035)
+  }
+  g.translate(0, -bob)
+  // tay sau
+  const back = p.mood === 'win' ? [-0.18, -0.68, -0.34, -1.02] : p.hold ? [0.16, -0.64, 0.36, -0.62] : [-0.16, -0.68, -0.33, -0.52]
+  if (!p.hold) {
+    line(g, back, INK, 0.14)
+    line(g, back, skin, 0.075)
+  }
+  // quần, áo
+  box(g, -0.2, -0.5, 0.4, 0.2, 0.06, deep, INK, 0.04)
+  box(g, -0.22, -0.82, 0.44, 0.4, 0.13, color, INK, 0.04)
+  line(g, [-0.17, -0.56, 0.17, -0.56], '#fff', 0.045)
+  // đầu
+  if (look) drawHead(g, look, { x: 0, y: HEAD_Y, r: 0.34, accent: deep, mood: p.mood === 'sad' ? 'sad' : p.mood === 'win' ? 'happy' : p.swing >= 0 ? 'open' : pt % 3400 < 110 ? 'blink' : 'ok', turn: 0.2 })
+  else child(g, seat, deep, p, pt)
   if (p.hold) {
     line(g, back, INK, 0.14)
-    line(g, back, SKIN, 0.075)
+    line(g, back, skin, 0.075)
   }
   // tay cầm vợt: góc tính từ hướng trước mặt, âm là lên trên
   let ang = -0.95 + Math.sin(pt / 260) * 0.05
@@ -366,7 +378,7 @@ export function player(g: G, seat: number, team: number, p: Pose, pt: number) {
   const hyy = -0.74 + Math.sin(ang) * 0.34
   racket(g, hx, hyy, ang + wrist * 0.6, deep, p.fire)
   line(g, [0.1, -0.74, hx, hyy], INK, 0.15)
-  line(g, [0.1, -0.74, hx, hyy], SKIN, 0.08)
+  line(g, [0.1, -0.74, hx, hyy], skin, 0.08)
   g.restore()
 }
 

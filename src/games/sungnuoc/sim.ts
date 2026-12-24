@@ -1,6 +1,6 @@
 // Nhân vật và tia nước. Mỗi máy tự chạy nhân vật của mình (máy điều khiển chạy thêm ghế máy và ghế mất kết nối),
 // chỉ gửi tin khi đổi hướng, đổi hướng ngắm, bóp hay nhả cò. Tia nước do từng máy tự dựng từ các tin đó.
-import { SPAWNS, SPOTS, blocked, bushAt, dist, nearJar, walk, type Pt } from './map'
+import { dist, type Field, type Pt } from './map'
 import { MOOD_GAP, SPLASH_R, SPOT_R, THROW_R, foes, isSafe, isUp, itemAt, type Ev, type Match, type World } from './world'
 
 /** Tin di chuyển: a = hướng chạy (0..31, -1 đứng yên), v = tốc độ, f = hướng súng (0..63), g = 1 đang bắn, h = độ ướt, w = nước trong súng, k = áo thứ mấy */
@@ -52,10 +52,10 @@ export const STALE = HEARTBEAT * 1.7
 const r2 = (x: number) => Math.round(x * 100) / 100
 
 /** Vị trí của người ở máy khác lúc t, đoán từ tin gần nhất */
-export function predict(m: MoveMsg, t: number): Pt {
+export function predict(map: Field, m: MoveMsg, t: number): Pt {
   if (m.a < 0) return { x: m.x, y: m.y }
   const d = (Math.min(STALE, Math.max(0, t - m.t)) / 1000) * m.v
-  return walk({ x: m.x, y: m.y }, Math.cos(angleOf(m.a)) * d, Math.sin(angleOf(m.a)) * d)
+  return map.walk({ x: m.x, y: m.y }, Math.cos(angleOf(m.a)) * d, Math.sin(angleOf(m.a)) * d)
 }
 export const spraying = (m: MoveMsg, t: number) => m.g === 1 && t - m.t < STALE
 
@@ -125,7 +125,7 @@ export class Pilot {
     const w = ctx.world()
     if (w.downs[this.seat] !== this.k) {
       this.k = w.downs[this.seat]
-      this.p = { ...SPAWNS[w.spawn[this.seat]] }
+      this.p = { ...ctx.match.map.spawns[w.spawn[this.seat]] }
       this.wet = 0
       this.water = 100
       this.empty = false
@@ -139,18 +139,18 @@ export class Pilot {
     if (this.empty && this.water >= 12) this.empty = false
     this.firing = live && input.fire && !this.empty
     const v = RUN * this.pace * (this.firing ? FIRING : 1)
-    if (this.a >= 0) this.p = walk(this.p, (Math.cos(angleOf(this.a)) * v * dt) / 1000, (Math.sin(angleOf(this.a)) * v * dt) / 1000)
+    if (this.a >= 0) this.p = ctx.match.map.walk(this.p, (Math.cos(angleOf(this.a)) * v * dt) / 1000, (Math.sin(angleOf(this.a)) * v * dt) / 1000)
     this.filling = false
     if (live) {
       if (this.firing) {
         this.water = Math.max(0, this.water - (COST * dt) / DROP_MS)
         if (!this.water) this.empty = true
-      } else if (this.water < 100 && nearJar(this.p)) {
+      } else if (this.water < 100 && ctx.match.map.nearWater(this.p)) {
         this.filling = true
         this.water = Math.min(100, this.water + (100 * dt) / REFILL_MS)
       }
       if (t - this.lastHit > DRY_WAIT && this.wet < 100) this.wet = Math.max(0, this.wet - (DRY_RATE * dt) / 1000)
-      SPOTS.forEach((q, i) => {
+      ctx.match.map.spots.forEach((q, i) => {
         if (dist(q, this.p) > SPOT_R || t - this.told.n < 150) return
         const kind = itemAt(ctx.match, w, i, t)
         if (!kind || (kind === 'balloon' && w.balloons[this.seat] > 1)) return
@@ -173,7 +173,7 @@ export class Pilot {
     if (w.downs[this.seat] !== this.k || !isUp(w, this.seat, t) || isSafe(w, this.seat, t) || t >= ctx.match.dur) return false
     this.wet = Math.min(100, this.wet + amount * (w.coat[this.seat] > t ? 0.5 : 1))
     this.lastHit = t
-    if (push) this.p = walk(this.p, push.x, push.y)
+    if (push) this.p = ctx.match.map.walk(this.p, push.x, push.y)
     this.by = by
     if (this.wet >= 100 && t - this.told.u > 400) {
       this.told.u = t
@@ -202,7 +202,7 @@ export class Pilot {
   private farSpawn(ctx: Ctx, t: number): number {
     const w = ctx.world()
     const others = ctx.match.players.filter((p) => foes(ctx.match, p, this.seat) && isUp(w, p, t)).map((p) => ctx.pos(p))
-    const room = SPAWNS.map((q) => Math.min(9, ...others.map((o) => dist(o, q))) + dist(q, this.p) * 0.05)
+    const room = ctx.match.map.spawns.map((q) => Math.min(9, ...others.map((o) => dist(o, q))) + dist(q, this.p) * 0.05)
     return room.indexOf(Math.max(...room))
   }
 
@@ -222,7 +222,7 @@ export class Pilot {
     if (old && old.k === this.k) {
       const age = t - old.t
       if (age < GAP) return
-      const q = predict(old, t)
+      const q = predict(ctx.match.map, old, t)
       const off = dist(q, this.p)
       const swing = Math.min((f - old.f + AIMS) % AIMS, (old.f - f + AIMS) % AIMS)
       const still = this.a < 0 && !g
@@ -303,7 +303,7 @@ export class Spray {
       q.d += far / n
       const b = bodies.find((o) => o.s !== q.s && (o.thirsty || foes(m, q.s, o.s)) && dist(o.p, q) < HIT_R)
       if (b) onHit(q, b.s)
-      if (b || q.d >= RANGE || blocked(q.x, q.y)) {
+      if (b || q.d >= RANGE || m.map.stops(q.x, q.y)) {
         this.splashes.push({ x: q.x, y: q.y, t, hit: b ? b.s : -1 })
         q.d = RANGE
       }
@@ -312,8 +312,8 @@ export class Spray {
 }
 
 /** Người đứng trong bụi mà không bắn, không ở sát mình thì mình không thấy */
-export function hiddenFrom(eye: Pt | null, q: Pt, firing: boolean): boolean {
-  const b = bushAt(q)
+export function hiddenFrom(map: Field, eye: Pt | null, q: Pt, firing: boolean): boolean {
+  const b = map.bushAt(q)
   if (b < 0 || firing || !eye) return false
-  return bushAt(eye) !== b && dist(eye, q) > 2.3
+  return map.bushAt(eye) !== b && dist(eye, q) > 2.3
 }

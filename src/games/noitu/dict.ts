@@ -19,7 +19,7 @@ export function bare(s: string): string {
  * Số đợt thêm từ mà bản web này biết (scripts/tu-dien-dot-N.txt). Ván ghi lại số đợt lúc bắt đầu để cả phòng dùng chung
  * một danh sách; trang cũ không ghi số này nên phòng có trang cũ tự về danh sách gốc (đợt 0).
  */
-export const DICT_VERSION = 1
+export const DICT_VERSION = 2
 
 export interface Dict {
   words: string[]

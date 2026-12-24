@@ -1,0 +1,95 @@
+/* ---------- Cờ Ca Rô: giấy ô ly, quân viết tay ---------- */
+.cr-wrap { container-type: inline-size; color: var(--ink); }
+.cr-main { display: flex; flex-direction: column; gap: 8px; width: min(100%, max(320px, 100dvh - 300px)); margin: 0 auto; }
+.cr-ink { fill: none; stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.cr-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.cr-team { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); transition: border-color .2s; }
+.cr-team.on { border-color: var(--tc); box-shadow: 0 3px 0 var(--tc); }
+.cr-team header { display: flex; align-items: center; gap: 5px; }
+.cr-team header b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-team .cr-ink { flex: none; }
+:where([data-theme="dark"]) .cr-team .cr-ink { background: #fffef8; border-radius: 7px; }
+.cr-wins { display: flex; gap: 3px; }
+.cr-wins i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--tc); }
+.cr-wins i.won { background: var(--tc); }
+.cr-people { display: flex; flex-wrap: wrap; gap: 4px; }
+.cr-man { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: 32px; padding: 1px 8px 1px 4px; border-radius: 99px; border: 2px solid transparent; background: rgba(140, 110, 60, .13); color: inherit; font-weight: 600; font-size: .86rem; }
+:where([data-theme="dark"]) .cr-man { background: rgba(255, 230, 190, .1); }
+.cr-man:disabled { cursor: default; }
+.cr-man > span:not([class]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-man.now { border-color: var(--tc); background: var(--surface); }
+.cr-man.gone { opacity: .5; }
+.cr-man.aim { outline: 3px solid #f6b73c; }
+.cr-man small { font-size: .74rem; white-space: nowrap; }
+.cr-dot { width: 10px; height: 10px; margin-left: 4px; flex: none; border-radius: 50%; background: var(--tc); }
+.cr-luck { display: flex; align-items: center; gap: 4px; min-height: 18px; font-size: .76rem; color: var(--muted); }
+.cr-luck b { color: var(--ink); }
+.cr-luck i { width: 14px; height: 6px; border-radius: 3px; background: var(--line); }
+.cr-luck i.got { background: #8a4fbf; }
+
+.cr-status { position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px 8px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); font-weight: 600; }
+.cr-status p { flex: 1; margin: 0; line-height: 1.3; }
+.cr-status.mine { background: #fff1cf; border-color: #e2a63a; }
+:where([data-theme="dark"]) .cr-status.mine { background: #41311a; }
+.cr-status.over { background: #e3f5e7; border-color: #3ea65b; }
+:where([data-theme="dark"]) .cr-status.over { background: #223627; }
+.cr-clock { font-weight: 800; font-variant-numeric: tabular-nums; }
+.cr-clock.low { color: #c9382e; }
+:where([data-theme="dark"]) .cr-clock.low { color: #ff9285; }
+.cr-time { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #e2a63a; transform-origin: left; transition: transform .3s linear; }
+
+.cr-stage { position: relative; }
+.cr-svg { display: block; width: 100%; height: auto; border-radius: 8px; box-shadow: 0 0 0 2px #3a2412, 0 6px 0 2px #3a2412; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.cr-svg:focus { outline: none; }
+.cr-svg:focus-visible { outline: 3px solid #f6b73c; outline-offset: 4px; }
+.cr-svg.live, .cr-svg.ask { cursor: pointer; }
+.cr-fine { fill: none; stroke: #dbe8f3; stroke-width: .8; }
+.cr-bold { fill: none; stroke: #9dbdd8; stroke-width: 1.4; }
+.cr-last { fill: #ffe89a; }
+.cr-ink.new path { stroke-dasharray: 1; animation: cr-write .2s ease-out both; }
+.cr-ink.new path + path { animation-delay: .17s; }
+.cr-ghost { opacity: .38; }
+.cr-cursor { fill: none; stroke: #e2932b; stroke-width: 3; }
+.cr-cursor.soft { stroke: #8a4fbf; stroke-dasharray: 6 5; }
+.cr-cursor.rub { stroke: #d2382c; fill: rgba(210, 56, 44, .16); }
+.cr-cross { fill: none; stroke: #e2932b; stroke-width: 2; opacity: .5; pointer-events: none; }
+.cr-guess { pointer-events: none; }
+.cr-guess rect { fill: rgba(138, 79, 191, .14); stroke: #8a4fbf; stroke-width: 3; stroke-dasharray: 6 5; }
+.cr-guess text, .cr-crumbs text { font-size: 22px; text-anchor: middle; }
+.cr-tip { pointer-events: none; }
+.cr-tip rect { fill: #1f7a3d; }
+.cr-tip .cr-tipbox { fill: rgba(31, 122, 61, .15); stroke: #1f7a3d; stroke-width: 3; }
+.cr-tip text { fill: #fff; font: 700 14px 'Be Vietnam Pro', sans-serif; text-anchor: middle; }
+.cr-win { fill: none; stroke-width: 9; stroke-linecap: round; opacity: .55; stroke-dasharray: 1; animation: cr-write .5s .35s ease-out both; }
+.cr-crumbs { pointer-events: none; animation: cr-rub 1.5s ease-in-out both; }
+.cr-shout { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; padding-top: 10px; pointer-events: none; text-align: center; animation: cr-shout 2.2s ease-out both; }
+.cr-shout.big { justify-content: center; padding-top: 0; }
+.cr-shout.big b { font-size: clamp(2rem, 11cqw, 4rem); }
+.cr-shout b { font-size: 1.7rem; line-height: 1.1; font-weight: 900; color: #d2382c; -webkit-text-stroke: 8px #fffef8; paint-order: stroke fill; }
+.cr-shout span { padding: 4px 14px; border-radius: 99px; background: rgba(58, 36, 18, .9); color: #fff; font-weight: 700; }
+
+.cr-acts { display: flex; gap: 8px; }
+.cr-acts .btn { flex: 1; min-height: 48px; }
+.cr-acts .btn.on { background: #ffdf9b; color: var(--on-bright); }
+.cr-reacts { display: flex; flex-wrap: wrap; gap: 5px; }
+.cr-reacts small { width: 100%; color: var(--muted); }
+.cr-reacts button { flex: 1 1 40px; min-height: 42px; padding: 0 4px; border: 0; border-radius: 11px; background: var(--card); color: inherit; font-size: 1.3rem; line-height: 1; }
+.cr-reacts button.say { flex: 1 1 30%; font-size: .84rem; font-weight: 700; }
+.cr-reacts button:active { scale: .92; }
+.cr-foot { margin: 0; font-size: .84rem; color: var(--muted); }
+.cr-fly { position: absolute; left: 50%; top: 50%; z-index: 5; font-size: 2rem; line-height: 1; pointer-events: none; animation: cr-emo 2.5s ease-out both; }
+.cr-fly.toss { font-size: 2.4rem; animation-name: cr-toss; }
+.cr-fly.say { padding: 6px 11px; border-radius: 13px; background: #fff; color: #3a2412; border: 2px solid #3a2412; font-size: .9rem; font-weight: 800; white-space: nowrap; }
+.cr-plus { position: absolute; right: 4px; top: -20px; z-index: 5; font-size: .95rem; font-weight: 800; pointer-events: none; animation: cr-plus 2.2s ease-out both; }
+
+@keyframes cr-write { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes cr-rub { 0%, 40%, 80% { translate: -9px 3px; } 20%, 60% { translate: 9px -3px; } 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cr-shout { 0% { opacity: 0; transform: scale(1.8) rotate(-6deg); } 14% { opacity: 1; transform: rotate(-3deg); } 72% { opacity: 1; transform: rotate(-3deg); } 100% { opacity: 0; transform: rotate(-3deg) translateY(-12px); } }
+@keyframes cr-emo { 0% { opacity: 0; transform: translate(-50%, 10%) scale(.3); } 14% { opacity: 1; transform: translate(-50%, -60%) scale(1.25); } 24%, 78% { opacity: 1; transform: translate(-50%, -60%); } 100% { opacity: 0; transform: translate(-50%, -130%); } }
+@keyframes cr-toss { 0% { opacity: 1; transform: translate(-50%, 260px) rotate(-420deg) scale(.6); } 28% { transform: translate(-50%, -50%) scale(1.6, 1.15); } 36%, 80% { opacity: 1; transform: translate(-50%, -50%); } 100% { opacity: 0; transform: translate(-50%, 10%); } }
+@keyframes cr-plus { 0% { opacity: 0; transform: translateY(10px); } 15%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-12px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cr-ink.new path, .cr-win, .cr-shout, .cr-fly, .cr-crumbs { animation-duration: .01s; animation-fill-mode: forwards; }
+  .cr-shout, .cr-fly, .cr-crumbs { animation: none; }
+}

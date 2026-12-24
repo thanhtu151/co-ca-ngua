@@ -1,5 +1,5 @@
 // Máy chơi: nghĩ cách quãng cho giống phản xạ người, ngắm có sai số.
-import { BODY, JARS, SPOTS, clear, dist, nextStep, pathLen, type Pt } from './map'
+import { BODY, dist, type Pt } from './map'
 import { BOT_RUN } from '../pace'
 import { RANGE, hiddenFrom, turnTo, type Ctx, type Pilot } from './sim'
 import { MAX_BALLOONS, foes, isSafe, isUp, itemAt, type World } from './world'
@@ -54,7 +54,7 @@ export class Brain {
     }
     let go: Pt | null = null
     if (this.goal && dist(this.goal, me.p) > 0.25) {
-      const s = nextStep(me.p, this.goal)
+      const s = ctx.match.map.nextStep(me.p, this.goal)
       go = { x: s.x - me.p.x, y: s.y - me.p.y }
       if (Math.hypot(go.x, go.y) < 0.05) go = null
     }
@@ -88,6 +88,7 @@ export class Brain {
 
   private think(ctx: Ctx, w: World, me: Pilot, t: number, firing: (seat: number) => boolean) {
     const m = ctx.match
+    const { map } = m
     this.fire = false
     // người thấy được gần nhất, ưu tiên người đội vương miện
     let best = Infinity
@@ -95,24 +96,24 @@ export class Brain {
     for (const p of m.players) {
       if (!foes(m, me.seat, p) || !isUp(w, p, t)) continue
       const q = ctx.pos(p)
-      if (hiddenFrom(me.p, q, firing(p))) continue
+      if (hiddenFrom(map, me.p, q, firing(p))) continue
       const d = dist(me.p, q) - (p === w.crown ? 2 : 0) - (p === w.grudge[me.seat] ? 2 : 0) + (isSafe(w, p, t) ? 5 : 0)
       if (d < best) [best, this.prey] = [d, p]
     }
     const q = this.prey >= 0 ? ctx.pos(this.prey) : null
     const far = q ? dist(me.p, q) : Infinity
-    const sees = !!q && clear(me.p, q)
+    const sees = !!q && map.clear(me.p, q, 0, true)
     if (far > 9) this.prey = -1
 
     // hết nước thì về lu; đang múc thì múc cho gần đầy trừ khi bị áp sát
     if (me.water < 14) this.jar = true
     else if (me.water > 88 || (me.water > 45 && far < 3.5)) this.jar = false
     if (this.jar) {
-      const near = [...JARS].sort((a, b) => pathLen(me.p, a) - pathLen(me.p, b) + (q ? (dist(b, q) - dist(a, q)) * 0.6 : 0))
+      const near = [...map.taps].sort((a, b) => map.pathLen(me.p, a) - map.pathLen(me.p, b) + (q ? (dist(b, q) - dist(a, q)) * 0.6 : 0))
       const j = near[0]
       const d = Math.max(0.01, dist(j, me.p))
       const stand = j.r + BODY + 0.25
-      this.goal = d < stand + 0.3 ? null : d < 3 ? { x: j.x + ((me.p.x - j.x) / d) * stand, y: j.y + ((me.p.y - j.y) / d) * stand } : j
+      this.goal = d < stand + 0.2 ? null : d < 3 ? { x: j.x + ((me.p.x - j.x) / d) * stand, y: j.y + ((me.p.y - j.y) / d) * stand } : j
       return
     }
     // ném bóng khi có người trong tầm, kể cả sau tường
@@ -123,12 +124,12 @@ export class Brain {
     }
     // ướt quá thì lánh đi cho khô
     if (q && me.wet > this.calm && far < 6.5) {
-      const away = [...JARS, ...SPOTS].sort((a, b) => dist(b, q) - dist(b, me.p) * 0.6 - (dist(a, q) - dist(a, me.p) * 0.6))
+      const away = [...map.taps, ...map.spots].sort((a, b) => dist(b, q) - dist(b, me.p) * 0.6 - (dist(a, q) - dist(a, me.p) * 0.6))
       this.goal = away[0]
       this.fire = sees && far < RANGE - 1 && this.rnd() < 0.5
       return
     }
-    const item = SPOTS.map((p, i) => ({ p, i, d: dist(p, me.p) }))
+    const item = map.spots.map((p, i) => ({ p, i, d: dist(p, me.p) }))
       .filter(({ i, d }) => {
         const k = itemAt(m, w, i, t)
         return k && d < (q ? 3 : 8) && (k !== 'balloon' || w.balloons[me.seat] < MAX_BALLOONS)
@@ -152,7 +153,7 @@ export class Brain {
         // nhìn bản đồ nhỏ rồi mò tới gần người khác, thỉnh thoảng đi lang thang
         const prey = m.players.filter((p) => foes(m, me.seat, p) && isUp(w, p, t)).map((p) => ctx.pos(p)).sort((a, b) => dist(a, me.p) - dist(b, me.p))[0]
         this.wander = t + 2_500
-        this.roam = prey && this.rnd() < 0.75 ? prey : SPOTS[Math.floor(this.rnd() * SPOTS.length)]
+        this.roam = prey && this.rnd() < 0.75 ? prey : map.spots[Math.floor(this.rnd() * map.spots.length)]
       }
       this.goal = this.roam
     }

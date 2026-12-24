@@ -1,4 +1,5 @@
 // Giao diện bàn chơi bài đổi hệ (thuần hiển thị; mọi thao tác gửi qua onAction)
+import { SeatHead } from '../../look/Head'
 import { HOMOT_CALL } from './name'
 import { useMemo, useState, type CSSProperties } from 'react'
 import type { BoardProps } from '../types'
@@ -120,7 +121,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
                 ))}
               </div>
               <div className="hm-tag">
-                <span className="hm-dot" />
+                <SeatHead seat={p} accent={SEAT_COLORS[p]} size={26} none={<span className="hm-dot" />} />
                 <b className="hm-name">{shown[p]}{seats[p]?.bot ? ' 🤖' : ''}</b>
                 <span className="hm-count">{n} lá</span>
                 {s.called[p] && n <= 2 && <span className="hm-called">{HOMOT_CALL}</span>}
@@ -172,7 +173,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
             <ol>
               {ranking.map((p, i) => (
                 <li key={p} style={{ '--seat': SEAT_COLORS[p] } as CSSProperties}>
-                  <span className="hm-dot" /> <b>{shown[p]}</b>
+                  <SeatHead seat={p} accent={SEAT_COLORS[p]} size={26} none={<span className="hm-dot" />} /> <b>{shown[p]}</b>
                   <span className="hm-pts">{i === 0 ? 'Hết bài' : `${handPoints(s.hands[p])} điểm`}</span>
                 </li>
               ))}
@@ -217,7 +218,7 @@ export function HoMotBoard({ state: s, seats, mySeat, onAction }: BoardProps<HMS
             })}
           </div>
           <div className="hm-mine">
-            <span className="hm-dot" /> <b>Bạn</b> · {hand.length} lá
+            <SeatHead seat={me} accent={SEAT_COLORS[me]} size={26} none={<span className="hm-dot" />} /> <b>Bạn</b> · {hand.length} lá
             {s.called[me] && hand.length <= 2 && <span className="hm-called">{HOMOT_CALL}</span>}
           </div>
         </div>

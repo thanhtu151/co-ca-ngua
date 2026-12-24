@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CauLong, KING, matchOf, normalize, type CLState } from '../src/games/caulong/logic'
+import { Coach, Walker, spotOf, sweetIn, type Go } from '../src/games/caulong/assist'
 import { Brain, JUMP_MS, Pilot, gap, jumpZ, pick, predictAt, shoot, shootAt, type Ctx, type MoveMsg, type NewEv } from '../src/games/caulong/sim'
 import { FULL_POWER, FUN, HALF, PAUSE_MS, SERVE_WAIT, SHOT, SHOW_MS, Sim, WIDE1, along, finished, fly, inBox, spawnAt, spawnX, type Ev, type Match } from '../src/games/caulong/world'
 
@@ -390,4 +391,92 @@ describe('cầu lông: luật sân thật', () => {
     expect(hits / rallies).toBeGreaterThan(2.5)
     expect((why.get('serve') ?? 0) / rallies).toBeLessThan(0.1)
   }, 60_000)
+})
+
+describe('cầu lông: tự chạy và lời khuyên', () => {
+  const real: Match = { ...duel, real: true, target: 21 }
+  /** Người ghế 0 đấu với máy ghế 1. keys: phím hướng đang giữ, press: có vung vợt lúc còn wait ms nữa là đúng nhịp không */
+  function human(m: Match, seed: number, auto: boolean, keys: (t: number) => Go, press: (wait: number) => boolean, ms = 150_000) {
+    const rnd = rng(seed)
+    const sim = new Sim(m)
+    const evs: Ev[] = []
+    const at = (p: number) => spawnAt(m, sim.at(0), p)
+    const me = new Pilot(0, at(0).x, 0, at(0).z)
+    const foe = new Pilot(1, at(1).x, 0, at(1).z)
+    const [brain, walker, coach] = [new Brain(rnd), new Walker(), new Coach()]
+    const tips: string[] = []
+    const balls = { came: 0, back: 0 }
+    let [flight, told] = ['', -1]
+    for (let t = 0; t < ms && sim.over < 0; t += 16) {
+      const pos = (p: number) => (p ? { x: foe.x, z: foe.lane } : { x: me.x, z: me.lane })
+      const ctx: Ctx = {
+        match: m, world: () => sim.at(t), send: () => {}, pos: (p) => pos(p).x, lane: (p) => pos(p).z,
+        emit: (e) => {
+          evs.push({ ...e, id: 'h' + String(uid++).padStart(8, '0') })
+          sim.setEvents(evs)
+        },
+      }
+      brain.step(ctx, foe, t, 16)
+      const w = ctx.world()
+      const spot = spotOf(m, w, me, t, pos)
+      const key = keys(t)
+      me.aim = key.z
+      if (w.done && told !== w.k) {
+        told = w.k
+        const tip = coach.tip(m, w, 0, true)
+        if (tip) tips.push(tip)
+      }
+      if (spot && w.flight!.e.id !== flight && Math.abs(w.flight!.path.land) < HALF && Math.abs(w.flight!.path.side) < WIDE1) {
+        flight = w.flight!.e.id
+        balls.came++
+      }
+      if (!w.n && w.server === 0 && t > w.start + SERVE_WAIT) me.swing(ctx, t, true, rnd)
+      else if (spot && press(sweetIn(m, w, 0, me.x, me.lane, t))) me.swing(ctx, t, true, rnd)
+      const go = walker.step(m, w, me, t, key, spot, auto)
+      me.step(ctx, t, 16, go.x, rnd, go.z)
+      coach.watch(m, ctx.world(), me, t, spot)
+    }
+    balls.back = evs.filter((e) => e.s === 0 && e.n > 0).length
+    return { balls, tips, evs }
+  }
+  const still = () => ({ x: 0, z: 0 })
+  it('bật tự chạy thì chỉ cần bấm đúng nhịp là đỡ được gần hết, tắt thì phải tự chạy', () => {
+    const on = human(real, 5, true, still, (w) => w >= 0 && w < 40)
+    const off = human(real, 5, false, still, (w) => w >= 0 && w < 40)
+    if (process.env.SHOW) console.log(on.balls, off.balls, on.tips, off.tips)
+    expect(on.balls.came).toBeGreaterThan(15)
+    expect(on.balls.back / on.balls.came).toBeGreaterThan(0.7)
+    expect(off.balls.back / off.balls.came).toBeLessThan(on.balls.back / on.balls.came - 0.2)
+  })
+  it('tự chạy mà giữ hướng ngang thì vẫn đón được cầu và cầu bay về phía đó', () => {
+    const g = human(real, 8, true, () => ({ x: 0, z: 1 }), (w) => w >= 0 && w < 40)
+    const mine = g.evs.filter((e) => e.s === 0 && e.n > 0)
+    if (process.env.SHOW) console.log(g.balls)
+    expect(g.balls.back / g.balls.came).toBeGreaterThan(0.7)
+    expect(mine.filter((e) => fly(e.x, e.y, e.u, e.v, false, e.z, e.r).side > 0.5).length / mine.length).toBeGreaterThan(0.8)
+  })
+  it('bấm lùi thì giành lại đôi chân tới hết đường cầu đó', () => {
+    const walker = new Walker()
+    const me = new Pilot(0, -3, 0, 0)
+    const w = { ...new Sim(real).at(0), n: 2, flight: { t0: 0 } } as ReturnType<Sim['at']>
+    const spot = { x: -1, z: 1 }
+    expect(walker.step(real, w, me, 500, { x: 0, z: 0 }, spot, true)).toEqual({ x: 2, z: 1 })
+    expect(walker.step(real, w, me, 516, { x: 0, z: -1 }, spot, true)).toEqual({ x: 2, z: 1 }) // giữ ngang là nhắm góc
+    expect(walker.step(real, w, me, 532, { x: -1, z: 0 }, spot, true)).toEqual({ x: -1, z: 0 })
+    expect(walker.step(real, w, me, 548, { x: 0, z: -1 }, spot, true)).toEqual({ x: 0, z: -1 })
+    expect(walker.step(real, w, me, 564, { x: 0, z: 0 }, spot, true)).toEqual({ x: 0, z: 0 })
+    expect(walker.step(real, { ...w, n: 4 }, me, 580, { x: 0, z: 0 }, spot, true)).toEqual({ x: 2, z: 1 }) // cầu sau lại tự chạy
+  })
+  it('nói đúng vì sao mất điểm', () => {
+    expect(human(real, 5, true, still, () => false, 40_000).tips).toContain('Cầu trong tầm mà chưa vung. Báo sáng là đánh')
+    expect(human(real, 5, true, still, (w) => w > 500, 40_000).tips).toContain('Vung sớm quá. Chờ báo sáng rồi đánh')
+    const far = human(real, 5, false, still, () => false, 60_000).tips
+    if (process.env.SHOW) console.log(far)
+    expect(far.some((x) => /^Đứng cách cầu \d,\d m\. (Lùi|Chạy) /.test(x))).toBe(true)
+  })
+  it('chủ phòng cấm tự chạy thì trận nào cũng nhớ', () => {
+    const s = CauLong.newState([0, 1, 2], () => 0.5, { mode: 'single', real: true, auto: 0 })
+    expect(normalize(JSON.parse(JSON.stringify(s))).hand).toBe(1)
+    expect('hand' in CauLong.newState([0, 1], () => 0.5, { real: true, auto: 1 })).toBe(false)
+  })
 })

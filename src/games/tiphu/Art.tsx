@@ -1,6 +1,14 @@
 // Tranh vẽ riêng của "Tỉ Phú Xuyên Việt": địa danh, nhà cửa, quân cờ. Gốc toạ độ là chân vật, y âm là lên cao.
+import { HeadArt } from '../../look/Head'
+import { lookOf } from '../../look/look'
 import { memo, type ReactNode } from 'react'
-import { CX, CY, pts, type Pt } from './geo'
+import type { Pt } from './geo'
+import { worldOf } from './map'
+
+/** Độ chéo khi vẽ nhà */
+const CX = 50
+const CY = 30
+const pts = (list: Pt[]) => list.map((p) => p.map((v) => Math.round(v * 10) / 10).join(',')).join(' ')
 
 const INK = '#3a2a14'
 export const SEAT_COLORS = ['#F59E2B', '#E2483D', '#2FA05A', '#8A5CD1', '#2D9CDB', '#E86FB0']
@@ -112,6 +120,8 @@ const lantern = (x: number, y: number, c: string) => (
 )
 
 /** Hình địa danh của từng ô, rộng chừng 40, cao chừng 36 */
+/** Ô đặc biệt ở bản đồ nào cũng dùng chung tranh */
+const SPOT_ART: Record<string, number> = { start: 0, jam: 7, pot: 14, bus: 21, tax: 25, card: -1 }
 const LANDMARKS: Record<number, ReactNode> = {
   0: (<><path d="M-16 0V-30M16 0V-30" stroke="#8A5A2B" strokeWidth={4} /><path d="M-22 -26H22L18 -40H-18Z" fill="#E2483D" {...S} /><path d="M-24 -26Q0 -20 24 -26L20 -31Q0 -26 -20 -31Z" fill="#FFD54A" {...S} /><circle cy={-34} r={4} fill="#FFD54A" /></>),
   // Cà Mau: ngọn hải đăng rừng đước
@@ -164,11 +174,18 @@ const CARD_ART = (
   </>
 )
 
-export const Landmark = memo(function Landmark({ tile }: { tile: number }) {
+export const Landmark = memo(function Landmark({ map, tile }: { map: number; tile: number }) {
+  const t = worldOf(map).tiles[tile]
   return (
     <g>
       <ellipse cx={2} cy={1} rx={19} ry={6} fill="rgba(40,25,5,.16)" />
-      {LANDMARKS[tile] ?? CARD_ART}
+      {t.icon ? (
+        <text y={-3} fontSize={33} textAnchor="middle">
+          {t.icon}
+        </text>
+      ) : (
+        LANDMARKS[map ? SPOT_ART[t.k] : tile] ?? CARD_ART
+      )}
     </g>
   )
 })
@@ -182,22 +199,31 @@ const FACES: { ears: ReactNode; extra?: ReactNode; name: string }[] = [
   { name: 'Heo', ears: <path d="M-12 -34L-14 -44L-4 -40ZM12 -34L14 -44L4 -40Z" fill="#FFC4DA" {...S} />, extra: <g><ellipse cy={-25} rx={5} ry={3.600} fill="#FFC4DA" {...S} /><circle cx={-1.800} cy={-25} r={0.900} fill={INK} /><circle cx={1.800} cy={-25} r={0.900} fill={INK} /></g> },
 ]
 
-/** Quân cờ: con vật nhỏ mặc áo màu ghế */
+/** Quân cờ: nhân vật nhỏ mặc áo màu ghế */
 export const Token = memo(function Token({ seat }: { seat: number }) {
   const f = FACES[seat] ?? FACES[0]
+  const look = lookOf(seat)
   const c = SEAT_COLORS[seat] ?? '#999'
   return (
     <g>
       <path d="M-10 -1Q-13 -20 0 -20T10 -1Q0 4 -10 -1Z" fill={c} {...S} strokeWidth={1.800} />
       <path d="M-5 -1Q-6 -14 0 -15T5 -1Q0 1 -5 -1Z" fill="#fff" opacity={0.600} />
-      {f.ears}
-      <ellipse cy={-30} rx={13} ry={11.500} fill={c} {...S} strokeWidth={1.800} />
-      <ellipse cy={-28} rx={10} ry={8.500} fill="#FFF6E2" />
-      <circle cx={-4.500} cy={-31} r={1.900} fill={INK} />
-      <circle cx={4.500} cy={-31} r={1.900} fill={INK} />
-      <circle cx={-8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
-      <circle cx={8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
-      {f.extra}
+      {look ? (
+        <g transform="translate(0 -30) scale(.47)">
+          <HeadArt look={look} accent={c} />
+        </g>
+      ) : (
+        <>
+          {f.ears}
+          <ellipse cy={-30} rx={13} ry={11.500} fill={c} {...S} strokeWidth={1.800} />
+          <ellipse cy={-28} rx={10} ry={8.500} fill="#FFF6E2" />
+          <circle cx={-4.500} cy={-31} r={1.900} fill={INK} />
+          <circle cx={4.500} cy={-31} r={1.900} fill={INK} />
+          <circle cx={-8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
+          <circle cx={8} cy={-27} r={1.800} fill="#FF9D8A" opacity={0.700} />
+          {f.extra}
+        </>
+      )}
     </g>
   )
 })
@@ -209,48 +235,3 @@ export function Avatar({ seat, size = 34 }: { seat: number; size?: number }) {
     </svg>
   )
 }
-
-/** Cảnh đồng quê giữa bàn */
-export const Countryside = memo(function Countryside() {
-  const tree = (x: number, y: number, k: number, c = '#4FAE5B') => (
-    <g key={x + ',' + y} transform={`translate(${x} ${y}) scale(${k})`}>
-      <ellipse cx={3} cy={1} rx={13} ry={5} fill="rgba(30,40,5,.18)" />
-      <path d="M-2 0V-12H2V0Z" fill="#8A5A2B" />
-      <circle cy={-20} r={12} fill={c} />
-      <circle cx={-4} cy={-24} r={5} fill="#fff" opacity={0.220} />
-    </g>
-  )
-  const paddy = (x: number, y: number, c: string) => (
-    <g key={x + ',' + y} transform={`translate(${x} ${y})`}>
-      <path d="M0 -18L30 0L0 18L-30 0Z" fill={c} stroke="#6E9A32" strokeWidth={2} />
-      <path d="M-20 0L0 12M-10 -6L10 6M0 -12L20 0" stroke="#fff" strokeWidth={1.600} opacity={0.450} />
-    </g>
-  )
-  return (
-    <g>
-      <path d="M-262 276Q-170 250 -118 290T10 330T120 372L70 402Q0 372 -60 362T-190 318Z" fill="#6CCBE8" stroke="#3E9FC2" strokeWidth={2} />
-      <path d="M-215 285Q-160 275 -120 305M-20 345Q40 352 80 378" stroke="#fff" strokeWidth={3} opacity={0.500} fill="none" strokeLinecap="round" />
-      {paddy(150, 236, '#B9DB5B')}
-      {paddy(182, 256, '#A5CF4B')}
-      {paddy(118, 256, '#CDE36C')}
-      {paddy(150, 276, '#B9DB5B')}
-      <path d="M-62 158Q-40 112 -14 128Q6 88 36 126Q62 112 78 160Q8 182 -62 158Z" fill="#7DAF8A" />
-      <path d="M-14 128Q-8 118 0 121L-4 134ZM22 112Q30 114 36 126L24 124Z" fill="#fff" opacity={0.700} />
-      {tree(-150, 236, 1)}
-      {tree(-122, 224, 0.8, '#6DBB4F')}
-      {tree(-178, 254, 0.75, '#6DBB4F')}
-      {tree(196, 302, 0.9)}
-      {tree(-40, 408, 0.9)}
-      {tree(-14, 420, 0.75, '#6DBB4F')}
-      {tree(96, 176, 0.75)}
-      <g transform="translate(-196 300)">
-        <path d="M-10 0Q0 -8 10 0Q0 6 -10 0Z" fill="#EC6FA8" stroke="#fff" />
-        <circle cy={-1} r={2.500} fill="#FFD54A" />
-      </g>
-      <g transform="translate(-92 328)">
-        <path d="M-8 0Q0 -7 8 0Q0 5 -8 0Z" fill="#EC6FA8" stroke="#fff" />
-        <circle cy={-1} r={2} fill="#FFD54A" />
-      </g>
-    </g>
-  )
-})

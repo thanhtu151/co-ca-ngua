@@ -34,7 +34,7 @@ import { BUSY_MSG, CHAT_MAX, OFFLINE_MSG, createRoom, firebaseConfig, friendlyEr
 import { checkNet, cloudHosts, cloudUid, isCloudCode, releaseCloudRoom } from './cloud'
 import { keepPresence, leaveRoom, watchPresent } from './life'
 
-export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi' | 'xidach'
+export type GameKind = 'oanquan' | 'homot' | 'vedoan' | 'baucua' | 'masoi' | 'keoco' | 'doannhac' | 'noitu' | 'giandiep' | 'datbom' | 'tatlon' | 'baobo' | 'tiphu' | 'covua' | 'bancung' | 'cotuong' | 'caulong' | 'cuopco' | 'banbi' | 'sungnuoc' | 'nammuoi' | 'xidach' | 'caro'
 export const MAX_GSEATS = 8
 
 export interface GSeat {

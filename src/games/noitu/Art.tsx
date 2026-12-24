@@ -1,4 +1,6 @@
 // Hình vẽ "Nối Từ": đầu sâu của từng người chơi và vết cà chua
+import { HeadArt } from '../../look/Head'
+import { lookOf } from '../../look/look'
 import { SEAT_COLORS } from '../baucua/look'
 
 export type Mood = 'calm' | 'think' | 'panic' | 'ghost' | 'win'
@@ -13,6 +15,16 @@ export function SeatFace({ seat, mood }: { seat: number; mood: Mood }) {
         <circle cx={23} cy={30} r={3.4} fill={ink} />
         <circle cx={37} cy={30} r={3.4} fill={ink} />
         <ellipse cx={30} cy={39} rx={3.5} ry={4.5} fill={ink} />
+      </svg>
+    )
+  const look = lookOf(seat)
+  if (look)
+    return (
+      <svg viewBox="0 0 60 60" className={`nt-face nt-${mood}`} overflow="visible" aria-hidden>
+        <g transform="translate(30 36) scale(.72)">
+          <HeadArt look={look} accent={c} mood={mood === 'win' ? 'happy' : mood === 'panic' ? 'open' : 'ok'} />
+        </g>
+        {mood === 'panic' && <path d="M54 20q5 7 0 9-5-2 0-9" fill="#7ecbf2" stroke={ink} strokeWidth={1.5} />}
       </svg>
     )
   return (

@@ -1,3 +1,5 @@
+import { HeadArt } from './look/Head'
+import { lookOf } from './look/look'
 import { COLORS } from './theme'
 
 /** Mặt ngựa con dễ thương, vẽ quanh gốc toạ độ, cao ~0.8 đơn vị */
@@ -43,6 +45,7 @@ export function PonyFace({ seat, dizzy = false, blinkDelay = 0 }: { seat: number
 /** Quân cờ: đế tròn màu + mặt ngựa */
 export function Token({ seat, size = 1, dizzy, blinkDelay }: { seat: number; size?: number; dizzy?: boolean; blinkDelay?: number }) {
   const c = COLORS[seat]
+  const look = lookOf(seat)
   return (
     <g transform={`scale(${size})`}>
       <ellipse cx={0.04} cy={0.42} rx={0.4} ry={0.13} fill="rgba(0,0,0,.28)" />
@@ -50,7 +53,13 @@ export function Token({ seat, size = 1, dizzy, blinkDelay }: { seat: number; siz
       <circle r={0.43} fill={c.main} stroke={c.dark} strokeWidth={0.05} />
       <ellipse cx={-0.12} cy={-0.2} rx={0.18} ry={0.09} fill="#fff" opacity={0.35} transform="rotate(-30 -0.12 -0.2)" />
       <g transform="translate(0,0.05) scale(0.92)">
-        <PonyFace seat={seat} dizzy={dizzy} blinkDelay={blinkDelay} />
+        {look ? (
+          <g className="pony" transform="scale(.0125)">
+            <HeadArt look={look} accent={c.main} mood={dizzy ? 'dizzy' : 'ok'} />
+          </g>
+        ) : (
+          <PonyFace seat={seat} dizzy={dizzy} blinkDelay={blinkDelay} />
+        )}
       </g>
     </g>
   )

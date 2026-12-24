@@ -18,12 +18,16 @@
 // - Hết ván khi mọi ô quan đều trống; sỏi còn trên mỗi cạnh thuộc về chủ cạnh đó
 //   (cạnh không có chủ giữ nguyên trên bàn). Có giới hạn MAX_MOVES lượt để ván luôn kết thúc.
 // - 3 người: dùng bàn 4 cạnh, cạnh của ghế trống vẫn có sỏi, vẫn được rải qua và bị ăn, nhưng không ai bốc.
+// - Bật "bán nhà" thì chơi nhiều ván liền, luật ở houses.ts.
 // - Mỗi lượt bốc tiếp tối đa MAX_PICKS lần để chuỗi rải luôn dừng.
 import type { GameDef } from '../types'
 import { pace } from '../pace'
+import { compareMatch, matchDone, newMatch, sellable, sellHouse, settle, type OQDeed, type OQMatch, type OQSale } from './houses'
 
 export type Dir = 1 | -1
-export interface OQAction { cell: number; dir: Dir }
+export interface OQMove { cell: number; dir: Dir }
+/** rải quân, bán một nhà, hoặc vào ván sau */
+export type OQAction = OQMove | { sell: number } | { next: true }
 export type OQMode = '2p' | '4p'
 
 export interface OQLast {
@@ -66,6 +70,8 @@ export interface OQState {
   last: OQLast | null
   spread: OQSpread | null
   log: string[]
+  /** trận nhiều ván có bán nhà; null khi chơi một ván */
+  match: OQMatch | null
 }
 
 export const QUAN_VALUE = 10
@@ -80,6 +86,8 @@ export function botWait(s: OQState, seat: number): number {
   const l = s.last
   const n = l ? l.path.length + l.captures.length : 0
   const show = l && l.seq === s.seq ? stepMs(n) * (l.path.length + l.captures.length * CAPTURE_SLOW) : 0
+  // bán nhà xong thì để cả bàn kịp đọc kết quả
+  if (s.match?.phase === 'ready') return Math.round(show) + pace(6000, 8000, s.seq, seat)
   return Math.round(show) + pace(1300, 3600, s.seq, seat, s.stones.reduce((a, x, i) => a + x * (i + 1), 0))
 }
 export const START_STONES = 5
@@ -95,6 +103,8 @@ export const isQuanCell = (i: number) => i % 6 === 0
 export const sideOf = (i: number) => (isQuanCell(i) ? -1 : Math.floor(i / 6))
 export const ownerOf = (s: OQState, i: number) => (isQuanCell(i) ? -1 : (s.sides[sideOf(i)] ?? -1))
 export const sideCells = (k: number) => [1, 2, 3, 4, 5].map((j) => k * 6 + j)
+/** Quân còn trong ô lúc hết ván về ai: người đã mua nhà, hoặc chủ của cạnh */
+export const keeperOf = (s: OQState, i: number) => (s.match && s.match.keep[i] >= 0 ? s.match.keep[i] : ownerOf(s, i))
 export const mySide = (s: OQState, seat: number) => s.sides.indexOf(seat)
 
 const mod = (a: number, n: number) => ((a % n) + n) % n
@@ -108,6 +118,16 @@ function pushLog(log: string[], line: string) {
   return out.length > LOG_MAX ? out.slice(out.length - LOG_MAX) : out
 }
 
+function freshBoard(n: number) {
+  const capStones = [0, 0, 0, 0]
+  const capQuan = [0, 0, 0, 0]
+  return {
+    stones: Array.from({ length: n }, (_, i) => (isQuanCell(i) ? 0 : START_STONES)),
+    quan: Array.from({ length: n }, (_, i) => (isQuanCell(i) ? 1 : 0)),
+    capStones, capQuan, scores: calcScores(capStones, capQuan),
+  }
+}
+
 export function newOQ(seats: number[], options?: Record<string, unknown>): OQState {
   const players = [...new Set(seats.filter((x) => Number.isInteger(x) && x >= 0 && x < 4))].sort((a, b) => a - b)
   let mode: OQMode = options?.mode === '2p' || options?.mode === '4p' ? options.mode : players.length > 2 ? '4p' : '2p'
@@ -116,23 +136,20 @@ export function newOQ(seats: number[], options?: Record<string, unknown>): OQSta
   const sides = mode === '2p'
     ? [players[0] ?? -1, players[1] ?? -1]
     : [0, 1, 2, 3].map((k) => (players.includes(k) ? k : -1))
-  const n = sides.length * 6
-  const stones = Array.from({ length: n }, (_, i) => (isQuanCell(i) ? 0 : START_STONES))
-  const quan = Array.from({ length: n }, (_, i) => (isQuanCell(i) ? 1 : 0))
-  const capStones = [0, 0, 0, 0]
-  const capQuan = [0, 0, 0, 0]
   return {
-    mode, players, sides, stones, quan, capStones, capQuan,
-    scores: calcScores(capStones, capQuan),
+    mode, players, sides, ...freshBoard(sides.length * 6),
     turn: players[0] ?? -1,
     over: players.length < 2,
     moves: 0, seq: 0, last: null, spread: null,
     log: [mode === '2p' ? 'Ván mới: bàn 2 người, mỗi bên 5 ô dân.' : `Ván mới: bàn 4 cạnh, ${players.length} người chơi.`],
+    match: options?.houses === 'on' ? newMatch(sides.length * 6) : null,
   }
 }
 
-export function isLegal(s: OQState, seat: number, a: OQAction): boolean {
-  if (s.over || seat !== s.turn || !a || typeof a !== 'object') return false
+const inPlay = (s: OQState) => !s.match || s.match.phase === 'play'
+
+export function isLegal(s: OQState, seat: number, a: OQMove): boolean {
+  if (s.over || !inPlay(s) || seat !== s.turn || !a || typeof a !== 'object') return false
   const n = cellCount(s)
   if (!Number.isInteger(a.cell) || a.cell < 0 || a.cell >= n) return false
   if (a.dir !== 1 && a.dir !== -1) return false
@@ -140,11 +157,11 @@ export function isLegal(s: OQState, seat: number, a: OQAction): boolean {
   return s.stones[a.cell] > 0
 }
 
-export function legalMoves(s: OQState, seat: number): OQAction[] {
-  if (s.over || seat !== s.turn) return []
+export function legalMoves(s: OQState, seat: number): OQMove[] {
+  if (s.over || !inPlay(s) || seat !== s.turn) return []
   const k = mySide(s, seat)
   if (k < 0) return []
-  const out: OQAction[] = []
+  const out: OQMove[] = []
   for (const c of sideCells(k)) if (s.stones[c] > 0) out.push({ cell: c, dir: -1 }, { cell: c, dir: 1 })
   return out
 }
@@ -171,7 +188,7 @@ interface SowResult {
 }
 
 /** Thực hiện một nước rải (không kiểm tra hợp lệ). rec nhận từng khung để giao diện diễn hoạt. */
-function sow(s: OQState, a: OQAction, rec?: (f: OQFrame) => void): SowResult {
+function sow(s: OQState, a: OQMove, rec?: (f: OQFrame) => void): SowResult {
   const n = cellCount(s)
   const st = s.stones.slice()
   const q = s.quan.slice()
@@ -228,7 +245,7 @@ function sow(s: OQState, a: OQAction, rec?: (f: OQFrame) => void): SowResult {
 }
 
 /** Dựng lại các khung diễn hoạt của nước a trên trạng thái s (trước khi đi). */
-export function traceMove(s: OQState, a: OQAction): OQFrame[] {
+export function traceMove(s: OQState, a: OQMove): OQFrame[] {
   const frames: OQFrame[] = []
   sow(s, a, (f) => { if (frames.length < MAX_PATH) frames.push(f) })
   return frames
@@ -254,22 +271,27 @@ function describeGain(name: string, st: number, qn: number) {
 }
 
 export function rank(s: OQState): number[] {
+  if (s.match && s.over) return [...s.players].sort((a, b) => compareMatch(s, a, b) || s.players.indexOf(a) - s.players.indexOf(b))
   return [...s.players].sort((a, b) => s.scores[b] - s.scores[a] || s.players.indexOf(a) - s.players.indexOf(b))
 }
 
 function finish(s: OQState, reason: string): OQState {
   const stones = s.stones.slice()
   const capStones = s.capStones.slice()
-  const swept: string[] = []
-  s.sides.forEach((owner, k) => {
-    if (owner < 0) return
-    let sum = 0
-    for (const c of sideCells(k)) { sum += stones[c]; stones[c] = 0 }
-    capStones[owner] += sum
-    if (sum > 0) swept.push(`${SEAT_NAMES[owner]} +${sum}`)
-  })
+  const sum = [0, 0, 0, 0]
+  for (let c = 0; c < stones.length; c++) {
+    const to = keeperOf(s, c)
+    if (to < 0) continue
+    const half = s.match && s.match.pawn[c] >= 0 ? Math.floor(stones[c] / 2) : 0
+    if (half) sum[s.match!.pawn[c]] += half
+    sum[to] += stones[c] - half
+    stones[c] = 0
+  }
+  const swept = s.players.filter((p) => sum[p] > 0).map((p) => `${SEAT_NAMES[p]} +${sum[p]}`)
+  for (const p of s.players) capStones[p] += sum[p]
   const scores = calcScores(capStones, s.capQuan)
   let log = pushLog(s.log, swept.length ? `${reason} Thu quân còn lại: ${swept.join(', ')}.` : reason)
+  if (s.match) return closeRound({ ...s, stones, capStones, scores, log }, s.match)
   const out: OQState = { ...s, stones, capStones, scores, over: true, turn: -1 }
   const r = rank(out)
   const best = scores[r[0]]
@@ -281,7 +303,53 @@ function finish(s: OQState, reason: string): OQState {
   return out
 }
 
-function applyMove(s: OQState, seat: number, a: OQAction): OQState | null {
+/** Hết một ván của trận bán nhà: chuộc và trả nhà, rồi chờ người thiếu quân chọn nhà bán */
+function closeRound(s: OQState, m: OQMatch): OQState {
+  const { keep, deeds, sales } = settle(s.sides, s.players, s.scores, m.keep, m.round >= m.max)
+  let log = pushLog(s.log, `Hết ván ${m.round}: ${rank(s).map((p) => `${SEAT_NAMES[p]} ${s.scores[p]}`).join(', ')} điểm.`)
+  for (const d of deeds) log = pushLog(log, `${SEAT_NAMES[d.seat]} chuộc lại một nhà từ ${SEAT_NAMES[d.to]}.`)
+  for (const x of sales) log = pushLog(log, `${SEAT_NAMES[x.seat]} thiếu quân, phải ${x.pawn ? 'cầm' : 'bán'} ${x.n} nhà cho ${SEAT_NAMES[x.to]}.`)
+  return afterSale({ ...s, log }, { ...m, keep, pawn: m.pawn.map(() => -1), deeds, sales, total: m.total.map((x, i) => x + s.scores[i]) })
+}
+
+const starter = (s: OQState, round: number) => s.players[(round - 1) % s.players.length]
+
+function afterSale(s: OQState, m: OQMatch): OQState {
+  if (m.sales.length) return { ...s, match: { ...m, phase: 'sell' }, turn: m.sales[0].seat }
+  const out: OQState = { ...s, match: { ...m, phase: 'ready' }, turn: starter(s, m.round + 1) }
+  if (!matchDone(m, s.sides, s.players)) return out
+  out.over = true
+  out.turn = -1
+  const r = rank(out)
+  const top = r.filter((p) => compareMatch(out, p, r[0]) === 0)
+  out.log = pushLog(s.log, top.length > 1
+    ? `Trận kết thúc: hòa giữa ${top.map((x) => SEAT_NAMES[x]).join(', ')}.`
+    : `Trận kết thúc: ${SEAT_NAMES[r[0]]} thắng.`)
+  return out
+}
+
+function applySell(s: OQState, seat: number, cell: number): OQState | null {
+  const m = s.match && !s.over ? sellHouse(s.match, s.sides, seat, cell) : null
+  if (!m) return null
+  const { kind, to } = m.deeds[m.deeds.length - 1]
+  return afterSale({ ...s, seq: s.seq + 1, log: pushLog(s.log, `${SEAT_NAMES[seat]} ${kind === 'pawn' ? 'cầm' : 'bán'} một nhà cho ${SEAT_NAMES[to]}.`) }, m)
+}
+
+/** Ai trong ván cũng bấm vào ván sau được; bàn bày lại đủ quân, nhà đã bán giữ nguyên chủ */
+function nextRound(s: OQState, seat: number): OQState | null {
+  const m = s.match
+  if (!m || s.over || m.phase !== 'ready' || !s.players.includes(seat)) return null
+  const round = m.round + 1
+  const first = starter(s, round)
+  return {
+    ...s, ...freshBoard(s.stones.length),
+    match: { ...m, round, phase: 'play', deeds: [] },
+    turn: first, moves: 0, seq: s.seq + 1, last: null, spread: null,
+    log: pushLog(s.log, `Ván ${round}: ${SEAT_NAMES[first]} đi trước.`),
+  }
+}
+
+function applyMove(s: OQState, seat: number, a: OQMove): OQState | null {
   if (!isLegal(s, seat, a)) return null
   const r = sow(s, a)
   const capStones = s.capStones.slice()
@@ -322,7 +390,7 @@ function applyMove(s: OQState, seat: number, a: OQAction): OQState | null {
 }
 
 /** Điểm ăn được ngay của một nước (quan = 10). */
-export function moveGain(s: OQState, a: OQAction) {
+export function moveGain(s: OQState, a: OQMove) {
   const r = sow(s, a)
   return r.gainStones + QUAN_VALUE * r.gainQuan
 }
@@ -346,6 +414,21 @@ const numArr = (raw: unknown, len: number, d = 0) => {
   return Array.from({ length: len }, (_, i) => num(a[i], d))
 }
 const intList = (raw: unknown) => toArr(raw).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+
+function normalizeMatch(raw: unknown, cells: number): OQMatch | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const rows = (x: unknown) => toArr(x).filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
+  return {
+    round: num(o.round, 1), max: num(o.max, 1),
+    phase: o.phase === 'sell' || o.phase === 'ready' ? o.phase : 'play',
+    keep: numArr(o.keep, cells, -1),
+    pawn: numArr(o.pawn, cells, -1),
+    sales: rows(o.sales).map((x): OQSale => ({ seat: num(x.seat), to: num(x.to), n: num(x.n), pawn: x.pawn === true })),
+    deeds: rows(o.deeds).map((x): OQDeed => ({ kind: x.kind === 'back' || x.kind === 'pawn' ? x.kind : 'sell', seat: num(x.seat), to: num(x.to), cell: num(x.cell) })),
+    total: numArr(o.total, 4),
+  }
+}
 
 export function normalizeOQ(raw: unknown): OQState {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -382,6 +465,7 @@ export function normalizeOQ(raw: unknown): OQState {
     moves: num(o.moves), seq: num(o.seq),
     last, spread,
     log: toArr(o.log).filter((x): x is string => typeof x === 'string'),
+    match: normalizeMatch(o.match, n),
   }
 }
 
@@ -393,12 +477,22 @@ export const oanquan: GameDef<OQState, OQAction> = {
   newState: (seats, _rnd, options) => newOQ(seats, options),
   normalize: normalizeOQ,
   turn: (s) => (s.over ? -1 : s.turn),
-  apply: (s, seat, a) => applyMove(s, seat, a),
+  apply(s, seat, a) {
+    if (!a || typeof a !== 'object') return null
+    if ('sell' in a) return applySell(s, seat, a.sell)
+    if ('next' in a) return nextRound(s, seat)
+    return applyMove(s, seat, a)
+  },
   bot(s, seat, rnd) {
+    if (s.match?.phase === 'ready') return { next: true }
+    if (s.match?.phase === 'sell') {
+      const own = sellable(s.match, s.sides, seat)
+      return { sell: own[Math.min(own.length - 1, Math.floor(rnd() * own.length))] ?? -1 }
+    }
     const moves = legalMoves(s, seat)
     if (!moves.length) return { cell: sideCells(Math.max(0, mySide(s, seat)))[0], dir: 1 }
     let best = -Infinity
-    let pool: OQAction[] = []
+    let pool: OQMove[] = []
     for (const m of moves) {
       const g = moveGain(s, m)
       if (g > best) { best = g; pool = [m] } else if (g === best) pool.push(m)

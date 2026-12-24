@@ -1,4 +1,7 @@
 // Vẽ "Tạt Lon" trên canvas. Đơn vị là mét sân: gọi hàm khi ngữ cảnh đã được phóng để 1 = một đơn vị.
+import { drawHead } from '../../look/draw'
+import { lookOf, type Look as Chosen } from '../../look/look'
+import { skinOf } from '../../look/shapes'
 import { COLORS, DEEP } from './look'
 import { H, HOME, LINE, W } from './world'
 
@@ -269,50 +272,9 @@ function cap(g: G, color: string, front: boolean) {
   paint(g, color, INK, 0.045)
 }
 
-/** Một đứa trẻ trong xóm; gốc = giữa hai chân, cao khoảng 1,2 */
-export function kid(g: G, seat: number, pose: Pose, t: number, main = COLORS[seat], deep = DEEP[seat]) {
-  const side = Math.abs(Math.cos(pose.dir)) > 0.38 ? Math.sign(Math.cos(pose.dir)) : 0
+/** Đầu đứa trẻ có sẵn của từng ghế */
+function child(g: G, seat: number, pose: Pose, t: number, side: number, main: string, deep: string) {
   const front = Math.sin(pose.dir) > -0.5
-  const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
-  oval(g, 0, 0.02, 0.3, 0.1, 'rgba(58,36,18,.28)')
-  g.save()
-  g.translate(0, -0.42)
-  if (pose.happy) g.translate(0, -Math.abs(Math.sin(t / 140)) * 0.22)
-  if (pose.dash) g.rotate(side * 0.18)
-  const sw = pose.walk ? Math.sin(pose.walk) * 0.12 : 0
-  // chân: mang dép thì thấy quai màu, không thì chân trần
-  for (const s of [-1, 1]) {
-    const lift = side ? 0 : Math.max(0, s * sw)
-    const x = s * 0.12 + (side ? s * sw : 0)
-    line(g, [s * 0.1, 0.24, x, 0.36 - lift], INK, 0.15)
-    line(g, [s * 0.1, 0.24, x, 0.36 - lift], SKIN, 0.09)
-    const worn = s < 0 ? pose.shoes > 0 : pose.shoes > 1
-    oval(g, x + side * 0.03, 0.4 - lift, 0.11, 0.065, worn ? main : SKIN, INK, 0.04)
-  }
-  g.translate(0, -bob + (pose.bend ? 0.08 : 0))
-  const arm = (s: number, x: number, y: number) => {
-    line(g, [s * 0.19, 0.06, x, y], INK, 0.16)
-    line(g, [s * 0.19, 0.06, x, y], SKIN, 0.09)
-  }
-  const hand = side || 1
-  const down = (s: number) => arm(s, s * 0.3 + (side ? -s * sw : 0), 0.2 + (side ? 0 : s * sw))
-  if (!front && pose.tin) hold(g)
-  if (pose.tin || pose.bend) for (const s of [-1, 1]) arm(s, s * 0.17, 0.17)
-  else if (pose.aim) down(-hand)
-  else if (pose.happy) for (const s of [-1, 1]) arm(s, s * 0.36, -0.22)
-  else for (const s of [-1, 1]) down(s)
-  // áo, quần đùi
-  box(g, -0.19, 0.12, 0.38, 0.17, 0.06, deep, INK, 0.045)
-  box(g, -0.22, -0.02, 0.44, 0.24, 0.1, main, INK, 0.045)
-  if (pose.keeper) {
-    // băng đeo của người canh lon
-    line(g, [-0.17, 0.01, 0.17, 0.19], INK, 0.115)
-    line(g, [-0.17, 0.01, 0.17, 0.19], '#fff', 0.07)
-  }
-  if (front && pose.tin) {
-    hold(g)
-    for (const s of [-1, 1]) oval(g, s * 0.19, 0.12, 0.06, 0.06, SKIN, INK, 0.035)
-  }
   hair(g, seat, true, front, main, deep)
   oval(g, 0, -0.15, 0.345, 0.3, SKIN, INK, 0.05)
   if (front) {
@@ -334,6 +296,55 @@ export function kid(g: G, seat: number, pose: Pose, t: number, main = COLORS[sea
     }
   }
   hair(g, seat, false, front, main, deep)
+}
+
+/** Một đứa trẻ trong xóm; gốc = giữa hai chân, cao khoảng 1,2 */
+export function kid(g: G, seat: number, pose: Pose, t: number, main = COLORS[seat], deep = DEEP[seat], look: Chosen | null = lookOf(seat)) {
+  const skin = look ? skinOf(look) : SKIN
+  const side = Math.abs(Math.cos(pose.dir)) > 0.38 ? Math.sign(Math.cos(pose.dir)) : 0
+  const front = Math.sin(pose.dir) > -0.5
+  const bob = pose.walk ? Math.abs(Math.sin(pose.walk)) * 0.07 : Math.sin(t / 320 + seat) * 0.012
+  oval(g, 0, 0.02, 0.3, 0.1, 'rgba(58,36,18,.28)')
+  g.save()
+  g.translate(0, -0.42)
+  if (pose.happy) g.translate(0, -Math.abs(Math.sin(t / 140)) * 0.22)
+  if (pose.dash) g.rotate(side * 0.18)
+  const sw = pose.walk ? Math.sin(pose.walk) * 0.12 : 0
+  // chân: mang dép thì thấy quai màu, không thì chân trần
+  for (const s of [-1, 1]) {
+    const lift = side ? 0 : Math.max(0, s * sw)
+    const x = s * 0.12 + (side ? s * sw : 0)
+    line(g, [s * 0.1, 0.24, x, 0.36 - lift], INK, 0.15)
+    line(g, [s * 0.1, 0.24, x, 0.36 - lift], skin, 0.09)
+    const worn = s < 0 ? pose.shoes > 0 : pose.shoes > 1
+    oval(g, x + side * 0.03, 0.4 - lift, 0.11, 0.065, worn ? main : skin, INK, 0.04)
+  }
+  g.translate(0, -bob + (pose.bend ? 0.08 : 0))
+  const arm = (s: number, x: number, y: number) => {
+    line(g, [s * 0.19, 0.06, x, y], INK, 0.16)
+    line(g, [s * 0.19, 0.06, x, y], skin, 0.09)
+  }
+  const hand = side || 1
+  const down = (s: number) => arm(s, s * 0.3 + (side ? -s * sw : 0), 0.2 + (side ? 0 : s * sw))
+  if (!front && pose.tin) hold(g)
+  if (pose.tin || pose.bend) for (const s of [-1, 1]) arm(s, s * 0.17, 0.17)
+  else if (pose.aim) down(-hand)
+  else if (pose.happy) for (const s of [-1, 1]) arm(s, s * 0.36, -0.22)
+  else for (const s of [-1, 1]) down(s)
+  // áo, quần đùi
+  box(g, -0.19, 0.12, 0.38, 0.17, 0.06, deep, INK, 0.045)
+  box(g, -0.22, -0.02, 0.44, 0.24, 0.1, main, INK, 0.045)
+  if (pose.keeper) {
+    // băng đeo của người canh lon
+    line(g, [-0.17, 0.01, 0.17, 0.19], INK, 0.115)
+    line(g, [-0.17, 0.01, 0.17, 0.19], '#fff', 0.07)
+  }
+  if (front && pose.tin) {
+    hold(g)
+    for (const s of [-1, 1]) oval(g, s * 0.19, 0.12, 0.06, 0.06, skin, INK, 0.035)
+  }
+  if (look) drawHead(g, look, { x: 0, y: -0.15, r: 0.345, accent: main, mood: pose.happy ? 'happy' : pose.dash ? 'open' : Math.floor(t / 180 + seat * 5) % 19 ? 'ok' : 'blink', turn: side * 0.2, back: !front })
+  else child(g, seat, pose, t, side, main, deep)
   if (pose.aim) {
     // giơ dép qua đầu
     arm(hand, hand * 0.42, -0.32)

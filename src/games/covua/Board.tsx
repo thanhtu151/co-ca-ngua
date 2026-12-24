@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { SeatHead } from '../../look/Head'
 import { Confetti } from '../../Confetti'
 import { sfx } from '../../sound'
 import type { BoardProps } from '../types'
@@ -337,6 +338,7 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
     return (
       <div className={'cv-bar' + (on ? ' on' : '') + (side > 0 ? ' white' : ' black')} data-side={side > 0 ? 'w' : 'b'}>
         <button className="cv-face" disabled={!aimAt(seat)} onClick={aimAt(seat)} aria-label={`Ném đồ vào ${nameOf(seat)}`}><PieceArt kind={K} white={side > 0} scared={live && check && p.side === side} /></button>
+        <SeatHead seat={seat} accent={side > 0 ? '#E2483D' : '#5B5478'} size={36} />
         <span className="cv-who">
           <b>
             {nameOf(seat)}
@@ -511,6 +513,7 @@ export function CoVuaBoard({ state: s, seats, mySeat, now, getNow, absent, onAct
               {s.queue.map((x, i) => (
                 <button key={x} data-seat={x} disabled={!aimAt(x)} onClick={aimAt(x)} className={s.guess.some((g) => g.seat === x) ? 'done' : ''}>
                   <small>{i + 1}</small>
+                  <SeatHead seat={x} accent="#F59E2B" size={24} />
                   <span>{nameOf(x)}{x === mySeat && ' (bạn)'}{seats[x]?.bot && ' 🤖'}</span>
                   {s.fans[x] !== 0 && <em>📣 {nameOf(s.fans[x] > 0 ? s.white : s.black)}</em>}
                   <i>{s.pts[x]}đ</i>

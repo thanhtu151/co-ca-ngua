@@ -1,0 +1,26 @@
+/* Phần chuyển động của bàn cờ Tỉ Phú (lớp tl-) */
+
+.tp-map { position: relative; z-index: 1; }
+.tp-stage > :not(.tp-map):not(.tp-pop) { z-index: 3; }
+
+/* quân cờ và hiệu ứng theo ván */
+.tl-joy { animation: tlJoy .5s ease-in-out 3; }
+@keyframes tlJoy { 40% { transform: translateY(-20px) rotate(8deg) scale(.96, 1.06); } 85% { transform: scale(1.1, .88); } }
+.tl-sad { animation: tlSad .22s linear 6; }
+@keyframes tlSad { 25% { transform: translateX(-4px) rotate(-4deg); } 75% { transform: translateX(4px) rotate(4deg); } }
+.tl-coin { animation: tlCoin .95s cubic-bezier(.4, .1, .6, 1) both; }
+@keyframes tlCoin { 0% { transform: scale(.3); opacity: 0; } 12% { opacity: 1; } 50% { transform: translate(calc(var(--dx) / 2), calc(var(--dy) / 2 - 95px)) scale(1.25); } 92% { opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(.7); opacity: 0; } }
+.tl-spark { animation: tlSpark .9s ease-out both; }
+@keyframes tlSpark { 0% { transform: scale(.2); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(1.1); opacity: 0; } }
+.tl-puff { animation: tlPuff .8s ease-out both; }
+@keyframes tlPuff { from { transform: scale(.3); opacity: .95; } to { transform: translate(var(--dx), var(--dy)) scale(1.7); opacity: 0; } }
+.tl-land { animation: tlLand .65s ease-out both; }
+@keyframes tlLand { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
+.tl-text { animation: tlText 1.8s ease-out both; font-weight: 900; font-size: 22px; text-anchor: middle; stroke: #fff; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round; }
+@keyframes tlText { 0% { transform: translateY(10px) scale(.4); opacity: 0; } 18% { transform: scale(1.15); opacity: 1; } 28%, 75% { transform: none; opacity: 1; } 100% { transform: translateY(-26px); opacity: 0; } }
+.tl-say { animation: tlSay 3s ease-out both; font-size: 30px; text-anchor: middle; }
+@keyframes tlSay { 0% { transform: scale(0); } 9% { transform: scale(1.3); } 16%, 85% { transform: none; opacity: 1; } 100% { transform: translateY(-12px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-map [class^='tl-'] { animation: none; }
+}
