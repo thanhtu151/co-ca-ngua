@@ -2529,6 +2529,123 @@ async function playCaroBot() {
   await A.context().close()
 }
 
+// Lô Tô: máy tính + điện thoại 360px + người thứ ba; chọn tờ, dò tay, bốc số, cà chua, Kinh hụt, Kinh trùng, hết trận
+async function playLoto() {
+  log('== Lô Tô ==')
+  const { A, others: [B, C], code } = await setup('/lo-to', 3, -1, 1)
+  const g = async () => (await groom(A)).g
+  const patch = (p) => A.evaluate((x) => window.__ccnPatch(x), p)
+  const until = async (f, m, ms = 9000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (f(await g())) return
+    throw new Error('SAI: lô tô: đợi ' + m + ' ' + JSON.stringify(await groom(A)))
+  }
+  const fits = async (p, m) => assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'lô tô: không tràn ngang ' + m)
+  assert((await groom(A)).seats.filter(Boolean).length === 3, 'lô tô: 3 người vào phòng ' + code)
+  await A.screenshot({ path: `${OUT}/loto-lobby.png`, fullPage: true })
+  await A.selectOption('.gh-opts select >> nth=0', '1')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  for (const p of [A, B, C]) await p.waitForSelector('.lt-table')
+  await A.locator('.lt-mini >> nth=0').click()
+  await A.locator('.lt-mini >> nth=3').click()
+  await B.locator('.lt-mini >> nth=1').tap()
+  await until((s) => s.own[0] === 0 && s.own[3] === 0 && s.own[1] === 1, 'lấy tờ')
+  await sleep(400)
+  assert(await B.locator('.lt-mini >> nth=0').isDisabled(), 'lô tô: không lấy được tờ người khác đã lấy')
+  await A.screenshot({ path: `${OUT}/loto-pick.png` })
+  await B.screenshot({ path: `${OUT}/loto-pick-phone.png` })
+  await fits(B, 'lúc chọn tờ')
+  await C.locator('.lt-mini >> nth=2').click()
+  for (const p of [A, B, C]) await p.locator('.lt-go').click()
+  await until((s) => s.phase === 'play', 'vào pha kêu số')
+  assert((await g()).pot === 40, 'lô tô: 4 tờ góp 40 xu vào hũ')
+  await patch({ caller: 0 })
+  await A.locator('.lt-draw:not([disabled])').click({ timeout: 6000 })
+  await until((s) => s.called.length >= 1, 'bốc số')
+  assert((await B.locator('.lt-draw').count()) === 0, 'lô tô: chỉ người cầm lồng cầu có nút bốc')
+  await A.waitForSelector('.lt-ball.hid')
+  await A.screenshot({ path: `${OUT}/loto-verse.png` })
+  // số trên tờ của từng người, theo hàng
+  const rows = (p, k = 0) => p.locator('.lt-sheet').nth(k).evaluate((el) => {
+    const c = [...el.querySelectorAll('.lt-block > *')].map((x) => Number(x.textContent) || 0)
+    return Array.from({ length: 9 }, (_, r) => c.slice(r * 9, r * 9 + 9).filter(Boolean))
+  })
+  const mark = async (p, n, k = 0) => { const b = p.locator('.lt-sheet').nth(k).locator('.lt-block button').filter({ hasText: new RegExp(`^${n}$`) }); await (p === B ? b.tap() : b.click()) }
+  const ra = await rows(A), rb = await rows(B)
+  // Kinh hụt: đánh bừa một hàng rồi hô
+  for (const n of ra[8]) await mark(A, n)
+  await patch({ called: [], t0: Date.now() })
+  await A.locator('.lt-kinh.hot').click()
+  await until((s) => s.pot === 45 && s.foul?.length === 1, 'phạt Kinh hụt')
+  await B.waitForSelector('.lt-shout.bad')
+  await A.screenshot({ path: `${OUT}/loto-foul.png` })
+  for (const n of ra[8]) await mark(A, n)
+  // Bình còn chờ một số, An ném cà chua
+  const need = [...new Set([...ra[2], ...rb[4].slice(0, 4)])].filter((n) => n !== ra[2][4] && n !== rb[4][4])
+  await patch({ called: need, t0: Date.now() - 2500 })
+  for (const n of rb[4].slice(0, 4)) await mark(B, n)
+  for (const n of ra[2].slice(0, 4)) await mark(A, n)
+  await A.locator('.lt-man', { hasText: 'Bình' }).click()
+  await A.locator('.lt-reacts button', { hasText: '🍅' }).click()
+  await B.waitForSelector('.lt-splat')
+  await A.waitForSelector('.lt-man.near')
+  await sleep(500)
+  await B.screenshot({ path: `${OUT}/loto-splat-phone.png` })
+  await A.screenshot({ path: `${OUT}/loto-play.png` })
+  await fits(B, 'lúc dò số')
+  for (let i = 0; i < 3; i++) { await B.locator('.lt-splat').tap(); await sleep(80) }
+  assert((await B.locator('.lt-splat').count()) === 0, 'lô tô: chạm 3 cái thì lau sạch cà chua')
+  // tải lại trang vẫn còn dấu
+  const on = await B.locator('.lt-block .on').count()
+  await B.reload()
+  await B.waitForSelector('.lt-sheet')
+  assert(on === 4 && (await B.locator('.lt-block .on').count()) === 4, 'lô tô: tải lại trang vẫn còn dấu đã đánh')
+  // hai người Kinh trùng
+  await patch({ called: [...need, ra[2][4], rb[4][4]], t0: Date.now() - 2500 })
+  await mark(A, ra[2][4]); await mark(B, rb[4][4])
+  await A.locator('.lt-kinh.hot').click()
+  await until((s) => s.phase === 'check', 'xét Kinh')
+  await sleep(500)
+  await C.screenshot({ path: `${OUT}/loto-kinh.png` })
+  await B.locator('.lt-kinh.hot').tap()
+  await until((s) => s.phase === 'show' && s.kinh.length === 2, 'Kinh trùng')
+  const s = await g()
+  assert(s.gain === 22 && s.pot === 1, 'lô tô: Kinh trùng chia đôi hũ 45 xu, dư 1 xu để lại')
+  await sleep(600)
+  await A.screenshot({ path: `${OUT}/loto-show.png` })
+  await B.screenshot({ path: `${OUT}/loto-show-phone.png` })
+  await A.waitForSelector('text=Về phòng chờ, chơi ván mới', { timeout: 15000 })
+  await sleep(600)
+  await A.screenshot({ path: `${OUT}/loto-over.png` })
+  await A.click('text=Về phòng chờ, chơi ván mới')
+  await B.waitForSelector('.gh-lobby')
+  for (const p of [A, B, C]) await p.context().close()
+}
+// một người với 7 máy, máy dò giùm, chế độ tối, chơi thật tới hết ván
+async function playLotoBot() {
+  const { A } = await setup('/lo-to', 1)
+  await A.evaluate(() => localStorage.setItem('ccn_theme', 'dark'))
+  for (let i = 1; i < 8; i++) { await A.locator(`.gh-seat >> nth=${i} >> text=Thêm máy`).click(); await sleep(400) }
+  for (const [i, v] of [[0, '1'], [2, 'fast'], [4, 'auto']]) await A.selectOption(`.gh-opts select >> nth=${i}`, v)
+  await A.reload()
+  await A.waitForSelector('.gh-lobby')
+  await A.getByRole('button', { name: 'Bắt đầu', exact: true }).click()
+  let r, shot = 0
+  for (const end = Date.now() + 5 * 60000; Date.now() < end; await sleep(300)) {
+    r = await groom(A)
+    if (r.status === 'over') break
+    // kêu thật vài số rồi cho sẵn 25 số để ván thử khỏi kéo dài
+    if (shot < 1 && r.g?.called?.length > 3) {
+      shot = 1
+      await A.evaluate(() => window.__ccnPatch({ called: Array.from({ length: 25 }, (_, i) => ((i * 37) % 90) + 1) }))
+      await sleep(2500)
+      await A.screenshot({ path: `${OUT}/loto-dark.png` })
+    }
+    if (shot < 2 && r.g?.phase === 'show') { shot = 2; await A.screenshot({ path: `${OUT}/loto-dark-show.png` }) }
+  }
+  assert(r.status === 'over', `lô tô: chơi với 7 máy tới hết trận (${r.g.called?.length} số)`)
+  await A.context().close()
+}
+
 /** Trang quản trị: khoá khi chưa có mật khẩu, đếm đúng người theo game, tự cập nhật khi có người rời */
 // Tỉ Phú Xuyên Việt: 3 người bấm thật trên giao diện + 1 máy, dựng sẵn vài tình huống hiếm rồi chơi tới hết ván
 // đổi sang bàn phẳng để bấm được từng ô; tab bản cũ không có nút này thì thôi
@@ -3213,6 +3330,7 @@ try {
   if (!process.env.ONLY || process.env.ONLY === 'tiphu') await Promise.all([playRich(), playRichFull(), process.env.OLD_BASE && playRichFull(process.env.OLD_BASE)])
   if (!process.env.ONLY || process.env.ONLY === 'covua') await Promise.all([playChess(), playChessBot()])
   if (!process.env.ONLY || process.env.ONLY === 'caro') await Promise.all([playCaro(), playCaroBot()])
+  if (!process.env.ONLY || process.env.ONLY === 'loto') await Promise.all([playLoto(), playLotoBot()])
   if (!process.env.ONLY || process.env.ONLY === 'cotuong') await Promise.all([playXiangqi(), playXiangqiBot()])
   if (!process.env.ONLY || process.env.ONLY === 'vedoan') await playDraw()
   if (!process.env.ONLY || process.env.ONLY === 'vedoan-may') await playDrawBots()

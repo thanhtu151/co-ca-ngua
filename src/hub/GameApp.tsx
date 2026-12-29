@@ -49,6 +49,7 @@ import { DEFAULT_ROUNDS, ROUND_CHOICES, TiPhu, WORLDS, TiPhuBoard, allKnow as tp
 import { CV_LEVELS, CV_SIDES, CV_TIMES, CoVua, CoVuaBoard, DEFAULT_TIME, deadline as cvDeadline, type CVAction, type CVState } from '../games/covua'
 import { BanCung, BanCungBoard, DEFAULT_ROUNDS as BN_ROUNDS, ROUND_CHOICES as BN_ROUND_CHOICES, allKnow as bnAllKnow, knowsKey as bnKnowsKey, deadline as bnDeadline, type BNAction, type BNState } from '../games/bancung'
 import { BLOCKS as CR_BLOCKS, CaRo, CaRoBoard, DEFAULTS as CR_DEFAULTS, LEVELS as CR_LEVELS, NEEDS as CR_NEEDS, RUBS as CR_RUBS, SECONDS as CR_SECONDS, SIDE_COLORS as CR_COLORS, SIDE_NAMES as CR_SIDES, deadline as crDeadline, type CRAction, type CRState } from '../games/caro'
+import { CALLERS as LT_CALLERS, DEFAULTS as LT_DEFAULTS, HANDS as LT_HANDS, LoTo, LoToBoard, MAXES as LT_MAXES, PACE_NAMES as LT_PACES, ROUNDS as LT_ROUNDS, deadline as ltDeadline, type LTAction, type LTState } from '../games/loto'
 import { CoTuong, CoTuongBoard, DEFAULT_LEVEL, DEFAULT_MINUTES as CT_MINUTES, LEVELS, TIME_CHOICES, deadline as ctDeadline, useBotMind, useStands, type CTAction, type CTState } from '../games/cotuong'
 import { BanBi, BanBiBoard, DEFAULT_TURNS, MODES as BI_MODES, TURN_CHOICES, allKnow as biAllKnow, deadline as biDeadline, knowsKey as biKnowsKey, type BBiAction, type BBiState } from '../games/banbi'
 import { DEFAULT_ROUNDS as XD_ROUNDS, ROUND_CHOICES as XD_ROUND_CHOICES, XiDach, XiDachBoard, type XDAction, type XDState } from '../games/xidach'
@@ -96,7 +97,7 @@ interface KindCfg {
 }
 
 /** game cần giờ thật: máy chỉ gửi nhịp đồng hồ thay vì tự đi */
-const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong', 'banbi', 'caro'])
+const TICK_KINDS = new Set<GameKind>(['tiphu', 'covua', 'bancung', 'cotuong', 'caulong', 'banbi', 'caro', 'loto'])
 
 const KINDS: Record<GameKind, KindCfg> = {
   oanquan: {
@@ -243,6 +244,15 @@ const KINDS: Record<GameKind, KindCfg> = {
     timed: (s) => crDeadline(s as CRState),
     botTickMs: 500,
     defaults: CR_DEFAULTS,
+  },
+  loto: {
+    def: LoTo,
+    seats: 8,
+    bots: true,
+    idleMs: 0,
+    timed: (s) => ltDeadline(s as LTState),
+    botTickMs: 500,
+    defaults: LT_DEFAULTS,
   },
   bancung: {
     def: BanCung,
@@ -902,6 +912,13 @@ function GameRoomView({
           r.g = { ...s, ...patch, seq: s.seq + 1, t0: conn.now() }
           return r
         })
+    if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'loto')
+      w.__ccnPatch = (patch: Partial<LTState>) =>
+        conn.mutate((r) => {
+          const s = cfg.def.normalize(r.g) as LTState
+          r.g = { ...s, t0: conn.now(), ...patch, seq: s.seq + 1 }
+          return r
+        })
     if (import.meta.env.VITE_FIREBASE_EMULATOR && kind === 'oanquan')
       w.__ccnPatch = (patch: Partial<OQState>) =>
         conn.mutate((r) => {
@@ -1146,6 +1163,8 @@ function GameRoomView({
       board = <CoVuaBoard state={state as CVState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CVAction) => act(mySeat, a)} />
     else if (kind === 'caro')
       board = <CaRoBoard state={state as CRState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: CRAction) => act(mySeat, a)} />
+    else if (kind === 'loto')
+      board = <LoToBoard state={state as LTState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} absent={absentSeats} onAction={(a: LTAction) => act(mySeat, a)} />
     else if (kind === 'bancung')
       board = <BanCungBoard state={state as BNState} seats={boardSeats} mySeat={mySeat} now={now} getNow={getNow} onAction={(a: BNAction) => act(mySeat, a)} />
     else if (kind === 'cotuong')
@@ -1671,7 +1690,7 @@ function GameRoomView({
                 {!unknown && !tpAllKnow(room.seats, room.opts) && <small>Có người đang mở trang bản cũ, nhờ họ tải lại trang. Nếu chưa, ván này chơi luật cũ trên bản đồ Xuyên Việt.</small>}
               </div>
             )}
-            {(kind === 'covua' || kind === 'cotuong' || caro || kind === 'oanquan') && (
+            {(kind === 'covua' || kind === 'cotuong' || caro || kind === 'loto' || kind === 'oanquan') && (
               <div className="gh-opts">
                 {(
                   (kind === 'oanquan'
@@ -1681,6 +1700,13 @@ function GameRoomView({
                         ['Mỗi bên có', 'time', DEFAULT_TIME, CV_TIMES.map((t) => [t.id, t.name])],
                         ['Ván đầu cầm Trắng', 'side', 'random', CV_SIDES],
                         ...(seatsShown.some((s) => s?.bot) ? [['Mức của máy', 'level', 'normal', CV_LEVELS]] : []),
+                      ]
+                    : kind === 'loto' ? [
+                        ['Số ván', 'rounds', LT_DEFAULTS.rounds, LT_ROUNDS.map((n) => [n, `${n} ván`])],
+                        ['Mỗi người lấy', 'sheets', LT_DEFAULTS.sheets, LT_MAXES],
+                        ['Tốc độ kêu', 'pace', LT_DEFAULTS.pace, LT_PACES],
+                        ['Ai cầm lồng cầu', 'caller', LT_DEFAULTS.caller, LT_CALLERS],
+                        ['Dò số', 'hand', LT_DEFAULTS.hand, LT_HANDS],
                       ]
                     : caro ? [
                         ['Thắng trận khi', 'need', CR_DEFAULTS.need, CR_NEEDS.map((n) => [n, `thắng ${n} ván`])],

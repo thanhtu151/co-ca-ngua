@@ -402,6 +402,28 @@ export const GUIDES: Record<GameKind, Guide> = {
       },
     ],
   },
+  loto: {
+    cards: [
+      ['🎫', 'Chọn tờ', 'Lấy 1 hoặc 2 tờ, mỗi tờ góp 10 xu vào hũ.'],
+      ['👂', 'Dò số', 'Nghe kêu số, tờ mình có thì chạm để đánh dấu.'],
+      ['📣', 'Kinh', 'Đủ 5 số một hàng ngang thì bấm KINH để ăn cả hũ.'],
+      ['🍅', 'Phá nhau', 'Chạm tên ai đó rồi ném cà chua che tờ của họ.'],
+    ],
+    more: [
+      {
+        items: [
+          'Câu vần đọc trước, số hiện sau. Chữ cuối câu vần với đuôi của số nên đoán trước được.',
+          'Máy không nhắc khi bạn sót số. Mở mục Các số đã kêu để dò lại.',
+          'Có người hô Kinh thì cả phòng có 6 giây để hô Kinh trùng, rồi chia đều hũ.',
+          'Đánh dấu nhầm mà hô Kinh thì bị phạt 5 xu vào hũ.',
+          'Người Kinh ván trước cầm lồng cầu ván sau, bốc nhanh hay từ từ tuỳ ý. Bỏ lâu thì số tự ra.',
+          'Mỗi ván có 3 trái cà chua. Bị ném thì chạm vài cái để lau.',
+          'Hết các ván, ai nhiều xu nhất thì thắng.',
+        ],
+      },
+    ],
+    foot: 'Xu ảo để chơi vui, không dùng tiền thật.',
+  },
   cotuong: {
     cards: [
       ['👆', 'Đi quân', 'Chạm vào quân để xem các ô đi được, rồi chạm ô đích. Đỏ đi trước.'],

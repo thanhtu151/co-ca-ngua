@@ -21,6 +21,7 @@ export const GAMES: GameInfo[] = [
   { kind: 'caro', path: '/co-ca-ro', name: 'Cờ Ca Rô', tagline: 'Hai phe thay nhau đánh trên giấy ô ly, đoán trúng nước đối thủ thì được cục tẩy', players: '2–8 người', emoji: '❌', color: '#2467B8' },
   { kind: 'homot', path: HOMOT_PATH, name: HOMOT_NAME, tagline: 'Bài đổi hệ Mai, Đào, Trúc, Sen. Còn một lá thì hô!', players: '2–4 người', emoji: '🧧', color: '#E2483D' },
   { kind: 'baucua', path: '/bau-cua', name: 'Bầu Cua Tết', tagline: 'Lắc bát, đặt xu ảo, săn con vật lì xì nhân đôi', players: '2–8 người', emoji: '🦀', color: '#D9342B' },
+  { kind: 'loto', path: '/lo-to', name: 'Lô Tô', tagline: 'Nghe câu vần đoán số, tự dò tờ, kín hàng thì hô Kinh ăn cả hũ', players: '2–8 người', emoji: '🎱', color: '#C0392B' },
   { kind: 'xidach', path: '/xi-dach', name: 'Xì Dách', tagline: 'Nặn từng lá cho hồi hộp, cả bàn thổi phù phù, nhà cái xét bài', players: '2–8 người', emoji: '🃏', color: '#1E7A4C' },
   { kind: 'keoco', path: '/keo-co', name: 'Kéo Co', tagline: 'Đấu đơn hay đấu đội, trái phải thật đều tay, hò dô ta nào!', players: '2–8 người', emoji: '💪', color: '#2D8FD5' },
   { kind: 'baobo', path: '/nhay-bao-bo', name: 'Nhảy Bao Bố', tagline: 'Nhảy lò xo, né bẫy đấm, đốt pháo, quăng dây kéo nhau lại', players: '2–8 người', emoji: '🦘', color: '#B5651D' },
