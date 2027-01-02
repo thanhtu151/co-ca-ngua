@@ -16,7 +16,7 @@ function Pick({ look, accent, on, label, onClick }: { look: Look; accent: string
   )
 }
 
-export function LookPicker({ code, onPick, accent = '#E2483D' }: { code: number; onPick: (code: number) => void; accent?: string }) {
+export function LookPicker({ code, onPick, accent = '#E2483D', solo }: { code: number; onPick: (code: number) => void; accent?: string; /** Game một người: không có ghế để theo màu */ solo?: boolean }) {
   const [open, setOpen] = useState(false)
   const look = decode(code)
   const base = look ?? START
@@ -58,7 +58,7 @@ export function LookPicker({ code, onPick, accent = '#E2483D' }: { code: number;
             <button type="button" className="btn sm" onClick={() => onPick(encode(randomLook()))}>
               🎲 Ngẫu nhiên
             </button>
-            {look && (
+            {look && !solo && (
               <button type="button" className="btn sm ghost" onClick={() => onPick(0)}>
                 Theo màu ghế
               </button>

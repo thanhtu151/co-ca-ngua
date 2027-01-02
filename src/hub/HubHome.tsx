@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Bunting } from '../App'
 import { MusicButton } from '../MusicButton'
 import { ThemeButton } from '../ThemeButton'
-import { GAMES, gameHref } from './games'
+import { GAMES, SOLO_GAMES, gameHref } from './games'
 import './hub.css'
 
 /** Trang sảnh: chọn game, mỗi game một link riêng */
@@ -25,7 +25,7 @@ export function HubHome() {
         <p className="sub">Rủ cả phòng vào chơi chung. Tạo phòng, gửi link, vậy là xong.</p>
       </header>
       <div className="gh-hub-grid">
-        {GAMES.map((g) => (
+        {[...GAMES, ...SOLO_GAMES].map((g) => (
           <a key={g.kind} className="gh-hub-card" href={gameHref(g)} style={{ ['--gc' as string]: g.color }}>
             <span className="gh-hub-icon" aria-hidden>{g.emoji}</span>
             <span className="gh-hub-text">
