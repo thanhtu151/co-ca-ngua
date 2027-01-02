@@ -10,17 +10,9 @@ const count = (env: Env, ...x: unknown[]) => (env as { COUNT?: string }).COUNT &
 export class Registry extends BaseRegistry {
   protected askMs = 2_000
   protected askEveryMs = 0
-  report(code: string, info: string) {
-    count(this.env, code, 'sổ', 'report')
-    super.report(code, info)
-  }
-  usedAll(...a: Parameters<BaseRegistry['usedAll']>) {
-    count(this.env, '-', 'sổ', 'used')
-    super.usedAll(...a)
-  }
-  played(kind: string) {
-    count(this.env, '-', 'sổ', 'played')
-    super.played(kind)
+  note(n: Parameters<BaseRegistry['note']>[0]) {
+    count(this.env, n.code, 'sổ', 'note')
+    super.note(n)
   }
   allowCreate(uid: string, ip: string) {
     count(this.env, '-', 'sổ', 'allowCreate')

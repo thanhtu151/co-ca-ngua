@@ -29,8 +29,10 @@ const open = (path, start, ready) =>
 
 const token = await open('/admin', null, (m, ws) => (m.t === 'locked' ? void ws.send('mat-khau-thu-nghiem') : m.token))
 let seen = {}
+let plays = 0
 const admin = await open('/admin?token=' + encodeURIComponent(token), null, (m, ws) => {
   if (m.t === 'in') seen = m.rooms
+  if (m.t === 'play' && m.kind === 'baucua') plays++
   if (m.t === 'room') seen = { ...seen, [m.code]: m.info }
   return m.t === 'in' && ws
 })
@@ -68,4 +70,13 @@ admin.send(JSON.stringify({ t: 'usage' }))
 await sleep(1500)
 check(!seen[stuck], 'sổ hỏi lại thì dòng kẹt tự mất')
 check(seen[code]?.people[an], 'phòng có người vẫn hiện')
+
+// số ván không báo riêng mà đi chung với lần báo sau; phòng hết người thì phải báo nốt
+const now = await send({ t: 'get', p: 'grooms/' + code })
+const start = await send({ t: 'tx', p: 'grooms/' + code, r: now.r, v: { ...now.v, status: 'playing', g: { round: 1 } } })
+check(start.t === 'ok' && plays === 0, 'ván vừa bắt đầu thì chưa tốn thêm lần báo nào')
+await send({ t: 'bye', p: `gpresence/${code}/${an}`, v: null })
+room.close()
+await sleep(1500)
+check(plays === 1 && !seen[code], 'phòng hết người thì báo nốt ván đó, đúng một lần')
 process.exit(failed ? 1 : 0)
